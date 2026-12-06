@@ -547,6 +547,27 @@ public:
         if (configs["blc_lambda"] != "") {
             blc_lambda = stod(configs["blc_lambda"]);
         }
+        if (configs["n_limit"] != "") {
+            N_limit = max(1, stoi(configs["n_limit"]));
+        } else if (configs["N_limit"] != "") {
+            N_limit = max(1, stoi(configs["N_limit"]));
+        }
+        if (configs["p_limit"] != "") {
+            P_limit = max(1, stoi(configs["p_limit"]));
+        } else if (configs["P_limit"] != "") {
+            P_limit = max(1, stoi(configs["P_limit"]));
+        }
+        if (configs["n_min"] != "") {
+            N_min = max(1, stoi(configs["n_min"]));
+        }
+        if (configs["n_max"] != "") {
+            N_max = max(N_min, stoi(configs["n_max"]));
+        }
+        if (configs["blc_step"] != "") {
+            blc_step = max(1, stoi(configs["blc_step"]));
+        }
+        N_min = min(N_min, N_limit);
+        N_max = max(N_max, N_limit);
 
         if (pim_enabled) {
             long work = 65536;
@@ -710,12 +731,12 @@ public:
         /*** 3. Should we schedule writes? ***/
         if (!write_mode) {
             // yes -- write queue is almost full or read queue is empty
-            if (writeq.size() > int(wr_high_watermark * writeq.max) || readq.size() == 0)
+            if ((int)writeq.size() > int(wr_high_watermark * writeq.max) || readq.size() == 0)
                 write_mode = true;
         }
         else {
             // no -- write queue is almost empty and read queue is not empty
-            if (writeq.size() < int(wr_low_watermark * writeq.max) && readq.size() != 0)
+            if ((int)writeq.size() < int(wr_low_watermark * writeq.max) && readq.size() != 0)
                 write_mode = false;
         }
 
@@ -775,7 +796,7 @@ public:
 
                 // Look for ready requests with r.batch_id == current_batch_id
                 list<Request>::iterator best_batch_req = hostq->q.end();
-                typename T::Command best_batch_cmd;
+                typename T::Command best_batch_cmd{};
                 bool best_is_hit = false;
 
                 for (auto it = hostq->q.begin(); it != hostq->q.end(); ++it) {

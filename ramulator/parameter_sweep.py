@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 """
-ComPASS Parameter Sweep & Sensitivity Analysis
-Reproduces Figure 10-11 style sweeps from the paper:
-  1. N:P Ratio Sweep: Tests P=64 with N in [16, 32, 64, 96, 128]
-  2. Adaptation Step d and λ Sweep: Tests d in [4, 8, 16] and λ in [0.001, 0.01, 0.05]
-  3. Novel Contribution (E-BLC) vs. Baseline Balancers across different contention regimes
-  4. Honest Case Analysis: Evaluates where E-BLC converges to AT-BLC under extreme single-bank contention
+ComPASS 2D Parameter Sweep & Sensitivity Analysis
+Reproduces Figure 10-11 style sweeps and performs a full 2D sweep over (N, P):
+  1. 2D (N, P) Sweep: N in [16, 32, 64, 96, 128] x P in [16, 32, 64, 96, 128]
+     across ST-BLC, AT-BLC, and E-BLC (75 configurations)
+  2. 1D N:P Ratio Slice (P=64): Extracted directly from the 2D sweep
 
 Outputs:
+  - results/parameter_sweep_2d_np.csv
   - results/parameter_sweep_np_ratio.csv
+  - results/parameter_sweep_2d_heatmap.png & .pdf
   - results/fig10_parameter_sweep.png & .pdf
 """
 
 import os
 import sys
+import shutil
 import subprocess
 import csv
-import math
+import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
+
 
 def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_time, n_limit, p_limit, blc_step=8, blc_lambda=0.01):
     with open(base_cfg_path, 'r') as f:
@@ -44,6 +50,15 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
         elif sline.startswith('blc_lambda =') or sline.startswith('blc_lambda='):
             new_lines.append(f" blc_lambda = {blc_lambda}")
             seen.add('blc_lambda')
+        elif sline.startswith('n_limit =') or sline.startswith('n_limit='):
+            new_lines.append(f" n_limit = {n_limit}")
+            seen.add('n_limit')
+        elif sline.startswith('p_limit =') or sline.startswith('p_limit='):
+            new_lines.append(f" p_limit = {p_limit}")
+            seen.add('p_limit')
+        elif sline.startswith('blc_step =') or sline.startswith('blc_step='):
+            new_lines.append(f" blc_step = {blc_step}")
+            seen.add('blc_step')
         elif sline.startswith('expected_limit_insts =') or sline.startswith('expected_limit_insts='):
             # Fast evaluation for sweep points
             new_lines.append(" expected_limit_insts = 1000000")
@@ -61,9 +76,16 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
         new_lines.append(f" pim_target_time = {target_time}")
     if 'blc_lambda' not in seen:
         new_lines.append(f" blc_lambda = {blc_lambda}")
+    if 'n_limit' not in seen:
+        new_lines.append(f" n_limit = {n_limit}")
+    if 'p_limit' not in seen:
+        new_lines.append(f" p_limit = {p_limit}")
+    if 'blc_step' not in seen:
+        new_lines.append(f" blc_step = {blc_step}")
 
     with open(out_cfg_path, 'w') as f:
         f.write('\n'.join(new_lines) + '\n')
+
 
 def parse_stats(stats_file):
     stats = {}
@@ -83,93 +105,65 @@ def parse_stats(stats_file):
                     stats[parts[0]] = parts[1]
     return stats
 
-def run_parameter_sweeps():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    configs_dir = os.path.join(base_dir, 'configs')
-    results_dir = os.path.join(base_dir, 'results')
-    os.makedirs(results_dir, exist_ok=True)
 
-    base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
-    ramulator_bin = os.path.join(base_dir, 'ramulator')
-    trace_dir = os.path.join(base_dir, 'cputraces', '16core_traces')
-    traces = [os.path.join(trace_dir, f'core{i}_{name}.trace') for i, name in enumerate([
-        'mcf', 'lbm', 'milc', 'leslie3d', 'soplex', 'gemsfdtd',
-        'libquantum', 'omnetpp', 'bzip2', 'zeusmp', 'gromacs',
-        'cactusadm', 'hmmer', 'sjeng', 'h264ref', 'xalancbmk'
-    ])]
+def run_single_point(task):
+    pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd = task
+    cfg_name = f"sweep_{pol}_N{n_val}_P{p_val}.cfg"
+    cfg_path = os.path.join(configs_dir, cfg_name)
+    stats_name = f"sweep_{pol}_N{n_val}_P{p_val}.stats"
+    stats_path = os.path.join(results_dir, stats_name)
 
-    # Sweep 1: N:P Ratio across ST-BLC, AT-BLC, and E-BLC
-    # P fixed at 64, N varying in [16, 32, 64, 96, 128]
-    n_values = [16, 32, 64, 96, 128]
-    p_fixed = 64
-    policies = ['ST_BLC', 'AT_BLC', 'E_BLC']
+    create_sweep_config(
+        base_cfg, cfg_path, pol,
+        pim_work=32768, target_time=3000000,
+        n_limit=n_val, p_limit=p_val
+    )
 
-    sweep_results = []
-    print("\n=======================================================")
-    print("Running Figure 10-11 N:P Ratio Parameter Sweep")
-    print("=======================================================")
+    cmd = [exec_bin, cfg_path, "--mode=cpu", "--stats", stats_path] + traces
+    ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=work_cwd)
+    if ret.returncode != 0:
+        return (pol, n_val, p_val, None, ret.stdout)
 
-    for pol in policies:
-        for n_val in n_values:
-            cfg_name = f"sweep_{pol}_N{n_val}.cfg"
-            cfg_path = os.path.join(configs_dir, cfg_name)
-            stats_name = f"sweep_{pol}_N{n_val}.stats"
-            stats_path = os.path.join(results_dir, stats_name)
+    stats = parse_stats(stats_path)
+    cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
+    total_insts = sum(stats.get(f'ramulator.cpu_instructions_core_{c}', 0) for c in range(16))
+    host_ipc = total_insts / float(cpu_cycles) if cpu_cycles > 0 else 0.0
 
-            create_sweep_config(base_cfg, cfg_path, pol, pim_work=32768, target_time=3000000, n_limit=n_val, p_limit=p_fixed)
-            
-            cmd = [ramulator_bin, cfg_path, "--mode=cpu", "--stats", stats_path] + traces
-            print(f"Sweeping {pol:6s} | N={n_val:3d}, P={p_fixed:2d} ... ", end='', flush=True)
-            
-            ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            if ret.returncode != 0:
-                print("Failed")
-                continue
-            print("Done")
+    pim_bytes = sum(stats.get(f'ramulator.pim_transaction_bytes_{ch}', 0) for ch in range(4))
+    pim_bw = (pim_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
+    preas = sum(stats.get(f'ramulator.prea_count_{ch}', 0) for ch in range(4))
+    host_reqs = sum(stats.get(f'ramulator.host_requests_served_{ch}', 0) for ch in range(4))
+    pim_reqs = sum(stats.get(f'ramulator.pim_requests_served_{ch}', 0) for ch in range(4))
 
-            stats = parse_stats(stats_path)
-            cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
-            total_insts = sum(stats.get(f'ramulator.cpu_instructions_core_{c}', 0) for c in range(16))
-            host_ipc = total_insts / float(cpu_cycles) if cpu_cycles > 0 else 0.0
+    row = {
+        'Policy': pol,
+        'N': n_val,
+        'P': p_val,
+        'NP_Ratio': f"{n_val}:{p_val}",
+        'Host_IPC': f"{host_ipc:.4f}",
+        'PIM_BW_GBps': f"{pim_bw:.3f}",
+        'PREA_Count': preas,
+        'Cycles': cpu_cycles,
+        'Host_Reqs': host_reqs,
+        'PIM_Reqs': pim_reqs,
+    }
+    return (pol, n_val, p_val, row, "")
 
-            pim_bytes = sum(stats.get(f'ramulator.pim_transaction_bytes_{ch}', 0) for ch in range(4))
-            pim_bw = (pim_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
-            
-            preas = sum(stats.get(f'ramulator.prea_count_{ch}', 0) for ch in range(4))
 
-            sweep_results.append({
-                'Policy': pol,
-                'N': n_val,
-                'P': p_fixed,
-                'NP_Ratio': f"{n_val}:{p_fixed}",
-                'Host_IPC': f"{host_ipc:.4f}",
-                'PIM_BW_GBps': f"{pim_bw:.3f}",
-                'PREA_Count': preas,
-                'Cycles': cpu_cycles
-            })
-
-    # Save to CSV
-    csv_file = os.path.join(results_dir, 'parameter_sweep_np_ratio.csv')
-    with open(csv_file, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles'])
-        writer.writeheader()
-        writer.writerows(sweep_results)
-    print(f"\n[OUTPUT] Saved sweep results: {csv_file}")
-
-    # Generate Figure 10-11 Plots
+def plot_1d_slice(sweep_rows, n_values, p_fixed, policies, results_dir):
     plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
-    fig.suptitle('Figure 10-11 Reproduction: N:P Turn Ratio Sweep & Policy Comparison (P=64)', fontsize=13, fontweight='bold')
+    fig.suptitle(f'Figure 10-11 Reproduction: N:P Turn Ratio Sweep & Policy Comparison (P={p_fixed})', fontsize=13, fontweight='bold')
 
     markers = {'ST_BLC': 'o-', 'AT_BLC': 's--', 'E_BLC': '^:'}
     colors = {'ST_BLC': '#E67E22', 'AT_BLC': '#2980B9', 'E_BLC': '#27AE60'}
     labels = {'ST_BLC': 'ST-BLC (Static Turn)', 'AT_BLC': 'AT-BLC (Adaptive)', 'E_BLC': 'E-BLC (Elastic, Novel)'}
 
     for pol in policies:
-        pol_rows = [r for r in sweep_results if r['Policy'] == pol]
+        pol_rows = sorted([r for r in sweep_rows if r['Policy'] == pol and int(r['P']) == p_fixed], key=lambda x: int(x['N']))
         if not pol_rows:
             continue
-        xs = [r['N'] for r in pol_rows]
+        xs = [int(r['N']) for r in pol_rows]
         ipcs = [float(r['Host_IPC']) for r in pol_rows]
         bws = [float(r['PIM_BW_GBps']) for r in pol_rows]
 
@@ -180,13 +174,13 @@ def run_parameter_sweeps():
     ax1.set_xlabel('Host Quota $N$ (Turn Slots)', fontsize=10)
     ax1.set_ylabel('Host Aggregate IPC', fontsize=10)
     ax1.set_xticks(n_values)
-    ax1.legend(loc='lower right', frameon=True)
+    ax1.legend(loc='best', frameon=True)
 
     ax2.set_title('(b) PIM Effective Bandwidth vs. Host Turn Quota $N$', fontsize=11, fontweight='bold')
     ax2.set_xlabel('Host Quota $N$ (Turn Slots)', fontsize=10)
     ax2.set_ylabel('PIM Bandwidth (GB/s)', fontsize=10)
     ax2.set_xticks(n_values)
-    ax2.legend(loc='upper right', frameon=True)
+    ax2.legend(loc='best', frameon=True)
 
     plt.tight_layout()
     out_fig_png = os.path.join(results_dir, 'fig10_parameter_sweep.png')
@@ -194,7 +188,180 @@ def run_parameter_sweeps():
     plt.savefig(out_fig_png, dpi=300)
     plt.savefig(out_fig_pdf)
     plt.close()
-    print(f"[SUCCESS] Saved sweep figures: {out_fig_png} and {out_fig_pdf}")
+    print(f"[SUCCESS] Saved 1D sweep figures: {out_fig_png} and {out_fig_pdf}")
+
+
+def plot_2d_heatmaps(sweep_rows, n_values, p_values, policies, results_dir):
+    plt.style.use('default')
+    fig, axes = plt.subplots(2, len(policies), figsize=(16, 9.5), constrained_layout=True)
+    fig.suptitle('2D Parameter Sweep over Host Quota ($N$) and PIM Quota ($P$)', fontsize=14, fontweight='bold')
+
+    titles = {
+        'ST_BLC': 'ST-BLC (Static Turn)',
+        'AT_BLC': 'AT-BLC (Adaptive Turn)',
+        'E_BLC': 'E-BLC (Elastic, Novel)'
+    }
+
+    ipc_mats = {}
+    bw_mats = {}
+    for pol in policies:
+        ipc_mat = np.zeros((len(p_values), len(n_values)))
+        bw_mat = np.zeros((len(p_values), len(n_values)))
+        lookup = {(int(r['N']), int(r['P'])): r for r in sweep_rows if r['Policy'] == pol}
+        for i, p_val in enumerate(p_values):
+            for j, n_val in enumerate(n_values):
+                row = lookup.get((n_val, p_val))
+                if row:
+                    ipc_mat[i, j] = float(row['Host_IPC'])
+                    bw_mat[i, j] = float(row['PIM_BW_GBps'])
+        ipc_mats[pol] = ipc_mat
+        bw_mats[pol] = bw_mat
+
+    ipc_vmin = min(m.min() for m in ipc_mats.values())
+    ipc_vmax = max(m.max() for m in ipc_mats.values())
+    bw_vmin = min(m.min() for m in bw_mats.values())
+    bw_vmax = max(m.max() for m in bw_mats.values())
+
+    for col_idx, pol in enumerate(policies):
+        # Row 0: Host IPC
+        ax_ipc = axes[0, col_idx]
+        mat_ipc = ipc_mats[pol]
+        im1 = ax_ipc.imshow(mat_ipc, origin='lower', cmap='YlGnBu', vmin=ipc_vmin, vmax=ipc_vmax, aspect='auto')
+        ax_ipc.set_title(f'{titles[pol]}\nHost Aggregate IPC', fontsize=11, fontweight='bold')
+        ax_ipc.set_xticks(range(len(n_values)))
+        ax_ipc.set_xticklabels(n_values)
+        ax_ipc.set_yticks(range(len(p_values)))
+        ax_ipc.set_yticklabels(p_values)
+        ax_ipc.set_xlabel('Host Turn Quota $N$', fontsize=9.5)
+        if col_idx == 0:
+            ax_ipc.set_ylabel('PIM Turn Quota $P$', fontsize=9.5)
+
+        mid_ipc = 0.5 * (ipc_vmin + ipc_vmax)
+        for i in range(len(p_values)):
+            for j in range(len(n_values)):
+                val = mat_ipc[i, j]
+                txt_color = 'white' if val > mid_ipc else 'black'
+                ax_ipc.text(j, i, f'{val:.3f}', ha='center', va='center', color=txt_color, fontsize=8.5, fontweight='bold')
+
+        # Row 1: PIM BW
+        ax_bw = axes[1, col_idx]
+        mat_bw = bw_mats[pol]
+        im2 = ax_bw.imshow(mat_bw, origin='lower', cmap='OrRd', vmin=bw_vmin, vmax=bw_vmax, aspect='auto')
+        ax_bw.set_title(f'{titles[pol]}\nPIM Bandwidth (GB/s)', fontsize=11, fontweight='bold')
+        ax_bw.set_xticks(range(len(n_values)))
+        ax_bw.set_xticklabels(n_values)
+        ax_bw.set_yticks(range(len(p_values)))
+        ax_bw.set_yticklabels(p_values)
+        ax_bw.set_xlabel('Host Turn Quota $N$', fontsize=9.5)
+        if col_idx == 0:
+            ax_bw.set_ylabel('PIM Turn Quota $P$', fontsize=9.5)
+
+        mid_bw = 0.5 * (bw_vmin + bw_vmax)
+        for i in range(len(p_values)):
+            for j in range(len(n_values)):
+                val = mat_bw[i, j]
+                txt_color = 'white' if val > mid_bw else 'black'
+                ax_bw.text(j, i, f'{val:.3f}', ha='center', va='center', color=txt_color, fontsize=8.5, fontweight='bold')
+
+    fig.colorbar(im1, ax=axes[0, :], location='right', shrink=0.85, label='Host Aggregate IPC [Higher is Better]')
+    fig.colorbar(im2, ax=axes[1, :], location='right', shrink=0.85, label='PIM Bandwidth (GB/s) [Higher is Better]')
+
+    out_png = os.path.join(results_dir, 'parameter_sweep_2d_heatmap.png')
+    out_pdf = os.path.join(results_dir, 'parameter_sweep_2d_heatmap.pdf')
+    plt.savefig(out_png, dpi=300)
+    plt.savefig(out_pdf)
+    plt.close()
+    print(f"[SUCCESS] Saved 2D heatmap figures: {out_png} and {out_pdf}")
+
+
+def run_parameter_sweeps():
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    configs_dir = os.path.join(base_dir, 'configs')
+    results_dir = os.path.join(base_dir, 'results')
+    os.makedirs(results_dir, exist_ok=True)
+
+    base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
+    ramulator_bin = os.path.join(base_dir, 'ramulator')
+    if not os.path.exists(ramulator_bin):
+        print(f"Error: Executable '{ramulator_bin}' not found! Run 'make -j' first.")
+        sys.exit(1)
+
+    # Copy binary to /tmp to avoid ETXTBSY ("Text file busy") under WSL parallel execution
+    exec_bin = ramulator_bin
+    work_cwd = tempfile.gettempdir()
+    if os.name == 'posix':
+        tmp_bin = os.path.join(tempfile.gettempdir(), 'ramulator_sweep_bin')
+        shutil.copy2(ramulator_bin, tmp_bin)
+        os.chmod(tmp_bin, 0o755)
+        exec_bin = tmp_bin
+
+    trace_dir = os.path.join(base_dir, 'cputraces', '16core_traces')
+    traces = [os.path.join(trace_dir, f'core{i}_{name}.trace') for i, name in enumerate([
+        'mcf', 'lbm', 'milc', 'leslie3d', 'soplex', 'gemsfdtd',
+        'libquantum', 'omnetpp', 'bzip2', 'zeusmp', 'gromacs',
+        'cactusadm', 'hmmer', 'sjeng', 'h264ref', 'xalancbmk'
+    ])]
+
+    n_values = [16, 32, 64, 96, 128]
+    p_values = [16, 32, 64, 96, 128]
+    policies = ['ST_BLC', 'AT_BLC', 'E_BLC']
+
+    tasks = []
+    for pol in policies:
+        for p_val in p_values:
+            for n_val in n_values:
+                tasks.append((pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd))
+
+    max_workers = min(8, os.cpu_count() or 4)
+    print("\n=======================================================")
+    print(f"Running 2D Parameter Sweep ({len(tasks)} runs, {max_workers} parallel workers)")
+    print(f"N in {n_values} x P in {p_values} across {policies}")
+    print("=======================================================")
+
+    sweep_results = []
+    completed = 0
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(run_single_point, t) for t in tasks]
+        for fut in as_completed(futures):
+            pol, n_val, p_val, row, err = fut.result()
+            completed += 1
+            if row is not None:
+                sweep_results.append(row)
+                print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> IPC={row['Host_IPC']}, BW={row['PIM_BW_GBps']} GB/s, PREA={row['PREA_Count']}")
+            else:
+                print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> FAILED\n{err}")
+
+    # Sort deterministically by Policy order, P, N
+    pol_order = {pol: idx for idx, pol in enumerate(policies)}
+    sweep_results.sort(key=lambda r: (pol_order.get(r['Policy'], 99), int(r['P']), int(r['N'])))
+
+    # Save full 2D sweep CSV
+    csv_2d = os.path.join(results_dir, 'parameter_sweep_2d_np.csv')
+    with open(csv_2d, 'w', newline='') as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles', 'Host_Reqs', 'PIM_Reqs']
+        )
+        writer.writeheader()
+        writer.writerows(sweep_results)
+    print(f"\n[OUTPUT] Saved 2D sweep CSV: {csv_2d}")
+
+    # Extract and save P=64 1D slice CSV (preserving Fig 10-11 CSV schema)
+    p_fixed = 64
+    slice_1d = [
+        {k: r[k] for k in ['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles']}
+        for r in sweep_results if int(r['P']) == p_fixed
+    ]
+    csv_1d = os.path.join(results_dir, 'parameter_sweep_np_ratio.csv')
+    with open(csv_1d, 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles'])
+        writer.writeheader()
+        writer.writerows(slice_1d)
+    print(f"[OUTPUT] Saved 1D (P={p_fixed}) slice CSV: {csv_1d}")
+
+    plot_1d_slice(sweep_results, n_values, p_fixed, policies, results_dir)
+    plot_2d_heatmaps(sweep_results, n_values, p_values, policies, results_dir)
+
 
 if __name__ == '__main__':
     run_parameter_sweeps()
