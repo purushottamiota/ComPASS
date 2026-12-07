@@ -137,6 +137,7 @@ public:
         int bank_count = 16;
         int current_rank = 0;
         int current_bank = 0;
+        int current_bank_idx = 0;
 
         uint8_t data_buffer[DATA_BUFFER_SIZE];
 
@@ -153,6 +154,7 @@ public:
             next_col = 0;
             current_rank = 0;
             current_bank = 0;
+            current_bank_idx = 0;
             macro_count = 0;
             macro_head = 0;
             macro_tail = 0;
@@ -219,8 +221,11 @@ public:
                 macro_head = (macro_head + 1) % MACRO_BUFFER_SIZE;
                 macro_count--;
                 next_col = 0;
-                current_bank = (current_bank + 1) % bank_count;
-                if (current_bank == 0) {
+                // Bank-group aware interleaving (HetMap & OptiPIM)
+                current_bank_idx = (current_bank_idx + 1) % bank_count;
+                int num_bg = 4;
+                current_bank = (current_bank_idx % num_bg) * (bank_count / num_bg) + (current_bank_idx / num_bg);
+                if (current_bank_idx == 0) {
                     current_rank = (current_rank + 1) % rank_count;
                 }
                 refill_macro_buffer();
@@ -547,6 +552,7 @@ public:
         if (configs["blc_lambda"] != "") {
             blc_lambda = stod(configs["blc_lambda"]);
         }
+
         if (configs["n_limit"] != "") {
             N_limit = max(1, stoi(configs["n_limit"]));
         } else if (configs["N_limit"] != "") {
@@ -568,6 +574,10 @@ public:
         }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
+        // Gate 1 evidence: print the quota parameters actually in force for this channel
+        printf("[BLC-CONFIG] ch=%d policy=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g\n",
+               (int)channel->id, pol_str.c_str(), (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
+               (int)blc_step, (double)blc_lambda);
 
         if (pim_enabled) {
             long work = 65536;
@@ -643,7 +653,6 @@ public:
         return true;
     }
 
-    // Room check used by Memory::send for all-or-nothing 2-burst host requests
     bool can_enqueue(Request::Type t, unsigned n)
     {
         Queue& queue = get_queue(t);
@@ -730,6 +739,10 @@ public:
                         // Tighten back to conservative 90% margin if PIM falls behind schedule
                         effective_target_T = (long)(0.90 * target_time_T);
                     }
+                    if (pim_gen.pim_work_completed >= total_pim_work) {
+                        N_limit = N_max;
+                        tb_pim_turn = false;
+                    }
                     N_timeline.push_back(make_pair(clk, N_limit));
                     }
             }
@@ -738,12 +751,12 @@ public:
         /*** 3. Should we schedule writes? ***/
         if (!write_mode) {
             // yes -- write queue is almost full or read queue is empty
-            if ((int)writeq.size() > int(wr_high_watermark * writeq.max) || readq.size() == 0)
+            if (writeq.size() > int(wr_high_watermark * writeq.max) || readq.size() == 0)
                 write_mode = true;
         }
         else {
             // no -- write queue is almost empty and read queue is not empty
-            if ((int)writeq.size() < int(wr_low_watermark * writeq.max) && readq.size() != 0)
+            if (writeq.size() < int(wr_low_watermark * writeq.max) && readq.size() != 0)
                 write_mode = false;
         }
 
@@ -803,7 +816,7 @@ public:
 
                 // Look for ready requests with r.batch_id == current_batch_id
                 list<Request>::iterator best_batch_req = hostq->q.end();
-                typename T::Command best_batch_cmd{};
+                typename T::Command best_batch_cmd;
                 bool best_is_hit = false;
 
                 for (auto it = hostq->q.begin(); it != hostq->q.end(); ++it) {
@@ -867,13 +880,15 @@ public:
                     }
                 } else if (have_pim) {
                     queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                    consecutive_pim++;
+                    if (tb_pim_turn) consecutive_pim++;
                 } else if (have_host) {
                     queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                    consecutive_host++;
+                    if (!tb_pim_turn) consecutive_host++;
                 }
 
-                if (tb_pim_turn && (consecutive_pim >= P_limit || pim_q.q.empty())) {
+                if (pim_gen.pim_work_completed >= total_pim_work) {
+                    tb_pim_turn = false;
+                } else if (tb_pim_turn && (consecutive_pim >= P_limit || pim_q.q.empty())) {
                     tb_pim_turn = false;
                     consecutive_host = 0;
                 } else if (!tb_pim_turn && (consecutive_host >= (N_limit + eblc_elastic_quota) || hostq->q.empty())) {
@@ -883,7 +898,9 @@ public:
                 }
             }
             else { // ST_BLC or AT_BLC (Throughput Balancer)
-                if (tb_pim_turn) {
+                if (pim_gen.pim_work_completed >= total_pim_work) {
+                    tb_pim_turn = false;
+                } else if (tb_pim_turn) {
                     bool pim_empty = pim_q.q.empty();
                     bool pim_limit_reached = (consecutive_pim >= P_limit);
                     bool pim_row_conflict = false;
@@ -916,16 +933,16 @@ public:
                         queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
                         consecutive_pim++;
                     } else if (have_host) {
+                        // Opportunistic host scheduling: PIM is waiting on timing, do not deduct from host turn quota
                         queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        consecutive_host++;
                     }
                 } else {
                     if (have_host) {
                         queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
                         consecutive_host++;
                     } else if (have_pim) {
+                        // Opportunistic PIM scheduling: Host is waiting on timing, do not deduct from PIM turn quota
                         queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                        consecutive_pim++;
                     }
                 }
             }
