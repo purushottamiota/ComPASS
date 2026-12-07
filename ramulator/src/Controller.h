@@ -643,6 +643,13 @@ public:
         return true;
     }
 
+    // Room check used by Memory::send for all-or-nothing 2-burst host requests
+    bool can_enqueue(Request::Type t, unsigned n)
+    {
+        Queue& queue = get_queue(t);
+        return queue.size() + n <= queue.max;
+    }
+
     void tick()
     {
         clk++;

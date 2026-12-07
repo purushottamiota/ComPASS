@@ -50,6 +50,10 @@ protected:
   ScalarStat dram_capacity;
   ScalarStat num_dram_cycles;
   ScalarStat num_incoming_requests;
+  ScalarStat addr_overflow_requests;   // [addr_map_fix patch] host addresses above DRAM capacity
+  VectorStat incoming_requests_per_rank;       // [patch] index = channel*ranks + rank
+  VectorStat incoming_requests_per_bankgroup;  // [patch] index = (channel*ranks + rank)*4 + bank/(banks/4)
+  VectorStat incoming_requests_per_bank;       // [patch] index = (channel*ranks + rank)*banks + bank
   VectorStat num_read_requests;
   VectorStat num_write_requests;
   ScalarStat ramulator_active_cycles;
@@ -104,6 +108,12 @@ public:
     
     int tx_bits;
 
+    // [addr_map_fix patch] both default to the legacy behaviour
+    bool addr_map_fix = false;      // cfg: addr_map_fix = on
+    long addr_map_dump = 0;         // cfg: addr_map_dump = N  prints the first N decoded host requests
+    int cfg_ranks = 1, cfg_banks = 1;   // copies of the organisation counts used by the host counters
+    int  host_line_bursts = 1;      // cfg: host_line_bursts = 1 | 2
+
     Memory(const Config& configs, vector<Controller<T>*> ctrls)
         : ctrls(ctrls),
           spec(ctrls[0]->channel->spec),
@@ -112,6 +122,8 @@ public:
         // make sure 2^N channels/ranks
         // TODO support channel number that is not powers of 2
         int *sz = spec->org_entry.count;
+        cfg_ranks = sz[int(T::Level::Rank)];
+        cfg_banks = sz[int(T::Level::Bank)];
         assert((sz[0] & (sz[0] - 1)) == 0);
         assert((sz[1] & (sz[1] - 1)) == 0);
         // validate size of one transaction
@@ -143,6 +155,27 @@ public:
 
         addr_bits[int(T::Level::MAX) - 1] -= calc_log2(spec->prefetch_size);
 
+        // [addr_map_fix patch] Default ON when DRAM tx < 64B (e.g., LPDDR5 32B bursts) so 64B CPU lines
+        // reach all channels and transfer a full 64B line; can still be disabled explicitly via config.
+        if (configs.contains("addr_map_fix")) {
+            addr_map_fix = (configs["addr_map_fix"] == "on" || configs["addr_map_fix"] == "true" || configs["addr_map_fix"] == "1");
+        } else {
+            addr_map_fix = (tx < 64 && type == Type::RoBaRaCoCh && !use_mapping_file);
+        }
+        if (configs.contains("host_line_bursts")) {
+            host_line_bursts = stoi(configs["host_line_bursts"]);
+        } else {
+            host_line_bursts = (addr_map_fix && tx == 32) ? 2 : 1;
+        }
+        assert(host_line_bursts == 1 || host_line_bursts == 2);
+        addr_map_dump = configs.contains("addr_map_dump") ? stol(configs["addr_map_dump"]) : 0;
+        if (addr_map_fix) {
+            assert(type == Type::RoBaRaCoCh && "addr_map_fix only implemented for RoBaRaCoCh");
+            assert(addr_bits[int(T::Level::MAX) - 1] >= 1 && "need >= 1 column bit for the line-half bit");
+        }
+        // two 32B bursts of one 64B line must land in the same channel/row: needs the fixed mapping
+        assert((host_line_bursts == 1 || addr_map_fix) && "host_line_bursts=2 requires addr_map_fix=on");
+
         // Initiating translation
         if (configs.contains("translation")) {
           translation = name_to_translation[configs["translation"]];
@@ -161,6 +194,29 @@ public:
             .precision(0)
             ;
         dram_capacity = max_address;
+
+        addr_overflow_requests
+            .name("addr_overflow_requests")
+            .desc("Host requests whose address exceeds DRAM capacity (upper bits dropped)")
+            .precision(0)
+            ;
+        addr_overflow_requests = 0;
+
+        incoming_requests_per_rank
+            .init(sz[int(T::Level::Channel)] * sz[int(T::Level::Rank)])
+            .name("incoming_requests_per_rank")
+            .desc("Host requests per (channel, rank); index = channel*ranks + rank")
+            ;
+        incoming_requests_per_bankgroup
+            .init(sz[int(T::Level::Channel)] * sz[int(T::Level::Rank)] * 4)
+            .name("incoming_requests_per_bankgroup")
+            .desc("Host requests per (channel, rank, bank group); bank group = bank / (banks/4) by convention")
+            ;
+        incoming_requests_per_bank
+            .init(sz[int(T::Level::Channel)] * sz[int(T::Level::Rank)] * sz[int(T::Level::Bank)])
+            .name("incoming_requests_per_bank")
+            .desc("Host requests per (channel, rank, bank); index = (channel*ranks + rank)*banks + bank")
+            ;
 
         num_dram_cycles
             .name("dram_cycles")
@@ -303,38 +359,57 @@ public:
         }
     }
 
-    bool send(Request req)
+    // [addr_map_fix patch] Decode req.addr into req.addr_vec.
+    // Returns false if address bits remain above the DRAM capacity (they are dropped, i.e. aliased).
+    bool decode(Request& req)
     {
         req.addr_vec.resize(addr_bits.size());
         long addr = req.addr;
-        int coreid = req.coreid;
 
         // Each transaction size is 2^tx_bits, so first clear the lowest tx_bits bits
         clear_lower_bits(addr, tx_bits);
 
         if (use_mapping_file){
             apply_mapping(addr, req.addr_vec);
+            return true;
         }
-        else {
-            switch(int(type)){
-                case int(Type::ChRaBaRoCo):
-                    for (int i = addr_bits.size() - 1; i >= 0; i--)
-                        req.addr_vec[i] = slice_lower_bits(addr, addr_bits[i]);
-                    break;
-                case int(Type::RoBaRaCoCh):
+        switch(int(type)){
+            case int(Type::ChRaBaRoCo):
+                for (int i = addr_bits.size() - 1; i >= 0; i--)
+                    req.addr_vec[i] = slice_lower_bits(addr, addr_bits[i]);
+                break;
+            case int(Type::RoBaRaCoCh):
+                if (addr_map_fix) {
+                    // Bit [tx_bits] selects the upper 32B half of a 64B cache line. It is always 0 for
+                    // line-aligned requests, so it must NOT feed the channel field: use it as column LSB.
+                    long half = slice_lower_bits(addr, 1);
+                    req.addr_vec[0] = slice_lower_bits(addr, addr_bits[0]);
+                    int last = addr_bits.size() - 1;
+                    long col = slice_lower_bits(addr, addr_bits[last] - 1);
+                    req.addr_vec[last] = (col << 1) | half;
+                } else {
                     req.addr_vec[0] = slice_lower_bits(addr, addr_bits[0]);
                     req.addr_vec[addr_bits.size() - 1] = slice_lower_bits(addr, addr_bits[addr_bits.size() - 1]);
-                    for (int i = 1; i <= int(T::Level::Row); i++)
-                        req.addr_vec[i] = slice_lower_bits(addr, addr_bits[i]);
-                    break;
-                default:
-                    assert(false);
-            }
+                }
+                for (int i = 1; i <= int(T::Level::Row); i++)
+                    req.addr_vec[i] = slice_lower_bits(addr, addr_bits[i]);
+                break;
+            default:
+                assert(false);
         }
+        return (addr == 0);
+    }
+
+    // Enqueue one already-formed burst and update the per-core / per-channel stats.
+    bool send_one(Request& req)
+    {
+        int coreid = req.coreid;
+        bool in_range = decode(req);
 
         if(ctrls[req.addr_vec[0]]->enqueue(req)) {
             // tally stats here to avoid double counting for requests that aren't enqueued
             ++num_incoming_requests;
+            if (!in_range) ++addr_overflow_requests;
             if (req.type == Request::Type::READ) {
               ++num_read_requests[coreid];
               ++incoming_read_reqs_per_channel[req.addr_vec[int(T::Level::Channel)]];
@@ -343,10 +418,50 @@ public:
               ++num_write_requests[coreid];
             }
             ++incoming_requests_per_channel[req.addr_vec[int(T::Level::Channel)]];
+            {
+                int ch = req.addr_vec[int(T::Level::Channel)];
+                int ra = req.addr_vec[int(T::Level::Rank)];
+                int ba = req.addr_vec[int(T::Level::Bank)];
+                int nr = cfg_ranks, nb = cfg_banks;
+                int bpg = (nb >= 4) ? nb / 4 : 1;
+                ++incoming_requests_per_rank[ch * nr + ra];
+                ++incoming_requests_per_bankgroup[(ch * nr + ra) * 4 + ba / bpg];
+                ++incoming_requests_per_bank[(ch * nr + ra) * nb + ba];
+                if (addr_map_dump > 0) {
+                    --addr_map_dump;
+                    printf("ADDRMAP %ld ch=%d ra=%d ba=%d ro=%d co=%d\n", req.addr, ch, ra, ba,
+                           req.addr_vec[int(T::Level::Row)], req.addr_vec[int(T::Level::Column)]);
+                }
+            }
             return true;
         }
 
         return false;
+    }
+
+    bool send(Request req)
+    {
+        const bool host_rw = (req.type == Request::Type::READ || req.type == Request::Type::WRITE);
+        if (host_line_bursts == 1 || !host_rw)
+            return send_one(req);
+
+        // host_line_bursts == 2: one 64B line = two adjacent 32B bursts (same channel, bank, row).
+        long line_mask = static_cast<long>(~((1ULL << (tx_bits + 1)) - 1));
+        Request b0 = req, b1 = req;
+        b0.addr = req.addr & line_mask;
+        b1.addr = b0.addr + (1L << tx_bits);
+        decode(b0); decode(b1);
+        assert(b0.addr_vec[0] == b1.addr_vec[0]);
+        // all-or-nothing: only issue when both bursts fit in the target queue
+        if (!ctrls[b0.addr_vec[0]]->can_enqueue(req.type, 2))
+            return false;
+        // For reads, only the second burst completes the request for the core.
+        if (req.type == Request::Type::READ)
+            b0.callback = [](Request&){};
+        bool ok0 = send_one(b0);
+        bool ok1 = send_one(b1);
+        assert(ok0 && ok1);
+        return true;
     }
     
     void init_mapping_with_file(string filename){

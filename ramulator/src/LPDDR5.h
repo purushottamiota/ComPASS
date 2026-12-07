@@ -148,8 +148,8 @@ public:
         int dq;
         int count[int(Level::MAX)];
     } org_table[int(Org::MAX)] = {
-        // 8Gb per rank, 16 dq, 16 banks, 65536 rows, 64 columns (2KB row size: 64 cols * 32B access = 2048B)
-        {1024, 16, {0, 0, 16, 1<<16, 64}},
+        // 16 dq, 16 banks, 65536 rows, 1024 raw cols (2KB row size: 64 BL16 bursts * 32B = 2048B)
+        {1024, 16, {0, 0, 16, 1<<16, 1<<10}},
     }, org_entry;
 
     void set_channel_number(int channel);
