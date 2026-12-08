@@ -131,6 +131,8 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 
 ### 2. Ramulator Policy Evaluation Results
 
+#### (A) SPEC CPU2006 Suite (16 Traces, Existing Baseline in `ramulator/results/`)
+
 Simulations executed on 16 out-of-order CPU cores with 16 SPEC CPU2006 memory traces co-executing with 262,144 PIM micro-operations ($65,536$ per channel):
 
 | Scheduling Policy | Host IPC | Slowdown vs Base | Weighted Speedup | PIM Bandwidth | PIM Speedup | PREA Commands | QoS Metric ($T_{\text{target}}/T_{\text{actual}}$) |
@@ -142,16 +144,28 @@ Simulations executed on 16 out-of-order CPU cores with 16 SPEC CPU2006 memory tr
 | **AT-BLC (Adaptive Balancer)** | 13.6015 | 3.51% | 0.9557x | 3.15 GB/s | 1.01x | 154,673 | 0.586x |
 | **E-BLC (Novel Contribution)** | **13.6377** | **3.26%** | **0.9593x** | **3.12 GB/s** | **1.00x** | **153,459** | **0.581x** |
 
-### Parameter Sweeps (Figure 10–11 Reproduction)
-- **N:P Turn Ratio Sweep**: Swept $N \in \{16, 32, 64, 96, 128\}$ with $P=64$ across ST-BLC, AT-BLC, and E-BLC.
-- **Results Saved**:
-  - `ramulator/results/baseline_results.png` & `.pdf` (Separated Baseline 4-panel evaluation)
-  - `ramulator/results/contribution_results.png` & `.pdf` (Separated Contribution 4-panel evaluation)
-  - `ramulator/results/parameter_sweep_np_ratio.csv`
-  - `ramulator/results/fig10_parameter_sweep.png` & `.pdf`
-  - `ramulator/results/compass_evaluation_metrics.png` & `.pdf`
-  - `ramulator/results/prea_and_qos_comparison.png` & `.pdf`
-  - `ramulator/results/atblc_N_adaptation.png` & `.pdf`
+#### (B) SPEC CPU2026 Suite (26 Rate Benchmarks, Multi-Mix Avg in `ramulator/results/spec2026/`)
+
+Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `fprate`, L3-filtered via Intel Pin 3.30) using 2 balanced 16-core mixes (`per_mix_summary.csv`, `per_benchmark_ipc.csv`), keeping all SPEC CPU2026 outputs isolated in `ramulator/results/spec2026/`:
+
+| Scheduling Policy | Host IPC | Slowdown vs Base | Weighted Speedup | PIM Bandwidth | PIM Speedup | PREA Commands | QoS Metric ($T_{\text{target}}/T_{\text{actual}}$) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline (Host Standalone)** | **46.1229** | **0.00% (Base)** | **1.0000x** | N/A | N/A | 2,100 | N/A |
+| **FR-FCFS (Shared Queue)** | 42.6654 | 7.50% | 0.9149x | 7.13 GB/s | 1.00x | 46,586 | 1.328x |
+| **Batch (PAR-BS, size 64)** | 42.6464 | 7.53% | 0.9139x | 7.13 GB/s | 1.00x | 43,972 | 1.328x |
+| **ST-BLC (Throughput Balancer)** | 44.4965 | 3.49% | 0.9523x | 7.10 GB/s | 1.00x | 87,630 | 1.322x |
+| **AT-BLC (Adaptive Balancer)** | 44.5533 | 3.38% | 0.9535x | 7.09 GB/s | 0.99x | 89,359 | 1.320x |
+| **E-BLC (Novel Contribution)** | **44.5577** | **3.36%** | **0.9535x** | **7.09 GB/s** | **0.99x** | **88,997** | **1.320x** |
+
+### Parameter Sweeps (Figure 10–11 & 2D $N \times P$ Sweep)
+- **1D & 2D $N \times P$ Sweep**: Swept $N, P \in \{16, 32, 64, 96, 128\}$ across ST-BLC, AT-BLC, and E-BLC (`parameter_sweep.py` supports both `--suite spec2006` and `--suite spec2026`).
+- **Results Saved** (in `ramulator/results/` for SPEC CPU2006 and `ramulator/results/spec2026/` for SPEC CPU2026):
+  - `baseline_results.png` & `.pdf` (Separated Baseline 4-panel evaluation)
+  - `contribution_results.png` & `.pdf` (Separated Contribution 4-panel evaluation)
+  - `parameter_sweep_np_ratio.csv` & `parameter_sweep_2d_np.csv`
+  - `fig10_parameter_sweep.png` & `.pdf`, `parameter_sweep_2d_heatmap.png` & `.pdf`
+  - `compass_evaluation_metrics.png` & `.pdf`, `prea_and_qos_comparison.png` & `.pdf`, `atblc_N_adaptation.png` & `.pdf`
+  - `per_mix_summary.csv` & `per_benchmark_ipc.csv` (SPEC CPU2026 multi-mix & per-benchmark breakdown)
 
 ---
 
@@ -185,21 +199,44 @@ python3 scripts/analyze_mode_switch.py results/mode_switch/raw_mode_switch.txt
 ```
 
 ### 2. Ramulator Policy Evaluation & Parameter Sweeps (Part B)
+
+#### SPEC CPU2006 (Traces included in Git)
 ```bash
 cd ramulator
 
 # 1. Compile Ramulator
 make -j$(nproc)
 
-# 2. Run full 6-policy evaluation suite and generate CSVs
+# 2. Run full 6-policy evaluation suite and generate CSVs (outputs to results/)
 python3 evaluate_policies.py
 
 # 3. Generate publication-quality comparison charts (PNG and PDF)
 python3 plot_results.py
+python3 generate_separate_plots.py
 
-# 4. Run Figure 10-11 N:P ratio and sensitivity parameter sweeps
+# 4. Run 1D & 2D N x P parameter sweeps
 python3 parameter_sweep.py
 ```
+
+#### SPEC CPU2026 (Teammate Setup — Pre-Generated Traces)
+Because `ramulator/cputraces/spec2026_traces/*.trace` (~147 MB across 26 files) and `cpu2026-1.0.1.iso` are gitignored, you do **not** need to download the ISO or re-run Intel Pin:
+1. Extract the shared `spec2026_traces/` archive so all 26 `*.trace` files sit in `ramulator/cputraces/spec2026_traces/`.
+2. Compile Ramulator and run with `--suite spec2026` (all configs, CSVs, stats, and plots stay separated in `ramulator/results/spec2026/`):
+```bash
+cd ramulator
+make -j$(nproc)
+
+# Evaluates all 26 SPEC2026 traces across balanced 16-core mixes
+python3 evaluate_policies.py --suite spec2026
+
+# Generate separated plots in results/spec2026/
+python3 plot_results.py results/spec2026
+python3 generate_separate_plots.py results/spec2026 --label SPEC2026-26Bench
+
+# Optional: run 2D (N x P) parameter sweep on SPEC2026
+python3 parameter_sweep.py --suite spec2026
+```
+*(To regenerate SPEC CPU2026 traces from scratch with Intel Pin 3.30 + GCC 13, see `ramulator/trace_generator/src/spec2026_tracegen.sh`.)*
 
 ---
 
@@ -226,12 +263,21 @@ ComPASS/
 │       ├── step3_matrix/                   # Ground-truth matrix logs (final.txt, README.md)
 │       └── mode_switch/                    # Raw 6-phase mode-switch logs & analysis tables
 └── ramulator/                              # Ramulator with ComPASS LPDDR5-6400, Balancers & E-BLC
-    ├── configs/LPDDR5-PIM.cfg              # 16-core, 4-channel LPDDR5-6400 configuration
-    ├── cputraces/16core_traces/            # 16 SPEC CPU2006 benchmark traces
-    ├── evaluate_policies.py                # 6-policy automated co-execution evaluation script
-    ├── parameter_sweep.py                  # Figure 10-11 N:P ratio parameter sweep script
+    ├── configs/
+    │   ├── LPDDR5-PIM.cfg                  # 16-core, 4-channel LPDDR5-6400 configuration
+    │   └── spec2026_*.cfg                  # Generated SPEC CPU2026 experiment & sweep configs
+    ├── cputraces/
+    │   ├── 16core_traces/                  # 16 SPEC CPU2006 benchmark traces (tracked in Git)
+    │   └── spec2026_traces/                # 26 SPEC CPU2026 rate traces (gitignored; extract shared bundle here)
+    ├── trace_generator/src/
+    │   ├── gettrace.cpp                    # Pin 3.30 L3-filtered trace generator (-skip_insts / -max_lines)
+    │   └── spec2026_tracegen.sh            # Parallel SPEC CPU2026 batch trace generator
+    ├── evaluate_policies.py                # 6-policy evaluator (--suite spec2006 | spec2026)
+    ├── generate_separate_plots.py          # Separated baseline & contribution 4-panel plot generator
+    ├── parameter_sweep.py                  # 1D & 2D (N x P) parameter sweep script (--suite spec2006 | spec2026)
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
-    └── results/                            # Experimental stats files & evaluation plots
+    └── results/                            # SPEC CPU2006 outputs (SPEC2026 outputs isolated in results/spec2026/)
+        ├── spec2026/                       # Separated SPEC CPU2026 tables, CSVs, multi-mix logs & plots
         ├── summary_table.txt               # Plaintext summary table
         ├── compass_evaluation_metrics.csv  # Raw summary metrics CSV
         ├── per_channel_breakdown.csv       # Per-channel raw breakdown CSV
