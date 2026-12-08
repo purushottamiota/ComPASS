@@ -1,0 +1,25 @@
+Policy,Key,Channel,PIM_Requests,Host_Requests,PREA_Count,PIM_BW_GBps,PIM_Hit_Rate_Pct
+Baseline (Host Standalone),baseline,0,0,287730,525,0.000,0.00
+Baseline (Host Standalone),baseline,1,0,128852,525,0.000,0.00
+Baseline (Host Standalone),baseline,2,0,287472,525,0.000,0.00
+Baseline (Host Standalone),baseline,3,0,128864,525,0.000,0.00
+FR-FCFS (Shared Queue),frfcfs,0,65536,290896,20580,1.782,98.28
+FR-FCFS (Shared Queue),frfcfs,1,65536,130507,4082,1.782,98.40
+FR-FCFS (Shared Queue),frfcfs,2,65536,290329,18040,1.782,98.26
+FR-FCFS (Shared Queue),frfcfs,3,65536,130530,3882,1.782,98.41
+"Batch (PAR-BS, batch=64)",batch,0,65536,290492,19190,1.782,98.29
+"Batch (PAR-BS, batch=64)",batch,1,65536,130116,3352,1.782,98.41
+"Batch (PAR-BS, batch=64)",batch,2,65536,289936,17506,1.782,98.29
+"Batch (PAR-BS, batch=64)",batch,3,65536,130139,3924,1.782,98.39
+Throughput Balancer (ST-BLC),stblc,0,65536,292149,36716,1.775,98.21
+Throughput Balancer (ST-BLC),stblc,1,65536,130802,6734,1.775,98.44
+Throughput Balancer (ST-BLC),stblc,2,65536,291577,37406,1.775,98.20
+Throughput Balancer (ST-BLC),stblc,3,65536,130818,6775,1.775,98.44
+Throughput Balancer (AT-BLC),atblc,0,65536,292394,37664,1.771,98.20
+Throughput Balancer (AT-BLC),atblc,1,65536,130994,6812,1.771,98.43
+Throughput Balancer (AT-BLC),atblc,2,65536,291812,37932,1.771,98.20
+Throughput Balancer (AT-BLC),atblc,3,65536,131008,6950,1.771,98.44
+"Elastic Balancer (E-BLC, Novel)",eblc,0,65536,292034,37376,1.772,98.18
+"Elastic Balancer (E-BLC, Novel)",eblc,1,65536,130657,6834,1.772,98.44
+"Elastic Balancer (E-BLC, Novel)",eblc,2,65536,291451,37949,1.772,98.15
+"Elastic Balancer (E-BLC, Novel)",eblc,3,65536,130676,6837,1.772,98.44

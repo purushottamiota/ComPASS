@@ -1,6 +1,7 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
+#include <cmath>
 #include <string>
 #include <fstream>
 #include <vector>
@@ -8,6 +9,7 @@
 #include <iostream>
 #include <cassert>
 #include <list>
+using namespace std;
 
 class CacheParams {
 private:

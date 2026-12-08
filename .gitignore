@@ -8,8 +8,10 @@ PIMSimulator/sim
 ramulator/obj/
 *.stats
 
-# Large SPEC CPU compressed traces (300MB - prevents GitHub 50MB/100MB rejection)
+# Large SPEC CPU compressed traces & ISO images (prevents GitHub 100MB rejection)
 ramulator/cputraces/*.gz
+ramulator/cputraces/*.iso
+ramulator/cputraces/spec2026_traces/*.trace
 
 # Generated numpy arrays (easily regenerated with gen_*.py scripts)
 PIMSimulator/data/*/*.npy

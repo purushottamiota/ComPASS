@@ -1,0 +1,7 @@
+Policy,Key,Host_IPC,Host_Slowdown_Pct,Weighted_Speedup,PIM_Requests,PIM_BW_GBps,PIM_Speedup,PREA_Commands,QoS_Metric,Ch_BW_StdDev,Total_Cycles
+Baseline (Host Standalone),baseline,46.1229,0.00,1.0000,0,0.000,0.00,2100,0.0000,0.0000,3279946
+FR-FCFS (Shared Queue),frfcfs,42.6654,7.50,0.9149,262144,7.129,1.00,46586,1.3279,0.0000,3828562
+"Batch (PAR-BS, batch=64)",batch,42.6464,7.53,0.9139,262144,7.128,1.00,43972,1.3277,0.0000,3828721
+Throughput Balancer (ST-BLC),stblc,44.4965,3.49,0.9523,262144,7.100,1.00,87630,1.3225,0.0000,3846662
+Throughput Balancer (AT-BLC),atblc,44.5533,3.38,0.9535,262144,7.085,0.99,89359,1.3197,0.0000,3853752
+"Elastic Balancer (E-BLC, Novel)",eblc,44.5577,3.36,0.9535,262144,7.087,0.99,88997,1.3200,0.0000,3851506

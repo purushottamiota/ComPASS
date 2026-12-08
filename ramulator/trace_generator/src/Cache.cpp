@@ -115,9 +115,10 @@ std::pair<long, bool> Cache::invalidate(long addr) {
 
   // If the line is in this level cache, then erase it from
   // the buffer.
+  bool line_dirty = false;
   if (line != lines.end()) {
     assert(!line->lock);
-  //  printf("DELETE from lvl: %d, address: %lu, index: %d, tag: %lu\n",level,addr,get_index(addr),get_tag(addr));
+    line_dirty = line->dirty;
     lines.erase(line);
   } else {
     // If it's not in current level, then no need to go up.
@@ -133,11 +134,11 @@ std::pair<long, bool> Cache::invalidate(long addr) {
       } else {
         max_delay = max(max_delay, delay + result.first);
       }
-      dirty = dirty || line->dirty || result.second;
+      dirty = dirty || line_dirty || result.second;
     }
     delay = max_delay;
   } else {
-    dirty = line->dirty;
+    dirty = line_dirty;
   }
   return make_pair(delay, dirty);
 }

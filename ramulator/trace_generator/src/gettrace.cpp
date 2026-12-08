@@ -38,7 +38,7 @@ bool full_sim = false;
 bool mem_filtered = true;
 bool mem2_filtered = true;
 
-static int bbl_cnt = 0;
+static UINT64 bbl_cnt = 0;
 
 static bool control= false;
 static bool record = false;
@@ -94,6 +94,9 @@ static KNOB<BOOL> KnobDCEnable(KNOB_MODE_WRITEONCE, "pintool", "dcache", "1", "e
 
 static KNOB<BOOL> KnobDebugPrints(KNOB_MODE_WRITEONCE, "pintool", "debug", "0", "enable debug prints.");
 static KNOB<long unsigned int> KnobISize(KNOB_MODE_WRITEONCE, "pintool", "intervalsize", "100000000", "enable debug prints.");
+static KNOB<UINT64> KnobSkipInsts(KNOB_MODE_WRITEONCE, "pintool", "skip_insts", "0", "instructions to skip before recording.");
+static KNOB<UINT64> KnobMaxLines(KNOB_MODE_WRITEONCE, "pintool", "max_lines", "0", "stop cleanly after writing N trace lines (0 = unlimited).");
+static UINT64 written_lines = 0;
 
 //Instruction Cache and Instruction Fetch
 static KNOB<BOOL> KnobICEnable(KNOB_MODE_WRITEONCE, "pintool", "icache", "1", "enable the instruction cache.");
@@ -284,7 +287,11 @@ string getCompDependency(REG read_base, REG read2_base, REG read_index, REG read
 }
 
 BOOL checkLimits(ADDRINT address) {
-  if(full_sim) return true;
+  if(full_sim) {
+    if (total > KnobSkipInsts.Value()) return true;
+    bbl_cnt = 0;
+    return false;
+  }
   bool isInLimits=false;
   if(control) { //we are in the slice limits but this could be the end point.
 /*
@@ -514,11 +521,17 @@ VOID RecordGeneral(VOID * ip, VOID * addr, BOOL isWrite, REG base, REG index, BO
       else {
         if(!w_check && r_check) {
           trace << bbl_cnt << " " << r_addr << std::endl;
+          written_lines++;
         }
-        else if( w_check && r_check )
+        else if( w_check && r_check ) {
           trace << bbl_cnt << " " << r_addr << " " << w_addr << std::endl; //includes writeback address
+          written_lines++;
+        }
         assert(!(w_check && !r_check) && "A write should be always with a read request.");
         bbl_cnt=0;
+        if (KnobMaxLines.Value() > 0 && written_lines >= KnobMaxLines.Value()) {
+          PIN_ExitApplication(0);
+        }
       }
     } else if(strcmp(KnobMode.Value().c_str(),"datadep")==0) { //Collect data dependency included CPU traces
         //fprintf(trace,"dependent to reg: base: %s, index: %s\n",REG_StringShort(base).c_str(), REG_StringShort(index).c_str());

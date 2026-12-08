@@ -15,6 +15,8 @@ Outputs:
 
 import os
 import sys
+import glob
+import argparse
 import shutil
 import subprocess
 import csv
@@ -107,8 +109,8 @@ def parse_stats(stats_file):
 
 
 def run_single_point(task):
-    pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd = task
-    cfg_name = f"sweep_{pol}_N{n_val}_P{p_val}.cfg"
+    pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix = task
+    cfg_name = f"{cfg_prefix}sweep_{pol}_N{n_val}_P{p_val}.cfg"
     cfg_path = os.path.join(configs_dir, cfg_name)
     stats_name = f"sweep_{pol}_N{n_val}_P{p_val}.stats"
     stats_path = os.path.join(results_dir, stats_name)
@@ -275,9 +277,21 @@ def plot_2d_heatmaps(sweep_rows, n_values, p_values, policies, results_dir):
 
 
 def run_parameter_sweeps():
+    parser = argparse.ArgumentParser(description='ComPASS 2D (N, P) Parameter Sweep')
+    parser.add_argument('--suite', choices=['spec2006', 'spec2026'], default='spec2006',
+                        help='Benchmark trace suite (default: spec2006)')
+    parser.add_argument('--trace-dir', default=None, help='Override trace directory')
+    parser.add_argument('--out-dir', default=None, help='Override output directory')
+    args = parser.parse_args()
+
     base_dir = os.path.dirname(os.path.abspath(__file__))
     configs_dir = os.path.join(base_dir, 'configs')
-    results_dir = os.path.join(base_dir, 'results')
+    if args.out_dir:
+        results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
+    elif args.suite == 'spec2026':
+        results_dir = os.path.join(base_dir, 'results', 'spec2026')
+    else:
+        results_dir = os.path.join(base_dir, 'results')
     os.makedirs(results_dir, exist_ok=True)
 
     base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
@@ -295,13 +309,25 @@ def run_parameter_sweeps():
         os.chmod(tmp_bin, 0o755)
         exec_bin = tmp_bin
 
-    trace_dir = os.path.join(base_dir, 'cputraces', '16core_traces')
-    traces = [os.path.join(trace_dir, f'core{i}_{name}.trace') for i, name in enumerate([
-        'mcf', 'lbm', 'milc', 'leslie3d', 'soplex', 'gemsfdtd',
-        'libquantum', 'omnetpp', 'bzip2', 'zeusmp', 'gromacs',
-        'cactusadm', 'hmmer', 'sjeng', 'h264ref', 'xalancbmk'
-    ])]
+    if args.trace_dir:
+        trace_dir = args.trace_dir if os.path.isabs(args.trace_dir) else os.path.join(base_dir, args.trace_dir)
+        traces = sorted(glob.glob(os.path.join(trace_dir, '*.trace')))[:16]
+    elif args.suite == 'spec2026':
+        trace_dir = os.path.join(base_dir, 'cputraces', 'spec2026_traces')
+        traces = sorted(glob.glob(os.path.join(trace_dir, '*.trace')))[:16]
+    else:
+        trace_dir = os.path.join(base_dir, 'cputraces', '16core_traces')
+        traces = [os.path.join(trace_dir, f'core{i}_{name}.trace') for i, name in enumerate([
+            'mcf', 'lbm', 'milc', 'leslie3d', 'soplex', 'gemsfdtd',
+            'libquantum', 'omnetpp', 'bzip2', 'zeusmp', 'gromacs',
+            'cactusadm', 'hmmer', 'sjeng', 'h264ref', 'xalancbmk'
+        ])]
 
+    if len(traces) != 16:
+        print(f"Error: Expected 16 .trace files in '{trace_dir}', found {len(traces)}.")
+        sys.exit(1)
+
+    cfg_prefix = 'spec2026_' if args.suite == 'spec2026' else ''
     n_values = [16, 32, 64, 96, 128]
     p_values = [16, 32, 64, 96, 128]
     policies = ['ST_BLC', 'AT_BLC', 'E_BLC']
@@ -310,7 +336,7 @@ def run_parameter_sweeps():
     for pol in policies:
         for p_val in p_values:
             for n_val in n_values:
-                tasks.append((pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd))
+                tasks.append((pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix))
 
     max_workers = min(8, os.cpu_count() or 4)
     print("\n=======================================================")

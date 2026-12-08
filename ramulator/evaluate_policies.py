@@ -21,6 +21,10 @@ Collects:
 
 import os
 import sys
+import glob
+import shutil
+import argparse
+import tempfile
 import subprocess
 import math
 import csv
@@ -191,34 +195,147 @@ def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4):
         'ch_hit_rates': ch_hit_rates
     }
 
+def build_trace_mixes(traces, cores=16):
+    n = len(traces)
+    if n < cores:
+        return []
+    if n == cores:
+        return [traces]
+    num_mixes = math.ceil(n / cores)
+    mixes = []
+    for m in range(num_mixes):
+        start = m * cores
+        chunk = list(traces[start:start + cores])
+        if len(chunk) < cores:
+            need = cores - len(chunk)
+            pool = traces[:start]
+            step = len(pool) / float(need)
+            pad = [pool[int(i * step)] for i in range(need)]
+            chunk.extend(pad)
+        mixes.append(chunk)
+    return mixes
+
+
+def compute_mix_comparative(experiments, mix_results):
+    base_ipc = mix_results['baseline']['metrics']['agg_ipc']
+    base_core_ipcs = mix_results['baseline']['metrics']['core_ipcs']
+    frfcfs_rpc = mix_results['frfcfs']['metrics']['pim_rpc']
+    rows = {}
+    for exp in experiments:
+        key = exp['key']
+        m = mix_results[key]['metrics']
+        host_ipc = m['agg_ipc']
+        if key == 'baseline':
+            slowdown = 0.0
+            wspeedup = 1.0
+            pim_bw = 0.0
+            speedup = 0.0
+            qos_val = 0.0
+        else:
+            slowdown = (1.0 - (host_ipc / base_ipc)) * 100.0 if base_ipc > 0 else 0.0
+            ws = sum(
+                (m['core_ipcs'][c] / base_core_ipcs[c])
+                for c in range(16)
+                if c < len(base_core_ipcs) and c < len(m['core_ipcs']) and base_core_ipcs[c] > 0
+            )
+            wspeedup = ws / 16.0
+            pim_bw = m['pim_bw_gbps']
+            speedup = (m['pim_rpc'] / frfcfs_rpc) if frfcfs_rpc > 0 else 1.0
+            qos_val = m['qos_metric']
+        rows[key] = {
+            'host_ipc': host_ipc,
+            'slowdown': slowdown,
+            'wspeedup': wspeedup,
+            'pim_reqs': m['pim_reqs'],
+            'pim_bw_gbps': pim_bw,
+            'pim_speedup': speedup,
+            'preas': m['total_preas'],
+            'qos_metric': qos_val,
+            'ch_std': m['std_dev_ch_bw'],
+            'cpu_cycles': m['cpu_cycles'],
+            'core_ipcs': m['core_ipcs'],
+            'ch_pim_reqs': m['ch_pim_reqs'],
+            'ch_host_reqs': m['ch_host_reqs'],
+            'ch_preas': m['ch_preas'],
+            'ch_bws': m['ch_bws'],
+            'ch_hit_rates': m['ch_hit_rates'],
+        }
+    return rows
+
+
 def main():
+    parser = argparse.ArgumentParser(description='ComPASS Full Policy Evaluation Suite')
+    parser.add_argument('--suite', choices=['spec2006', 'spec2026'], default='spec2006',
+                        help='Benchmark trace suite to evaluate (default: spec2006)')
+    parser.add_argument('--trace-dir', default=None, help='Override trace directory')
+    parser.add_argument('--out-dir', default=None, help='Override output results directory')
+    args = parser.parse_args()
+
     base_dir = os.path.dirname(os.path.abspath(__file__))
     configs_dir = os.path.join(base_dir, 'configs')
-    results_dir = os.path.join(base_dir, 'results')
+    if args.out_dir:
+        results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
+    elif args.suite == 'spec2026':
+        results_dir = os.path.join(base_dir, 'results', 'spec2026')
+    else:
+        results_dir = os.path.join(base_dir, 'results')
     os.makedirs(results_dir, exist_ok=True)
 
-    trace_dir = os.path.join(base_dir, 'cputraces', '16core_traces')
-    traces = [
-        os.path.join(trace_dir, 'core0_mcf.trace'),
-        os.path.join(trace_dir, 'core1_lbm.trace'),
-        os.path.join(trace_dir, 'core2_milc.trace'),
-        os.path.join(trace_dir, 'core3_leslie3d.trace'),
-        os.path.join(trace_dir, 'core4_soplex.trace'),
-        os.path.join(trace_dir, 'core5_gemsfdtd.trace'),
-        os.path.join(trace_dir, 'core6_libquantum.trace'),
-        os.path.join(trace_dir, 'core7_omnetpp.trace'),
-        os.path.join(trace_dir, 'core8_bzip2.trace'),
-        os.path.join(trace_dir, 'core9_zeusmp.trace'),
-        os.path.join(trace_dir, 'core10_gromacs.trace'),
-        os.path.join(trace_dir, 'core11_cactusadm.trace'),
-        os.path.join(trace_dir, 'core12_hmmer.trace'),
-        os.path.join(trace_dir, 'core13_sjeng.trace'),
-        os.path.join(trace_dir, 'core14_h264ref.trace'),
-        os.path.join(trace_dir, 'core15_xalancbmk.trace'),
-    ]
+    if args.trace_dir:
+        trace_dir = args.trace_dir if os.path.isabs(args.trace_dir) else os.path.join(base_dir, args.trace_dir)
+        traces = sorted(glob.glob(os.path.join(trace_dir, '*.trace')))
+    elif args.suite == 'spec2026':
+        trace_dir = os.path.join(base_dir, 'cputraces', 'spec2026_traces')
+        traces = sorted(glob.glob(os.path.join(trace_dir, '*.trace')))
+    else:
+        trace_dir = os.path.join(base_dir, 'cputraces', '16core_traces')
+        traces = [
+            os.path.join(trace_dir, 'core0_mcf.trace'),
+            os.path.join(trace_dir, 'core1_lbm.trace'),
+            os.path.join(trace_dir, 'core2_milc.trace'),
+            os.path.join(trace_dir, 'core3_leslie3d.trace'),
+            os.path.join(trace_dir, 'core4_soplex.trace'),
+            os.path.join(trace_dir, 'core5_gemsfdtd.trace'),
+            os.path.join(trace_dir, 'core6_libquantum.trace'),
+            os.path.join(trace_dir, 'core7_omnetpp.trace'),
+            os.path.join(trace_dir, 'core8_bzip2.trace'),
+            os.path.join(trace_dir, 'core9_zeusmp.trace'),
+            os.path.join(trace_dir, 'core10_gromacs.trace'),
+            os.path.join(trace_dir, 'core11_cactusadm.trace'),
+            os.path.join(trace_dir, 'core12_hmmer.trace'),
+            os.path.join(trace_dir, 'core13_sjeng.trace'),
+            os.path.join(trace_dir, 'core14_h264ref.trace'),
+            os.path.join(trace_dir, 'core15_xalancbmk.trace'),
+        ]
+
+    if len(traces) < 16:
+        print(f"Error: Expected at least 16 .trace files in '{trace_dir}', found {len(traces)}.")
+        sys.exit(1)
+
+    mixes = build_trace_mixes(traces, cores=16)
 
     base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
     ramulator_bin = os.path.join(base_dir, 'ramulator')
+    exec_bin = ramulator_bin
+    if os.name == 'posix':
+        tmp_bin = os.path.join(tempfile.gettempdir(), 'ramulator_eval_bin')
+        shutil.copy2(ramulator_bin, tmp_bin)
+        os.chmod(tmp_bin, 0o755)
+        exec_bin = tmp_bin
+
+    # Run inside a staging cwd so Controller.h's relative "results/atblc_N_timeline_ch*.csv"
+    # writes into results_dir without clobbering the other suite's timeline CSVs.
+    stage_cwd = tempfile.mkdtemp(prefix='ram_eval_')
+    os.makedirs(os.path.join(stage_cwd, 'results'), exist_ok=True)
+    cfg_prefix = 'spec2026_' if args.suite == 'spec2026' else ''
+    if args.suite == 'spec2026':
+        suite_label = (
+            f"{len(traces)} SPEC CPU2026 Traces"
+            if len(mixes) == 1
+            else f"{len(traces)} SPEC CPU2026 Traces ({len(mixes)}x16-Core Mixes Avg)"
+        )
+    else:
+        suite_label = '16 SPEC CPU2006 Traces'
 
     experiments = [
         {
@@ -265,72 +382,116 @@ def main():
         }
     ]
 
-    all_results = {}
     target_time = 5000000
+    all_mix_comps = []
+    per_mix_csv_rows = []
+    per_bench_accum = {}  # bench -> policy_key -> list of (ipc, base_ipc)
 
-    for exp in experiments:
-        name = exp['name']
-        key = exp['key']
-        print(f"\n=======================================================")
-        print(f"Running Experiment: {name}")
-        print(f"=======================================================")
+    for m_idx, mix_traces in enumerate(mixes):
+        mix_tag = f"_mix{m_idx}" if len(mixes) > 1 else ""
+        if len(mixes) > 1:
+            print(f"\n#######################################################")
+            print(f"Evaluating 16-Core Mix {m_idx + 1}/{len(mixes)}: {[os.path.basename(t) for t in mix_traces]}")
+            print(f"#######################################################")
 
-        cfg_file = os.path.join(configs_dir, f"exp_{key}.cfg")
-        stats_file = os.path.join(results_dir, f"exp_{key}.stats")
+        mix_results = {}
+        for exp in experiments:
+            name = exp['name']
+            key = exp['key']
+            print(f"\n=======================================================")
+            print(f"Running Experiment{f' [Mix {m_idx + 1}/{len(mixes)}]' if len(mixes) > 1 else ''}: {name}")
+            print(f"=======================================================")
 
-        create_config(base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'], pim_work=exp['work'], target_time=target_time, blc_lambda=0.01)
+            cfg_file = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
+            stats_file = os.path.join(results_dir, f"exp_{key}{mix_tag}.stats")
 
-        cmd = [ramulator_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + traces
-        print("Executing:", " ".join(cmd[:5]), f"... [{len(traces)} traces]")
+            create_config(base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'], pim_work=exp['work'], target_time=target_time, blc_lambda=0.01)
 
-        ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if ret.returncode != 0:
-            print(f"Error running {name}:")
-            print(ret.stdout)
-            sys.exit(1)
-        else:
-            print("Run completed successfully.")
+            cmd = [exec_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + mix_traces
+            print("Executing:", " ".join(cmd[:5]), f"... [{len(mix_traces)} traces]")
 
-        parsed_stats = parse_stats(stats_file)
-        metrics = analyze_run(parsed_stats, target_time=target_time)
-        all_results[key] = {
-            'info': exp,
-            'metrics': metrics
-        }
+            ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
+            if ret.returncode != 0:
+                print(f"Error running {name}:")
+                print(ret.stdout)
+                sys.exit(1)
+            else:
+                print("Run completed successfully.")
+                if m_idx == 0 and len(mixes) > 1:
+                    shutil.copy2(stats_file, os.path.join(results_dir, f"exp_{key}.stats"))
+                if key in ('atblc', 'eblc'):
+                    for ch in range(4):
+                        tl_src = os.path.join(stage_cwd, 'results', f"atblc_N_timeline_ch{ch}.csv")
+                        if os.path.exists(tl_src):
+                            if m_idx == 0:
+                                shutil.copy2(tl_src, os.path.join(results_dir, f"atblc_N_timeline_ch{ch}.csv"))
+                            if len(mixes) > 1:
+                                shutil.copy2(tl_src, os.path.join(results_dir, f"atblc_N_timeline{mix_tag}_ch{ch}.csv"))
 
-    # Comparative Calculations
-    base_ipc = all_results['baseline']['metrics']['agg_ipc']
-    base_core_ipcs = all_results['baseline']['metrics']['core_ipcs']
-    frfcfs_rpc = all_results['frfcfs']['metrics']['pim_rpc']
+            parsed_stats = parse_stats(stats_file)
+            metrics = analyze_run(parsed_stats, target_time=target_time)
+            mix_results[key] = {'info': exp, 'metrics': metrics}
 
-    # Generate Summary Table
+        comp = compute_mix_comparative(experiments, mix_results)
+        all_mix_comps.append(comp)
+
+        base_core_ipcs = comp['baseline']['core_ipcs']
+        for c_idx, t_path in enumerate(mix_traces):
+            bname = os.path.basename(t_path).replace('.trace', '')
+            b_dict = per_bench_accum.setdefault(bname, {})
+            b_ipc = base_core_ipcs[c_idx] if c_idx < len(base_core_ipcs) else 0.0
+            for exp in experiments:
+                k = exp['key']
+                c_ipcs = comp[k]['core_ipcs']
+                c_ipc = c_ipcs[c_idx] if c_idx < len(c_ipcs) else 0.0
+                b_dict.setdefault(k, []).append((c_ipc, b_ipc))
+
+        for exp in experiments:
+            k = exp['key']
+            r = comp[k]
+            per_mix_csv_rows.append({
+                'Mix': m_idx,
+                'Policy': exp['name'],
+                'Key': k,
+                'Host_IPC': f"{r['host_ipc']:.4f}",
+                'Host_Slowdown_Pct': f"{r['slowdown']:.2f}",
+                'Weighted_Speedup': f"{r['wspeedup']:.4f}",
+                'PIM_BW_GBps': f"{r['pim_bw_gbps']:.3f}",
+                'PIM_Speedup': f"{r['pim_speedup']:.2f}",
+                'PREA_Commands': r['preas'],
+                'QoS_Metric': f"{r['qos_metric']:.4f}",
+                'Total_Cycles': r['cpu_cycles'],
+            })
+
+    shutil.rmtree(stage_cwd, ignore_errors=True)
+
+    # Generate Summary Table (averaged across mixes when >16 traces)
+    num_mixes = float(len(all_mix_comps))
     report_lines = []
     report_lines.append("=" * 136)
     report_lines.append("                                            ComPASS SIMULATION EVALUATION RESULTS                                   ")
     report_lines.append("               Hardware: 16 OOO CPU Cores, 4 Channels LPDDR5-6400 (3200MHz, BL16, 2 Ranks, 16 Banks)                 ")
-    report_lines.append("               Workload: 16 SPEC CPU2006 Traces + PIM GEMV Stream (65,536 micro-ops, PREA Modeled)                   ")
+    report_lines.append(f"               Workload: {suite_label} + PIM GEMV Stream (65,536 micro-ops, PREA Modeled)                   ")
     report_lines.append("=" * 136)
     report_lines.append(f"{'Scheduling Policy':<32} | {'Host IPC':<10} | {'Slowdown':<10} | {'Weighted Spd':<12} | {'PIM BW':<12} | {'PIM Spd':<9} | {'PREAs':<9} | {'QoS Metric':<10} | {'Ch StdDev':<10}")
     report_lines.append("-" * 136)
 
-    # Prepare CSV data
     summary_csv_rows = []
     channel_csv_rows = []
 
     for exp in experiments:
         key = exp['key']
-        m = all_results[key]['metrics']
-
-        host_ipc = m['agg_ipc']
-        preas = m['total_preas']
-        ch_std = m['std_dev_ch_bw']
+        host_ipc = sum(c[key]['host_ipc'] for c in all_mix_comps) / num_mixes
+        preas = int(round(sum(c[key]['preas'] for c in all_mix_comps) / num_mixes))
+        ch_std = sum(c[key]['ch_std'] for c in all_mix_comps) / num_mixes
+        cpu_cycles = int(round(sum(c[key]['cpu_cycles'] for c in all_mix_comps) / num_mixes))
+        pim_reqs = int(round(sum(c[key]['pim_reqs'] for c in all_mix_comps) / num_mixes))
 
         if key == 'baseline':
             slowdown = 0.0
             slowdown_str = "0.00% (Base)"
             wspeedup = 1.0
             wspeedup_str = "1.0000x"
-            pim_reqs_str = "N/A"
             pim_bw_str = "N/A"
             speedup = 0.0
             speedup_str = "N/A"
@@ -338,28 +499,15 @@ def main():
             qos_val = 0.0
             pim_bw_val = 0.0
         else:
-            slowdown = (1.0 - (host_ipc / base_ipc)) * 100.0 if base_ipc > 0 else 0.0
+            slowdown = sum(c[key]['slowdown'] for c in all_mix_comps) / num_mixes
             slowdown_str = f"{slowdown:5.2f}%"
-
-            ws = 0.0
-            for c in range(16):
-                if base_core_ipcs[c] > 0:
-                    ws += m['core_ipcs'][c] / base_core_ipcs[c]
-            wspeedup = ws / 16.0
+            wspeedup = sum(c[key]['wspeedup'] for c in all_mix_comps) / num_mixes
             wspeedup_str = f"{wspeedup:6.4f}x"
-
-            pim_reqs_str = f"{m['pim_reqs']:,}"
-            pim_bw_val = m['pim_bw_gbps']
+            pim_bw_val = sum(c[key]['pim_bw_gbps'] for c in all_mix_comps) / num_mixes
             pim_bw_str = f"{pim_bw_val:6.2f} GB/s"
-
-            if frfcfs_rpc > 0:
-                speedup = m['pim_rpc'] / frfcfs_rpc
-                speedup_str = f"{speedup:5.2f}x"
-            else:
-                speedup = 1.0
-                speedup_str = "1.00x"
-
-            qos_val = m['qos_metric']
+            speedup = sum(c[key]['pim_speedup'] for c in all_mix_comps) / num_mixes
+            speedup_str = f"{speedup:5.2f}x"
+            qos_val = sum(c[key]['qos_metric'] for c in all_mix_comps) / num_mixes
             qos_str = f"{qos_val:6.3f}x"
 
         report_lines.append(f"{exp['name']:<32} | {host_ipc:10.4f} | {slowdown_str:<10} | {wspeedup_str:<12} | {pim_bw_str:<12} | {speedup_str:<9} | {preas:<9} | {qos_str:<10} | {ch_std:9.3f}")
@@ -370,13 +518,13 @@ def main():
             'Host_IPC': f"{host_ipc:.4f}",
             'Host_Slowdown_Pct': f"{slowdown:.2f}",
             'Weighted_Speedup': f"{wspeedup:.4f}",
-            'PIM_Requests': m['pim_reqs'],
+            'PIM_Requests': pim_reqs,
             'PIM_BW_GBps': f"{pim_bw_val:.3f}",
             'PIM_Speedup': f"{speedup:.2f}",
             'PREA_Commands': preas,
             'QoS_Metric': f"{qos_val:.4f}",
             'Ch_BW_StdDev': f"{ch_std:.4f}",
-            'Total_Cycles': m['cpu_cycles']
+            'Total_Cycles': cpu_cycles
         })
 
         for ch in range(4):
@@ -384,11 +532,11 @@ def main():
                 'Policy': exp['name'],
                 'Key': key,
                 'Channel': ch,
-                'PIM_Requests': m['ch_pim_reqs'][ch],
-                'Host_Requests': m['ch_host_reqs'][ch],
-                'PREA_Count': m['ch_preas'][ch],
-                'PIM_BW_GBps': f"{m['ch_bws'][ch]:.3f}",
-                'PIM_Hit_Rate_Pct': f"{m['ch_hit_rates'][ch]:.2f}"
+                'PIM_Requests': int(round(sum(c[key]['ch_pim_reqs'][ch] for c in all_mix_comps) / num_mixes)),
+                'Host_Requests': int(round(sum(c[key]['ch_host_reqs'][ch] for c in all_mix_comps) / num_mixes)),
+                'PREA_Count': int(round(sum(c[key]['ch_preas'][ch] for c in all_mix_comps) / num_mixes)),
+                'PIM_BW_GBps': f"{(sum(c[key]['ch_bws'][ch] for c in all_mix_comps) / num_mixes):.3f}",
+                'PIM_Hit_Rate_Pct': f"{(sum(c[key]['ch_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}"
             })
 
     report_lines.append("=" * 136)
@@ -423,6 +571,46 @@ def main():
         writer.writeheader()
         writer.writerows(channel_csv_rows)
     print(f"[OUTPUT] Saved per-channel breakdown CSV: {channel_csv_path}")
+
+    if len(mixes) > 1:
+        per_mix_csv_path = os.path.join(results_dir, 'per_mix_summary.csv')
+        with open(per_mix_csv_path, 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=[
+                'Mix', 'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct',
+                'Weighted_Speedup', 'PIM_BW_GBps', 'PIM_Speedup',
+                'PREA_Commands', 'QoS_Metric', 'Total_Cycles'
+            ])
+            writer.writeheader()
+            writer.writerows(per_mix_csv_rows)
+        print(f"[OUTPUT] Saved per-mix CSV: {per_mix_csv_path}")
+
+        per_bench_rows = []
+        for bname in sorted(per_bench_accum.keys()):
+            b_data = per_bench_accum[bname]
+            base_vals = [x[0] for x in b_data.get('baseline', [])]
+            base_avg = sum(base_vals) / len(base_vals) if base_vals else 0.0
+            row = {'Benchmark': bname, 'Baseline_IPC': f"{base_avg:.4f}"}
+            for exp in experiments:
+                if exp['key'] == 'baseline':
+                    continue
+                k = exp['key']
+                pairs = b_data.get(k, [])
+                avg_ipc = sum(x[0] for x in pairs) / len(pairs) if pairs else 0.0
+                avg_sd = (sum((1.0 - (x[0] / x[1])) * 100.0 for x in pairs if x[1] > 0) / len(pairs)) if pairs else 0.0
+                row[f"{k}_IPC"] = f"{avg_ipc:.4f}"
+                row[f"{k}_Slowdown_Pct"] = f"{avg_sd:.2f}"
+            per_bench_rows.append(row)
+
+        per_bench_csv_path = os.path.join(results_dir, 'per_benchmark_ipc.csv')
+        fieldnames = ['Benchmark', 'Baseline_IPC'] + [
+            col for exp in experiments if exp['key'] != 'baseline'
+            for col in (f"{exp['key']}_IPC", f"{exp['key']}_Slowdown_Pct")
+        ]
+        with open(per_bench_csv_path, 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(per_bench_rows)
+        print(f"[OUTPUT] Saved per-benchmark IPC CSV: {per_bench_csv_path}")
 
 if __name__ == '__main__':
     main()

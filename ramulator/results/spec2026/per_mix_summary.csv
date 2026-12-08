@@ -1,0 +1,13 @@
+Mix,Policy,Key,Host_IPC,Host_Slowdown_Pct,Weighted_Speedup,PIM_BW_GBps,PIM_Speedup,PREA_Commands,QoS_Metric,Total_Cycles
+0,Baseline (Host Standalone),baseline,42.2080,0.00,1.0000,0.000,0.00,2408,0.0000,3759104
+0,FR-FCFS (Shared Queue),frfcfs,39.0284,7.53,0.9165,6.214,1.00,56635,1.1574,4320103
+0,"Batch (PAR-BS, batch=64)",batch,39.0595,7.46,0.9166,6.215,1.00,52375,1.1576,4319411
+0,Throughput Balancer (ST-BLC),stblc,40.9038,3.09,0.9548,6.171,0.99,98348,1.1494,4350118
+0,Throughput Balancer (AT-BLC),atblc,40.8996,3.10,0.9548,6.164,0.99,100142,1.1482,4354723
+0,"Elastic Balancer (E-BLC, Novel)",eblc,40.9474,2.99,0.9558,6.176,0.99,99819,1.1504,4346418
+1,Baseline (Host Standalone),baseline,50.0377,0.00,1.0000,0.000,0.00,1792,0.0000,2800787
+1,FR-FCFS (Shared Queue),frfcfs,46.3024,7.46,0.9132,8.044,1.00,36536,1.4983,3337022
+1,"Batch (PAR-BS, batch=64)",batch,46.2334,7.60,0.9113,8.042,1.00,35569,1.4979,3338031
+1,Throughput Balancer (ST-BLC),stblc,48.0892,3.89,0.9497,8.029,1.00,76913,1.4956,3343205
+1,Throughput Balancer (AT-BLC),atblc,48.2070,3.66,0.9523,8.006,1.00,78576,1.4913,3352782
+1,"Elastic Balancer (E-BLC, Novel)",eblc,48.1679,3.74,0.9512,7.997,0.99,78175,1.4896,3356594

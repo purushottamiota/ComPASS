@@ -9,7 +9,7 @@ void Config::parse(const string& fname)
     assert(file.good() && "Bad config file");
     string line;
     while (getline(file, line)) {
-        char delim[] = " \t=";
+        char delim[] = " \t=\r\n";
         vector<string> tokens;
 
         while (true) {
