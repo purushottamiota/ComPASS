@@ -218,7 +218,7 @@ python3 generate_separate_plots.py
 python3 parameter_sweep.py
 ```
 
-#### SPEC CPU2026 (Teammate Setup — Pre-Generated Traces)
+#### SPEC CPU2026
 Because `ramulator/cputraces/spec2026_traces/*.trace` (~147 MB across 26 files) and `cpu2026-1.0.1.iso` are gitignored, you do **not** need to download the ISO or re-run Intel Pin:
 1. Extract the shared `spec2026_traces/` archive so all 26 `*.trace` files sit in `ramulator/cputraces/spec2026_traces/`.
 2. Compile Ramulator and run with `--suite spec2026` (all configs, CSVs, stats, and plots stay separated in `ramulator/results/spec2026/`):
