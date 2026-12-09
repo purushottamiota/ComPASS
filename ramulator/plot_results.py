@@ -45,7 +45,7 @@ def generate_plots(output_dir=None):
     if output_dir:
         out_dir = output_dir if os.path.isabs(output_dir) else os.path.join(base_dir, output_dir)
     else:
-        out_dir = os.path.join(results_dir, 'plots_new')
+        out_dir = results_dir
     os.makedirs(out_dir, exist_ok=True)
     csv_path = os.path.join(out_dir, 'compass_evaluation_metrics.csv')
     if not os.path.exists(csv_path):
@@ -216,5 +216,5 @@ def generate_plots(output_dir=None):
             print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
 
 if __name__ == '__main__':
-    target_dir = sys.argv[1] if len(sys.argv) > 1 else 'results/plots_new'
+    target_dir = sys.argv[1] if len(sys.argv) > 1 else 'results'
     generate_plots(output_dir=target_dir)
