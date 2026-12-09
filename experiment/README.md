@@ -32,3 +32,10 @@ Override `N`, `P`, or any config key:
 ```bash
 python3 experiment/run_experiment.py --policy ST_BLC --suite spec2006 --N 16 --P 64 --n-min 16 --n-max 16
 ```
+
+## Trace Classifier (`classify_traces.py`)
+Profile traces alone (1 core, `pim = false`) to measure alone-run bandwidth, queue utilization, and MPKI, and classify into `Low` / `Medium` / `High` memory intensity:
+```bash
+python3 experiment/classify_traces.py --suite spec2006 --jobs 4
+```
+Outputs `experiment/trace_classification_<suite>.csv` and `experiment/trace_classification_<suite>.md` (with raw per-trace `.stats` under `experiment/runs/trace_classifier_<suite>/`).
