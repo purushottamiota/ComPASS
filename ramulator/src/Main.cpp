@@ -121,13 +121,18 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     printf("Starting the simulation...\n");
 
     int tick_mult = cpu_tick * mem_tick;
+    bool pim_only = configs.is_pim_only();
     for (long i = 0; ; i++) {
         if (((i % tick_mult) % mem_tick) == 0) { // When the CPU is ticked cpu_tick times,
                                                  // the memory controller should be ticked mem_tick times
             proc.tick();
             Stats::curTick++; // processor clock, global, for Statistics
 
-            if (configs.calc_weighted_speedup()) {
+            if (pim_only) {
+                if (memory.pim_all_done()) {
+                    break;
+                }
+            } else if (configs.calc_weighted_speedup()) {
                 if (proc.has_reached_limit()) {
                     break;
                 }

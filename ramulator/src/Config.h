@@ -112,6 +112,14 @@ public:
       }
       return false;
     }
+    bool is_pim_only() const {
+      // the default value is false
+      if (options.find("pim_only") != options.end()) {
+        const std::string& val = (options.find("pim_only"))->second;
+        return (val == "on" || val == "true" || val == "1");
+      }
+      return false;
+    }
 };
 
 

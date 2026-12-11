@@ -249,6 +249,7 @@ public:
 
 
     ScalarStat prea_count;
+    ScalarStat pim_start_ticks, pim_done_ticks, pim_completed;
     bool last_was_pim = false;
     long epoch_host_served = 0;
     double blc_lambda = 0.01;
@@ -269,6 +270,7 @@ public:
     long last_ref_epoch = 0;
     long ref_interval = 12480; // tREFI
     long pim_start_clk = -1;
+    long pim_t0 = -1;
 
 
 
@@ -554,6 +556,21 @@ public:
             .desc("Total PREA commands issued per channel")
             .precision(0)
             ;
+        pim_start_ticks
+            .name("pim_start_ticks_" + to_string(channel->id))
+            .desc("DRAM tick when first PIM request was generated per channel")
+            .precision(0)
+            ;
+        pim_done_ticks
+            .name("pim_done_ticks_" + to_string(channel->id))
+            .desc("DRAM ticks elapsed from first PIM request to completion per channel")
+            .precision(0)
+            ;
+        pim_completed
+            .name("pim_completed_" + to_string(channel->id))
+            .desc("Whether channel completed all PIM work (1=yes, 0=no)")
+            .precision(0)
+            ;
 
         readq.max = 64;
         writeq.max = 64;
@@ -695,22 +712,18 @@ public:
 
         /*** 0. PIM request generator ***/
         if (pim_enabled && warmup_complete && pim_gen.can_issue_micro()) {
-            if (policy_type == PolicyType::FR_FCFS || policy_type == PolicyType::BATCH) {
-                // Shared queue per paper specification: PIM enters readq directly
-                if (readq.size() < readq.max) {
-                    Request preq = pim_gen.generate_micro_request(clk);
-                    preq.type = Request::Type::PIM_READ;
-                    preq.arrive = clk;
-                    readq.q.push_back(preq);
+            // Shared queue (readq) for FR-FCFS/BATCH; dedicated pim_q for Balancers
+            Queue& target_q = (policy_type == PolicyType::FR_FCFS || policy_type == PolicyType::BATCH)
+                ? readq : pim_q;
+            if (target_q.size() < target_q.max) {
+                if (pim_t0 < 0) {
+                    pim_t0 = clk;
+                    pim_start_ticks += clk;
                 }
-            } else {
-                // Dedicated pim_q for Balancers (ST_BLC, AT_BLC, E_BLC)
-                if (pim_q.size() < pim_q.max) {
-                    Request preq = pim_gen.generate_micro_request(clk);
-                    preq.type = Request::Type::PIM_READ;
-                    preq.arrive = clk;
-                    pim_q.q.push_back(preq);
-                }
+                Request preq = pim_gen.generate_micro_request(clk);
+                preq.type = Request::Type::PIM_READ;
+                preq.arrive = clk;
+                target_q.q.push_back(preq);
             }
         }
 
@@ -727,6 +740,10 @@ public:
                 if (req.is_pim_req()) {
                     pim_requests_served++;
                     pim_gen.pim_work_completed++;
+                    if (pim_gen.pim_work_completed == total_pim_work && pim_completed.value() == 0) {
+                        pim_done_ticks += (clk - pim_t0);   // +=, because the stat is 0 after the warmup reset
+                        ++pim_completed;
+                    }
                 }
                 req.callback(req);
                 pending.pop_front();

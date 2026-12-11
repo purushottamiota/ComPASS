@@ -26,7 +26,7 @@ def load_metrics(csv_path):
                 'Weighted_Speedup': float(row['Weighted_Speedup']),
                 'PIM_BW_GBps': float(row['PIM_BW_GBps']),
                 'PREA_Commands': int(row['PREA_Commands']),
-                'QoS_Metric': float(row['QoS_Metric']),
+                'Completion_Over_Target': float(row['Completion_Over_Target']) if row.get('Completion_Over_Target') not in (None, '', 'N/A') else float(row.get('QoS_Metric', 0.0)),
                 'Total_Cycles': int(row['Total_Cycles'])
             }
     return data

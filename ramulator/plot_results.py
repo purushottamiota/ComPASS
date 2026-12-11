@@ -23,6 +23,8 @@ def load_metrics(csv_path):
     with open(csv_path, 'r') as f:
         reader = csv.DictReader(f)
         for row in reader:
+            comp_over_tgt = row.get('Completion_Over_Target')
+            qos_fallback = row.get('QoS_Metric')
             data.append({
                 'Policy': row['Policy'],
                 'Key': row['Key'],
@@ -33,7 +35,9 @@ def load_metrics(csv_path):
                 'PIM_BW_GBps': float(row['PIM_BW_GBps']),
                 'PIM_Speedup': float(row['PIM_Speedup']),
                 'PREA_Commands': int(row['PREA_Commands']),
-                'QoS_Metric': float(row['QoS_Metric']),
+                'Completion_Over_Target': float(comp_over_tgt) if comp_over_tgt not in (None, '', 'N/A') else None,
+                'PIM_Slowdown': float(row['PIM_Slowdown']) if row.get('PIM_Slowdown') not in (None, '', 'N/A') else None,
+                'QoS_Metric': float(comp_over_tgt if comp_over_tgt not in (None, '', 'N/A') else (qos_fallback if qos_fallback not in (None, '', 'N/A') else 0.0)),
                 'Ch_BW_StdDev': float(row['Ch_BW_StdDev']),
                 'Total_Cycles': int(row['Total_Cycles'])
             })
@@ -163,17 +167,25 @@ def generate_plots(output_dir=None):
         yval = bar.get_height()
         ax_p.text(bar.get_x() + bar.get_width()/2.0, yval + 0.8 if yval >= 0 else yval - 2.5, f"{yval:.1f}%", ha='center', va='bottom', fontsize=9, fontweight='semibold')
 
-    # QoS Metric T_target / T_actual
-    qos_vals = [d['QoS_Metric'] for d in coexec_data]
+    # QoS Metric: Completion / Target (or legacy T_target / T_actual)
+    use_comp_over_tgt = all(d.get('Completion_Over_Target') is not None for d in coexec_data)
+    qos_vals = [d['Completion_Over_Target'] if use_comp_over_tgt else d['QoS_Metric'] for d in coexec_data]
     bq = ax_q.bar(range(len(coexec_labels)), qos_vals, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
-    ax_q.set_title('PIM QoS Metric ($T_{\\mathrm{target}} / T_{\\mathrm{actual}}$)', fontsize=11, fontweight='bold')
+    if use_comp_over_tgt:
+        ax_q.set_title('PIM Completion Over Target ($T_{\\mathrm{comp}} / T_{\\mathrm{target}}$)', fontsize=11, fontweight='bold')
+        ax_q.set_ylabel('Completion / Target [<=1.0 Meets Deadline]', fontsize=10)
+        ax_q.axhline(1.0, color='red', linestyle='--', linewidth=0.9)
+    else:
+        ax_q.set_title('PIM QoS Metric ($T_{\\mathrm{target}} / T_{\\mathrm{actual}}$)', fontsize=11, fontweight='bold')
+        ax_q.set_ylabel('QoS Ratio [Higher is Better]', fontsize=10)
     ax_q.set_xticks(range(len(coexec_labels)))
     ax_q.set_xticklabels(coexec_labels, fontsize=8)
-    ax_q.set_ylabel('QoS Ratio [Higher is Better]', fontsize=10)
-    ax_q.set_ylim(0.4, 0.7)
+    q_min, q_max = (min(qos_vals), max(qos_vals)) if qos_vals else (0.0, 1.0)
+    q_pad = max(0.05, (q_max - q_min) * 0.25)
+    ax_q.set_ylim(max(0.0, q_min - q_pad), q_max + q_pad)
     for bar in bq:
         yval = bar.get_height()
-        ax_q.text(bar.get_x() + bar.get_width()/2.0, yval + 0.006, f"{yval:.3f}x", ha='center', va='bottom', fontsize=9, fontweight='semibold')
+        ax_q.text(bar.get_x() + bar.get_width()/2.0, yval + q_pad * 0.08, f"{yval:.3f}x", ha='center', va='bottom', fontsize=9, fontweight='semibold')
 
     plt.tight_layout()
     out_prea_png = os.path.join(out_dir, 'prea_and_qos_comparison.png')

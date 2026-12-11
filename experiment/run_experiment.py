@@ -90,7 +90,10 @@ RESULTS_LOG_FIELDS = [
     "pim_bw_gbps",
     "pim_speedup",
     "prea_commands",
-    "qos_metric",
+    "pim_completion",
+    "completion_over_target",
+    "deadline_miss",
+    "pim_slowdown",
     "ch_bw_stddev",
     "total_cycles",
     "status",
@@ -371,7 +374,7 @@ def parse_stats(stats_file):
     return stats
 
 
-def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None):
+def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None, pim_only_completion=None):
     cpu_cycles = stats.get("ramulator.cpu_cycles", 0)
     dram_cycles = stats.get("ramulator.dram_cycles", 0)
     core_ipcs = []
@@ -435,7 +438,17 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None)
     else:
         ch_bw_stddev = 0.0
 
-    qos_metric = (target_time / float(dram_cycles)) if dram_cycles > 0 else 0.0
+    ch_done_ticks = [stats.get(f"ramulator.pim_done_ticks_{ch}", 0) for ch in range(num_channels)]
+    ch_completed = [stats.get(f"ramulator.pim_completed_{ch}", 0) for ch in range(num_channels)]
+    pim_completion = max(ch_done_ticks) if ch_done_ticks else 0
+    all_pim_completed = bool(ch_completed) and all(c == 1 for c in ch_completed)
+    completion_over_target = (pim_completion / float(target_time)) if target_time > 0 else 0.0
+    deadline_miss = (not all_pim_completed) or (pim_completion > target_time)
+    pim_slowdown = (
+        (pim_completion / float(pim_only_completion))
+        if (pim_only_completion is not None and pim_only_completion > 0)
+        else None
+    )
     addr_overflows = stats.get("ramulator.addr_overflow_requests", 0)
 
     return {
@@ -451,7 +464,11 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None)
         "host_reqs": host_reqs,
         "total_preas": total_preas,
         "ch_bw_stddev": ch_bw_stddev,
-        "qos_metric": qos_metric,
+        "pim_completion": pim_completion,
+        "all_pim_completed": all_pim_completed,
+        "completion_over_target": completion_over_target,
+        "deadline_miss": deadline_miss,
+        "pim_slowdown": pim_slowdown,
         "addr_overflows": addr_overflows,
         "channels": channels,
     }
@@ -460,11 +477,88 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None)
 def append_results_log(log_csv_path, row):
     os.makedirs(os.path.dirname(os.path.abspath(log_csv_path)), exist_ok=True)
     exists = os.path.exists(log_csv_path) and os.path.getsize(log_csv_path) > 0
+    if exists:
+        with open(log_csv_path, "r", newline="") as f:
+            reader = csv.DictReader(f)
+            existing_fields = reader.fieldnames or []
+            existing_rows = list(reader) if existing_fields != RESULTS_LOG_FIELDS else None
+        if existing_rows is not None:
+            with open(log_csv_path, "w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=RESULTS_LOG_FIELDS, extrasaction="ignore")
+                writer.writeheader()
+                for prev in existing_rows:
+                    migrated = {field: prev.get(field, "") for field in RESULTS_LOG_FIELDS}
+                    writer.writerow(migrated)
+                writer.writerow(row)
+            return
     with open(log_csv_path, "a", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=RESULTS_LOG_FIELDS)
         if not exists:
             writer.writeheader()
         writer.writerow(row)
+
+
+def run_pim_only_reference(args, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    cfg_path = os.path.join(out_dir, "run.cfg")
+    stats_path = os.path.join(out_dir, "run.stats")
+    stdout_path = os.path.join(out_dir, "run_stdout.log")
+    idle_trace = os.path.join(out_dir, "idle_host.trace")
+    with open(idle_trace, "w") as f:
+        f.write("1000000000 0\n")
+
+    overrides = {
+        "pim_work": str(args.pim_work),
+        "pim_target_time": str(args.target_time),
+        "blc_lambda": str(args.blc_lambda),
+        "n_limit": str(args.N),
+        "p_limit": str(args.P),
+    }
+    if args.addr_map_fix is not None:
+        overrides["addr_map_fix"] = args.addr_map_fix
+    for kv in args.extra_sets:
+        if "=" not in kv:
+            raise ValueError(f"--set expects KEY=VAL, got: {kv}")
+        k, v = kv.split("=", 1)
+        overrides[k.strip()] = v.strip()
+    overrides["pim"] = "true"
+    overrides["pim_only"] = "on"
+    overrides["scheduling_policy"] = "FR-FCFS"
+
+    eff_target_time = int(overrides["pim_target_time"])
+    num_channels = int(overrides.get("channels", read_cfg_value(args.base_cfg, "channels", "4")))
+    build_config(args.base_cfg, cfg_path, overrides)
+    run_clk = read_cfg_clock(cfg_path)
+    print_clock_banner(run_clk, target_time=eff_target_time, label=" suite=pim_only policy=FR-FCFS")
+
+    stage_dir = tempfile.mkdtemp(prefix="compass_pim_only_")
+    try:
+        os.makedirs(os.path.join(stage_dir, "results"), exist_ok=True)
+        staged_bin = os.path.join(stage_dir, "ramulator_bin")
+        shutil.copy2(args.binary, staged_bin)
+        os.chmod(staged_bin, 0o755)
+        cmd = [staged_bin, cfg_path, "--mode=cpu", "--stats", stats_path, idle_trace]
+        proc = subprocess.run(
+            cmd, cwd=stage_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+        with open(stdout_path, "w") as f:
+            f.write(proc.stdout)
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+    if proc.returncode != 0 or not os.path.exists(stats_path):
+        print(f"[FAIL] pim_only reference rc={proc.returncode} log={stdout_path}", file=sys.stderr)
+        sys.exit(1)
+
+    m = analyze_stats(
+        parse_stats(stats_path),
+        target_time=eff_target_time,
+        num_cores=1,
+        num_channels=num_channels,
+        tck_ns=run_clk["tck_ns"],
+    )
+    print(f"[PIM-ONLY] pim_completion={m['pim_completion']} ticks, all_completed={m['all_pim_completed']}")
+    return stats_path
 
 
 def run_single(
@@ -476,6 +570,7 @@ def run_single(
     log_file,
     baseline_stats_path=None,
     frfcfs_stats_path=None,
+    pim_only_stats_path=None,
 ):
     is_baseline = policy == "BASELINE"
     pim_flag = args.pim if args.pim is not None else ("false" if is_baseline else "true")
@@ -506,6 +601,7 @@ def run_single(
         k, v = kv.split("=", 1)
         overrides[k.strip()] = v.strip()
 
+    eff_target_time = int(overrides["pim_target_time"])
     num_channels = int(overrides.get("channels", read_cfg_value(args.base_cfg, "channels", "4")))
     num_cores = len(traces)
 
@@ -522,12 +618,12 @@ def run_single(
             f.write(f"core{idx}: {t}\n")
 
     if args.dry_run:
-        print_clock_banner(run_clk, target_time=args.target_time, label=f" suite={suite_label} policy={policy}")
+        print_clock_banner(run_clk, target_time=eff_target_time, label=f" suite={suite_label} policy={policy}")
         print(f"[DRY-RUN] suite={suite_label} policy={policy} traces={num_cores} cfg={cfg_path}")
         print(f"[DRY-RUN] cmd: {args.binary} {cfg_path} --mode=cpu --stats {stats_path} <{num_cores} traces>")
         return None, stats_path
 
-    print_clock_banner(run_clk, target_time=args.target_time, label=f" suite={suite_label} policy={policy}")
+    print_clock_banner(run_clk, target_time=eff_target_time, label=f" suite={suite_label} policy={policy}")
 
     stage_dir = tempfile.mkdtemp(prefix="compass_run_")
     try:
@@ -563,14 +659,17 @@ def run_single(
             "N": args.N,
             "P": args.P,
             "pim_work": eff_work,
-            "pim_target_time": args.target_time,
+            "pim_target_time": eff_target_time,
             "host_ipc": "",
             "slowdown_pct": "",
             "weighted_speedup": "",
             "pim_bw_gbps": "",
             "pim_speedup": "",
             "prea_commands": "",
-            "qos_metric": "",
+            "pim_completion": "",
+            "completion_over_target": "",
+            "deadline_miss": "",
+            "pim_slowdown": "",
             "ch_bw_stddev": "",
             "total_cycles": "",
             "status": f"FAILED(rc={proc.returncode})",
@@ -581,8 +680,26 @@ def run_single(
             append_results_log(log_file, fail_row)
         return fail_row, stats_path
 
+    pim_only_completion = None
+    if pim_only_stats_path and os.path.exists(pim_only_stats_path) and pim_flag != "false":
+        pm = analyze_stats(
+            parse_stats(pim_only_stats_path),
+            target_time=eff_target_time,
+            num_cores=1,
+            num_channels=num_channels,
+            tck_ns=run_clk["tck_ns"],
+        )
+        pim_only_completion = pm["pim_completion"]
+
     stats = parse_stats(stats_path)
-    m = analyze_stats(stats, target_time=args.target_time, num_cores=num_cores, num_channels=num_channels, tck_ns=run_clk["tck_ns"])
+    m = analyze_stats(
+        stats,
+        target_time=eff_target_time,
+        num_cores=num_cores,
+        num_channels=num_channels,
+        tck_ns=run_clk["tck_ns"],
+        pim_only_completion=pim_only_completion,
+    )
 
     slowdown_pct = 0.0 if pim_flag == "false" else None
     wspeedup = 1.0 if pim_flag == "false" else None
@@ -591,7 +708,7 @@ def run_single(
     if baseline_stats_path and os.path.exists(baseline_stats_path) and pim_flag != "false":
         bm = analyze_stats(
             parse_stats(baseline_stats_path),
-            target_time=args.target_time,
+            target_time=eff_target_time,
             num_cores=num_cores,
             num_channels=num_channels,
             tck_ns=run_clk["tck_ns"],
@@ -609,7 +726,7 @@ def run_single(
     if frfcfs_stats_path and os.path.exists(frfcfs_stats_path) and pim_flag != "false":
         fm = analyze_stats(
             parse_stats(frfcfs_stats_path),
-            target_time=args.target_time,
+            target_time=eff_target_time,
             num_cores=num_cores,
             num_channels=num_channels,
             tck_ns=run_clk["tck_ns"],
@@ -630,7 +747,7 @@ def run_single(
         "N": args.N,
         "P": args.P,
         "pim_work": eff_work,
-        "pim_target_time": args.target_time,
+        "pim_target_time": eff_target_time,
         "host_ipc": f"{m['agg_ipc']:.4f}",
         "slowdown_pct": f"{slowdown_pct:.2f}" if slowdown_pct is not None else "N/A",
         "weighted_speedup": f"{wspeedup:.4f}" if wspeedup is not None else "N/A",
@@ -641,7 +758,14 @@ def run_single(
             else ("N/A" if pim_flag == "false" else "1.00" if eff_policy == "FR-FCFS" else "N/A")
         ),
         "prea_commands": m["total_preas"],
-        "qos_metric": f"{m['qos_metric']:.4f}" if pim_flag != "false" else "N/A",
+        "pim_completion": m["pim_completion"] if pim_flag != "false" else "N/A",
+        "completion_over_target": f"{m['completion_over_target']:.4f}" if pim_flag != "false" else "N/A",
+        "deadline_miss": str(m["deadline_miss"]) if pim_flag != "false" else "N/A",
+        "pim_slowdown": (
+            f"{m['pim_slowdown']:.4f}"
+            if (pim_flag != "false" and m["pim_slowdown"] is not None)
+            else "N/A"
+        ),
         "ch_bw_stddev": f"{m['ch_bw_stddev']:.4f}",
         "total_cycles": m["cpu_cycles"],
         "status": "OK",
@@ -681,7 +805,9 @@ def run_single(
         f"[OK] suite={suite_label} policy={policy} cores={num_cores} IPC={row['host_ipc']} "
         f"slowdown={row['slowdown_pct']} WS={row['weighted_speedup']} "
         f"PIM_BW={row['pim_bw_gbps']} PREA={row['prea_commands']} "
-        f"QoS={row['qos_metric']} cycles={row['total_cycles']} overflow={m['addr_overflows']}"
+        f"PIM_comp={row['pim_completion']} Comp/T={row['completion_over_target']} "
+        f"Miss={row['deadline_miss']} PIM_slow={row['pim_slowdown']} "
+        f"cycles={row['total_cycles']} overflow={m['addr_overflows']}"
     )
     return row, stats_path
 
@@ -732,7 +858,7 @@ def main():
     parser.add_argument("--out-dir", default=None, help="Output directory (default: ComPASS/experiment/runs/<ts>_...)")
     parser.add_argument("--pim", choices=["true", "false"], default=None)
     parser.add_argument("--pim-work", type=int, default=65536)
-    parser.add_argument("--target-time", type=int, default=5000000)
+    parser.add_argument("--target-time", type=int, default=None, help="Override pim_target_time from base .cfg")
     parser.add_argument("--blc-lambda", type=float, default=0.01)
     parser.add_argument("--N", type=int, default=64, help="n_limit / N_limit")
     parser.add_argument("--P", type=int, default=64, help="p_limit / P_limit")
@@ -743,6 +869,7 @@ def main():
     parser.add_argument("--set", dest="extra_sets", action="append", default=[], metavar="K=V")
     parser.add_argument("--baseline-stats", default=None, help="Host-only .stats for slowdown/WS")
     parser.add_argument("--frfcfs-stats", default=None, help="FR-FCFS .stats for PIM speedup")
+    parser.add_argument("--pim-only-stats", default=None, help="PIM-only .stats for pim_slowdown")
     parser.add_argument("--log", action="store_true", help="Append run rows to results_log.csv")
     parser.add_argument("--log-file", default=DEFAULT_LOG_CSV, help="Shared results log CSV path")
     parser.add_argument("--surprises", default="", help="Notes/surprises for results_log.csv")
@@ -757,6 +884,9 @@ def main():
         print(f"Error: Ramulator binary not found at {args.binary}. Build it first.", file=sys.stderr)
         sys.exit(1)
 
+    if args.target_time is None:
+        args.target_time = int(read_cfg_value(args.base_cfg, "pim_target_time", "100000"))
+
     norm_pol = normalize_policy(args.policy)
     policies = ALL_POLICIES if norm_pol == "ALL" else [norm_pol]
     jobs = resolve_suite_jobs(args)
@@ -769,6 +899,21 @@ def main():
     log_file = os.path.abspath(args.log_file)
     all_rows = []
     single_run = len(jobs) == 1 and len(policies) == 1
+
+    explicit_pim_only = any(
+        kv.replace(" ", "").lower() in ("pim_only=on", "pim_only=true", "pim_only=1")
+        for kv in args.extra_sets
+    )
+    pim_only_stats = args.pim_only_stats
+    needs_pim_only = (
+        pim_only_stats is None
+        and args.pim != "false"
+        and not explicit_pim_only
+        and any(p != "BASELINE" for p in policies)
+        and not args.dry_run
+    )
+    if needs_pim_only:
+        pim_only_stats = run_pim_only_reference(args, os.path.join(batch_dir, "pim_only_ref"))
 
     for suite_label, traces in jobs:
         base_stats = args.baseline_stats
@@ -784,6 +929,7 @@ def main():
                 log_file=log_file,
                 baseline_stats_path=base_stats,
                 frfcfs_stats_path=fr_stats,
+                pim_only_stats_path=pim_only_stats,
             )
             if row is not None:
                 all_rows.append(row)

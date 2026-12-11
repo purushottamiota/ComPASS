@@ -609,6 +609,15 @@ public:
         return reqs;
     }
 
+    bool pim_all_done() const
+    {
+        for (auto ctrl : ctrls) {
+            if (ctrl->pim_enabled && ctrl->total_pim_work > 0 && ctrl->pim_completed.value() == 0)
+                return false;
+        }
+        return true;
+    }
+
     void set_high_writeq_watermark(const float watermark) {
         for (auto ctrl: ctrls)
             ctrl->set_high_writeq_watermark(watermark);
