@@ -89,11 +89,48 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
         f.write('\n'.join(new_lines) + '\n')
 
 
+SPEED_TCK_NS = {
+    'LPDDR5_6400': 0.3125,
+}
+
+
+def read_cfg_clock(cfg_path):
+    cpu_tick, mem_tick, speed, channels = 1, 1, 'LPDDR5_6400', 4
+    if os.path.exists(cfg_path):
+        with open(cfg_path, 'r') as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith('#') or '=' not in s:
+                    continue
+                k, v = [p.strip() for p in s.split('=', 1)]
+                v = v.split('#')[0].strip()
+                if k == 'cpu_tick':
+                    cpu_tick = int(v)
+                elif k == 'mem_tick':
+                    mem_tick = int(v)
+                elif k == 'speed':
+                    speed = v
+                elif k == 'channels':
+                    channels = int(v)
+    tck_ns = SPEED_TCK_NS.get(speed, 0.3125)
+    dram_freq_ghz = 1.0 / tck_ns
+    cpu_freq_ghz = dram_freq_ghz * (cpu_tick / float(mem_tick)) if mem_tick > 0 else dram_freq_ghz
+    return {
+        'cpu_tick': cpu_tick,
+        'mem_tick': mem_tick,
+        'speed': speed,
+        'channels': channels,
+        'tck_ns': tck_ns,
+        'dram_freq_ghz': dram_freq_ghz,
+        'cpu_freq_ghz': cpu_freq_ghz,
+    }
+
+
 def parse_stats(stats_file):
     stats = {}
     if not os.path.exists(stats_file):
         return stats
-    with open(stats_file, 'r') as f:
+    with open(stats_file, 'r', encoding='utf-8', errors='replace') as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith('#'):
@@ -127,12 +164,15 @@ def run_single_point(task):
         return (pol, n_val, p_val, None, ret.stdout)
 
     stats = parse_stats(stats_path)
+    run_clk = read_cfg_clock(cfg_path)
     cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
+    dram_cycles = stats.get('ramulator.dram_cycles', cpu_cycles)
+    freq_ghz = 1.0 / float(run_clk['tck_ns'])
     total_insts = sum(stats.get(f'ramulator.cpu_instructions_core_{c}', 0) for c in range(16))
     host_ipc = total_insts / float(cpu_cycles) if cpu_cycles > 0 else 0.0
 
     pim_bytes = sum(stats.get(f'ramulator.pim_transaction_bytes_{ch}', 0) for ch in range(4))
-    pim_bw = (pim_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
+    pim_bw = (pim_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
     preas = sum(stats.get(f'ramulator.prea_count_{ch}', 0) for ch in range(4))
     host_reqs = sum(stats.get(f'ramulator.host_requests_served_{ch}', 0) for ch in range(4))
     pim_reqs = sum(stats.get(f'ramulator.pim_requests_served_{ch}', 0) for ch in range(4))
@@ -339,9 +379,20 @@ def run_parameter_sweeps():
                 tasks.append((pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix))
 
     max_workers = min(8, os.cpu_count() or 4)
+    base_clk = read_cfg_clock(base_cfg)
     print("\n=======================================================")
     print(f"Running 2D Parameter Sweep ({len(tasks)} runs, {max_workers} parallel workers)")
     print(f"N in {n_values} x P in {p_values} across {policies}")
+    print(
+        f"[CLOCK] speed={base_clk['speed']} tCK={base_clk['tck_ns']}ns "
+        f"dram={base_clk['dram_freq_ghz']:.2f}GHz cpu={base_clk['cpu_freq_ghz']:.2f}GHz "
+        f"ratio={base_clk['cpu_tick']}:{base_clk['mem_tick']} target=3000000 ticks ({3000000 * base_clk['tck_ns'] / 1e6:.4f} ms)"
+    )
+    if base_clk['cpu_tick'] != base_clk['mem_tick']:
+        print(
+            f"[WARNING] Non-1:1 clock ratio (cpu_tick={base_clk['cpu_tick']}, mem_tick={base_clk['mem_tick']}): "
+            f"Host IPC uses cpu_cycles while BW uses dram_cycles * tCK."
+        )
     print("=======================================================")
 
     sweep_results = []

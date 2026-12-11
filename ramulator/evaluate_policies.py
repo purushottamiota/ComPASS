@@ -29,6 +29,69 @@ import subprocess
 import math
 import csv
 
+SPEED_TCK_NS = {
+    'LPDDR5_6400': 0.3125,
+}
+
+
+def read_cfg_clock(cfg_path):
+    cpu_tick = 1
+    mem_tick = 1
+    speed = 'LPDDR5_6400'
+    channels = 4
+    if os.path.exists(cfg_path):
+        with open(cfg_path, 'r') as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith('#') or '=' not in s:
+                    continue
+                k, v = [p.strip() for p in s.split('=', 1)]
+                v = v.split('#')[0].strip()
+                if k == 'cpu_tick':
+                    cpu_tick = int(v)
+                elif k == 'mem_tick':
+                    mem_tick = int(v)
+                elif k == 'speed':
+                    speed = v
+                elif k == 'channels':
+                    channels = int(v)
+    tck_ns = SPEED_TCK_NS.get(speed, 0.3125)
+    dram_freq_ghz = 1.0 / tck_ns
+    cpu_freq_ghz = dram_freq_ghz * (cpu_tick / float(mem_tick)) if mem_tick > 0 else dram_freq_ghz
+    return {
+        'cpu_tick': cpu_tick,
+        'mem_tick': mem_tick,
+        'speed': speed,
+        'channels': channels,
+        'tck_ns': tck_ns,
+        'dram_freq_ghz': dram_freq_ghz,
+        'cpu_freq_ghz': cpu_freq_ghz,
+    }
+
+
+def print_clock_banner(clock_info, target_time=None, prefix=""):
+    cpu_tick = clock_info['cpu_tick']
+    mem_tick = clock_info['mem_tick']
+    tck_ns = clock_info['tck_ns']
+    dram_ghz = clock_info['dram_freq_ghz']
+    cpu_ghz = clock_info['cpu_freq_ghz']
+    target_str = (
+        f" target={target_time} ticks ({target_time * tck_ns / 1e6:.4f} ms)"
+        if target_time is not None
+        else ""
+    )
+    print(
+        f"[CLOCK]{prefix} speed={clock_info['speed']} tCK={tck_ns}ns "
+        f"dram={dram_ghz:.2f}GHz cpu={cpu_ghz:.2f}GHz "
+        f"ratio={cpu_tick}:{mem_tick}{target_str}"
+    )
+    if cpu_tick != mem_tick:
+        print(
+            f"[WARNING] Non-1:1 clock ratio (cpu_tick={cpu_tick}, mem_tick={mem_tick}): "
+            f"IPC uses cpu_cycles while BW and QoS use dram_cycles * tCK."
+        )
+
+
 def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=5000000, blc_lambda=0.01):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
@@ -76,7 +139,7 @@ def parse_stats(stats_file):
         print(f"Error: {stats_file} does not exist!")
         return stats
 
-    with open(stats_file, 'r') as f:
+    with open(stats_file, 'r', encoding='utf-8', errors='replace') as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith('#'):
@@ -95,7 +158,7 @@ def parse_stats(stats_file):
                     stats[key] = val_str
     return stats
 
-def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4):
+def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4, tck_ns=None):
     cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
     dram_cycles = stats.get('ramulator.dram_cycles', 1)
 
@@ -126,6 +189,12 @@ def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4):
     ch_bws = []
     ch_hit_rates = []
 
+    if tck_ns is not None and tck_ns > 0:
+        freq_ghz = 1.0 / float(tck_ns)
+    else:
+        peak_bw_gbps = float(stats.get('ramulator.maximum_bandwidth', 51200000000)) / 1e9
+        freq_ghz = peak_bw_gbps / (num_channels * 4.0) if num_channels > 0 else 3.2
+
     for ch in range(num_channels):
         c_req = stats.get(f'ramulator.pim_requests_served_{ch}', 0)
         c_bytes = stats.get(f'ramulator.pim_transaction_bytes_{ch}', 0)
@@ -143,7 +212,7 @@ def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4):
         host_reqs += c_host
         total_preas += c_prea
 
-        ch_bw = (c_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
+        ch_bw = (c_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
         tot_acc = c_hits + c_misses + c_conflicts
         hit_rt = (c_hits / float(tot_acc) * 100.0) if tot_acc > 0 else 0.0
 
@@ -153,8 +222,8 @@ def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4):
         ch_bws.append(ch_bw)
         ch_hit_rates.append(hit_rt)
 
-    pim_throughput_rpc = pim_reqs / float(cpu_cycles) if cpu_cycles > 0 else 0.0
-    pim_bandwidth_gbps = (pim_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
+    pim_throughput_rpc = pim_reqs / float(dram_cycles) if dram_cycles > 0 else 0.0
+    pim_bandwidth_gbps = (pim_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
 
     pim_total_accesses = pim_hits + pim_misses + pim_conflicts
     pim_hit_rate = (pim_hits / float(pim_total_accesses) * 100.0) if pim_total_accesses > 0 else 0.0
@@ -167,8 +236,8 @@ def analyze_run(stats, target_time=5000000, num_cores=16, num_channels=4):
     else:
         std_dev_ch_bw = 0.0
 
-    # QoS Metric: T_target / T_actual
-    qos_metric = (target_time / float(cpu_cycles)) if cpu_cycles > 0 else 0.0
+    # QoS Metric: T_target / T_actual (measured in DRAM ticks)
+    qos_metric = (target_time / float(dram_cycles)) if dram_cycles > 0 else 0.0
 
     return {
         'cpu_cycles': cpu_cycles,
@@ -406,6 +475,8 @@ def main():
             stats_file = os.path.join(results_dir, f"exp_{key}{mix_tag}.stats")
 
             create_config(base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'], pim_work=exp['work'], target_time=target_time, blc_lambda=0.01)
+            run_clk = read_cfg_clock(cfg_file)
+            print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={key}")
 
             cmd = [exec_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + mix_traces
             print("Executing:", " ".join(cmd[:5]), f"... [{len(mix_traces)} traces]")
@@ -429,7 +500,7 @@ def main():
                                 shutil.copy2(tl_src, os.path.join(results_dir, f"atblc_N_timeline{mix_tag}_ch{ch}.csv"))
 
             parsed_stats = parse_stats(stats_file)
-            metrics = analyze_run(parsed_stats, target_time=target_time)
+            metrics = analyze_run(parsed_stats, target_time=target_time, num_channels=run_clk['channels'], tck_ns=run_clk['tck_ns'])
             mix_results[key] = {'info': exp, 'metrics': metrics}
 
         comp = compute_mix_comparative(experiments, mix_results)

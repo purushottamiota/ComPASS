@@ -50,6 +50,10 @@ protected:
 
     ScalarStat read_latency_avg;
     ScalarStat read_latency_sum;
+    ScalarStat pim_latency_sum;   // [latency patch] PIM read latency kept separate from host reads
+    ScalarStat pim_latency_avg;
+    ScalarStat host_lat_cnt;      // ScalarStat so Stats::reset_stats() resets warmup counts too
+    ScalarStat pim_lat_cnt;
 
     ScalarStat req_queue_length_avg;
     ScalarStat req_queue_length_sum;
@@ -420,8 +424,28 @@ public:
             ;
         read_latency_avg
             .name("read_latency_avg_"+to_string(channel->id))
-            .desc("The average memory latency cycles (in memory time domain) per request for all read requests in this channel")
+            .desc("The average memory latency cycles (in memory time domain) per HOST read request in this channel")
             .precision(6)
+            ;
+        pim_latency_sum
+            .name("pim_latency_sum_"+to_string(channel->id))
+            .desc("The memory latency cycles (in memory time domain) sum for all PIM read requests in this channel")
+            .precision(0)
+            ;
+        pim_latency_avg
+            .name("pim_latency_avg_"+to_string(channel->id))
+            .desc("The average memory latency cycles (in memory time domain) per PIM read request in this channel")
+            .precision(6)
+            ;
+        host_lat_cnt
+            .name("host_read_lat_count_"+to_string(channel->id))
+            .desc("Number of host read requests included in read_latency_sum in this channel")
+            .precision(0)
+            ;
+        pim_lat_cnt
+            .name("pim_read_lat_count_"+to_string(channel->id))
+            .desc("Number of PIM read requests included in pim_latency_sum in this channel")
+            .precision(0)
             ;
 
         req_queue_length_sum
@@ -603,7 +627,10 @@ public:
     }
 
     void finish(long read_req, long dram_cycles) {
-      read_latency_avg = read_latency_sum.value() / read_req;
+      long h_cnt = host_lat_cnt.value();
+      long p_cnt = pim_lat_cnt.value();
+      read_latency_avg = h_cnt ? read_latency_sum.value() / h_cnt : 0;   // host reads only
+      pim_latency_avg = p_cnt ? pim_latency_sum.value() / p_cnt : 0;
       req_queue_length_avg = req_queue_length_sum.value() / dram_cycles;
       read_req_queue_length_avg = read_req_queue_length_sum.value() / dram_cycles;
       write_req_queue_length_avg = write_req_queue_length_sum.value() / dram_cycles;
@@ -692,7 +719,8 @@ public:
             Request& req = pending[0];
             if (req.depart <= clk) {
                 if (req.depart - req.arrive > 1) { // this request really accessed a row
-                  read_latency_sum += req.depart - req.arrive;
+                  if (req.is_pim_req()) { pim_latency_sum += req.depart - req.arrive; ++pim_lat_cnt; }
+                  else { read_latency_sum += req.depart - req.arrive; ++host_lat_cnt; }
                   channel->update_serving_requests(
                       req.addr_vec.data(), -1, clk);
                 }

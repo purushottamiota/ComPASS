@@ -305,6 +305,51 @@ def build_config(base_cfg_path, out_cfg_path, overrides):
         f.write("\n".join(new_lines) + "\n")
 
 
+SPEED_TCK_NS = {
+    "LPDDR5_6400": 0.3125,
+}
+
+
+def read_cfg_clock(cfg_path):
+    cpu_tick = int(read_cfg_value(cfg_path, "cpu_tick", "1"))
+    mem_tick = int(read_cfg_value(cfg_path, "mem_tick", "1"))
+    speed = read_cfg_value(cfg_path, "speed", "LPDDR5_6400")
+    channels = int(read_cfg_value(cfg_path, "channels", "4"))
+    tck_ns = SPEED_TCK_NS.get(speed, 0.3125)
+    dram_freq_ghz = 1.0 / tck_ns
+    cpu_freq_ghz = dram_freq_ghz * (cpu_tick / float(mem_tick)) if mem_tick > 0 else dram_freq_ghz
+    return {
+        "cpu_tick": cpu_tick,
+        "mem_tick": mem_tick,
+        "speed": speed,
+        "channels": channels,
+        "tck_ns": tck_ns,
+        "dram_freq_ghz": dram_freq_ghz,
+        "cpu_freq_ghz": cpu_freq_ghz,
+    }
+
+
+def print_clock_banner(clock_info, target_time=None, label=""):
+    cpu_tick = clock_info["cpu_tick"]
+    mem_tick = clock_info["mem_tick"]
+    tck_ns = clock_info["tck_ns"]
+    target_str = (
+        f" target={target_time} ticks ({target_time * tck_ns / 1e6:.4f} ms)"
+        if target_time is not None
+        else ""
+    )
+    print(
+        f"[CLOCK]{label} speed={clock_info['speed']} tCK={tck_ns}ns "
+        f"dram={clock_info['dram_freq_ghz']:.2f}GHz cpu={clock_info['cpu_freq_ghz']:.2f}GHz "
+        f"ratio={cpu_tick}:{mem_tick}{target_str}"
+    )
+    if cpu_tick != mem_tick:
+        print(
+            f"[WARNING] Non-1:1 clock ratio (cpu_tick={cpu_tick}, mem_tick={mem_tick}): "
+            f"Host IPC uses cpu_cycles while BW and QoS use dram_cycles * tCK."
+        )
+
+
 def parse_stats(stats_file):
     stats = {}
     with open(stats_file, "r", encoding="utf-8", errors="replace") as f:
@@ -326,7 +371,7 @@ def parse_stats(stats_file):
     return stats
 
 
-def analyze_stats(stats, target_time, num_cores=16, num_channels=4):
+def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None):
     cpu_cycles = stats.get("ramulator.cpu_cycles", 0)
     dram_cycles = stats.get("ramulator.dram_cycles", 0)
     core_ipcs = []
@@ -344,6 +389,12 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4):
     total_preas = 0
     ch_bws = []
 
+    if tck_ns is not None and tck_ns > 0:
+        freq_ghz = 1.0 / float(tck_ns)
+    else:
+        peak_bw_gbps = float(stats.get("ramulator.maximum_bandwidth", 51200000000)) / 1e9
+        freq_ghz = peak_bw_gbps / (num_channels * 4.0) if num_channels > 0 else 3.2
+
     for ch in range(num_channels):
         c_req = stats.get(f"ramulator.pim_requests_served_{ch}", 0)
         c_bytes = stats.get(f"ramulator.pim_transaction_bytes_{ch}", 0)
@@ -353,7 +404,7 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4):
         c_host = stats.get(f"ramulator.host_requests_served_{ch}", 0)
         c_prea = stats.get(f"ramulator.prea_count_{ch}", 0)
 
-        ch_bw = (c_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
+        ch_bw = (c_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
         tot_acc = c_hits + c_misses + c_conflicts
         hit_rate = (c_hits / float(tot_acc) * 100.0) if tot_acc > 0 else 0.0
 
@@ -376,15 +427,15 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4):
             }
         )
 
-    pim_rpc = pim_reqs / float(cpu_cycles) if cpu_cycles > 0 else 0.0
-    pim_bw_gbps = (pim_bytes / float(cpu_cycles)) * 3.2 if cpu_cycles > 0 else 0.0
+    pim_rpc = pim_reqs / float(dram_cycles) if dram_cycles > 0 else 0.0
+    pim_bw_gbps = (pim_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
     if num_channels > 1 and pim_reqs > 0:
         mean_bw = pim_bw_gbps / num_channels
         ch_bw_stddev = math.sqrt(sum((b - mean_bw) ** 2 for b in ch_bws) / num_channels)
     else:
         ch_bw_stddev = 0.0
 
-    qos_metric = (target_time / float(cpu_cycles)) if cpu_cycles > 0 else 0.0
+    qos_metric = (target_time / float(dram_cycles)) if dram_cycles > 0 else 0.0
     addr_overflows = stats.get("ramulator.addr_overflow_requests", 0)
 
     return {
@@ -465,14 +516,18 @@ def run_single(
     traces_manifest = os.path.join(out_dir, "traces_used.txt")
 
     build_config(args.base_cfg, cfg_path, overrides)
+    run_clk = read_cfg_clock(cfg_path)
     with open(traces_manifest, "w") as f:
         for idx, t in enumerate(traces):
             f.write(f"core{idx}: {t}\n")
 
     if args.dry_run:
+        print_clock_banner(run_clk, target_time=args.target_time, label=f" suite={suite_label} policy={policy}")
         print(f"[DRY-RUN] suite={suite_label} policy={policy} traces={num_cores} cfg={cfg_path}")
         print(f"[DRY-RUN] cmd: {args.binary} {cfg_path} --mode=cpu --stats {stats_path} <{num_cores} traces>")
         return None, stats_path
+
+    print_clock_banner(run_clk, target_time=args.target_time, label=f" suite={suite_label} policy={policy}")
 
     stage_dir = tempfile.mkdtemp(prefix="compass_run_")
     try:
@@ -527,7 +582,7 @@ def run_single(
         return fail_row, stats_path
 
     stats = parse_stats(stats_path)
-    m = analyze_stats(stats, target_time=args.target_time, num_cores=num_cores, num_channels=num_channels)
+    m = analyze_stats(stats, target_time=args.target_time, num_cores=num_cores, num_channels=num_channels, tck_ns=run_clk["tck_ns"])
 
     slowdown_pct = 0.0 if pim_flag == "false" else None
     wspeedup = 1.0 if pim_flag == "false" else None
@@ -539,6 +594,7 @@ def run_single(
             target_time=args.target_time,
             num_cores=num_cores,
             num_channels=num_channels,
+            tck_ns=run_clk["tck_ns"],
         )
         if bm["agg_ipc"] > 0:
             slowdown_pct = (1.0 - (m["agg_ipc"] / bm["agg_ipc"])) * 100.0
@@ -556,6 +612,7 @@ def run_single(
             target_time=args.target_time,
             num_cores=num_cores,
             num_channels=num_channels,
+            tck_ns=run_clk["tck_ns"],
         )
         if fm["pim_rpc"] > 0:
             pim_speedup = m["pim_rpc"] / fm["pim_rpc"]
@@ -566,7 +623,10 @@ def run_single(
         "git_tag": git_tag,
         "suite": suite_label,
         "policy": policy,
-        "config_summary": f"{os.path.basename(args.base_cfg)} cores={num_cores} pim={pim_flag} lambda={args.blc_lambda}",
+        "config_summary": (
+            f"{os.path.basename(args.base_cfg)} cores={num_cores} pim={pim_flag} "
+            f"lambda={args.blc_lambda} clk={run_clk['cpu_tick']}:{run_clk['mem_tick']}"
+        ),
         "N": args.N,
         "P": args.P,
         "pim_work": eff_work,

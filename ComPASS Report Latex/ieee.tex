@@ -622,7 +622,7 @@ Workloads & SPEC CPU2006 traces and a synthetic GEMV micro-request stream, versu
 Host channel usage & Host requests reach channels 0 and 2 only (\cref{fig:baseline-ram}c); per-channel balancing and \eblc's BLP opportunities are limited.\\
 Statistical robustness & One deterministic run per configuration; no variation over trace mixes. Differences among \stblc/\atblc/\eblc{} (0.3\,pp) are small and untested for robustness.\\
 QoS metric & Uses total simulated cycles, not PIM completion time; all policies $<1$.\\
-Clock ratio & Config sets \cmd{cpu\_tick}=\cmd{mem\_tick}=1 and bandwidth uses 3.2\,GHz, while the spec document mentions a 4\,GHz CPU; we follow the code.\\
+Clock ratio & CPU runs at 3.2\,GHz (\cmd{cpu\_tick}=\cmd{mem\_tick}=1, equal to the 3200\,MHz DRAM tick) for continuity with earlier runs, whereas the paper's Table~2 uses 2.4\,GHz (\cmd{cpu\_tick}=3, \cmd{mem\_tick}=4) and the spec document mentions a 4.0\,GHz CPU.\\
 Sweep defect & Requested $N$ is not applied (\cref{sec:sweep}).\\
 Superseded artifacts & \cmd{evaluate\_fig7.py}, \cmd{aao\_speedup\_data.csv} and \cmd{fig7\_aao\_speedup.png} used host wall-clock time and mismatched sizes; we regenerated \cref{fig:fig7} from the cycle matrix.\\
 \bottomrule

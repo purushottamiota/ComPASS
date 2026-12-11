@@ -144,10 +144,8 @@ def run_and_extract_trace(
 
     max_bw_bps = float(stats.get("ramulator.maximum_bandwidth", 51200000000))
     peak_bw_gbps = max_bw_bps / 1e9
-    # In LPDDR5-6400 (3200 MHz, tCK=0.3125 ns), 1 byte / dram_cycle * 3.2 GHz = GB/s.
-    # For general configs, peak_bw_gbps / (channels * channel_width_bytes * 2) scales linearly,
-    # and for LPDDR5-6400 (4 ch * 2 B * 2 DDR * 3.2 GHz = 51.2 GB/s), freq_ghz = 3.2.
-    freq_ghz = peak_bw_gbps / (num_channels * 4.0) if num_channels > 0 else 3.2
+    clk = rexp.read_cfg_clock(cfg_path)
+    freq_ghz = 1.0 / float(clk["tck_ns"])
     alone_bw_gbps = (total_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
     bw_util_pct = (alone_bw_gbps / peak_bw_gbps) * 100.0 if peak_bw_gbps > 0 else 0.0
 
@@ -350,6 +348,8 @@ def main():
 
     cfg_path = os.path.join(out_dir, "alone_run.cfg")
     rexp.build_config(args.base_cfg, cfg_path, overrides)
+    clk_info = rexp.read_cfg_clock(cfg_path)
+    rexp.print_clock_banner(clk_info, label=f" suite={suite_label} mode=alone")
 
     num_channels = int(rexp.read_cfg_value(cfg_path, "channels", "4"))
     host_line_bursts = int(rexp.read_cfg_value(cfg_path, "host_line_bursts", "2"))
