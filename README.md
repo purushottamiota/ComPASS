@@ -4,8 +4,8 @@
 > *"ComPASS: A Compatible PIM Protocol Architecture and Scheduling Solution for Processor-PIM Collaboration"* (MICRO 2025).
 
 This repository contains the complete end-to-end implementation, architectural enhancements, experimental validation, and novel contributions for the **ComPASS** architecture across two production-grade cycle-level simulators:
-1. **Samsung PIMSimulator (Part A)**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) reproducing Figure 7 speedups.
-2. **Ramulator (Part B)**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running SPEC CPU2006 workloads co-executing with PIM macro/micro-request streams over 4-channel LPDDR5-6400 DRAM, featuring FR-FCFS, Batch (PAR-BS), ST-BLC, AT-BLC, and our novel contribution **E-BLC** (Elastic Bank-Conflict Aware Balancer).
+1. **Samsung PIMSimulator (Part A)**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) with `#5` parameter sensitivity calibration (`aao_sensitivity.py`).
+2. **Ramulator (Part B)**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with PIM micro-request streams over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS`, `Batch (PAR-BS)`, `ST-BLC`, frozen baseline `AT-BLC`, and `E-BLC`, with corrected address mapping (`addr_map_fix`), `#3` QoS completion tracking (`pim_only` reference `533,123` ticks vs. `900,000`-tick SLA), and `#4` unified `0.3125 ns` clock accounting.
 
 
 ---
@@ -15,7 +15,7 @@ This repository contains the complete end-to-end implementation, architectural e
 ```
                                       +--------------------------------------------+
                                       |            16 Out-of-Order CPU Cores       |
-                                      |           (SPEC CPU2006 Trace Mix)         |
+                                      |     (SPEC CPU2006 & SPEC CPU2026 Mixes)    |
                                       +---------------------+----------------------+
                                                             |
                                                  Host Read / Write Queues (max 64)
@@ -30,8 +30,8 @@ This repository contains the complete end-to-end implementation, architectural e
                                                    +--------+---------+
                                                             |
                                    +------------------------v------------------------+
-                                   |         4-Channel LPDDR5-6400 PHY               |
-                                   |   (3200 MHz, BL16, 2 Ranks, 16 Banks, 2KB Row)  |
+                                   |     4-Channel LPDDR5-6400 PHY (8Gb / 12Gb)      |
+                                   | (tCK=0.3125ns, BL16, 2 Ranks, 16 Banks, 2KB Row)|
                                    +------------------------+------------------------+
                                                             |
                                     +-----------------------v-----------------------+
@@ -69,25 +69,25 @@ This repository contains the complete end-to-end implementation, architectural e
   - **MUL ($2\text{M}$)**: Region gain $+2.36\%$ (re-anchored $+1.82\%$; whole-run $+0.45\%$).
   - **ReLU ($4\text{M}$)**: Region slowdown $-2.75\%$ (re-anchored $-3.17\%$; whole-run $-2.63\%$). **$63\%$ of the whole-run slowdown ($428$ cycles)** is located in host readback, where empirical command tracing (`[PHASE-CMDS]`) shows $+896$ ACT and $+896$ PRE vs naive ($14$ extra row cycles per channel), consistent with extra row cycles of about $t_{RP} + t_{RCD}$ each ($428 / 14 \approx 30.6$ cycles), with the `#PMPRE` counter confirming exactly 1 mode-clearing precharge per channel.
 - **Golden Reference & Baseline Invariance**:
-  - 100% bitwise FP16 agreement (`[A3-OK]`, 0 mismatches) across all paper kernels.
+  - 100% bitwise FP16 agreement (`[A3-OK]`, 0 mismatches across both `AAO=0` and `AAO=1`) across all paper kernels.
   - Baseline cycle counts strictly preserved (GEMV: 57,923, ADD: 9,626, MUL: 19,280, ReLU: 25,131).
+- **AAO Calibration & Sensitivity (`#5`)**:
+  - `PIMSimulator/aao_sensitivity.py` separates standard HBM2 timings, empirical mode-switch/region counts, and assumed AAO factors (`0.5 / 0.6 / 0.6 / 0.5`).
+  - `[AAO-HIST]` shows `2,048` register-transfer (`optype=32`) triggers in GEMV and `0` in elementwise ADD/MUL/ReLU; uniform AAO scaling ($\alpha \in [1.0, 0.0]$) spans **`+3.19%` to `+11.75%`** on GEMV region speedup, bracketing the paper's `+9.65%` claim (see [docs/aao_calibration_and_sensitivity.md](docs/aao_calibration_and_sensitivity.md)).
 
 ---
 
-### 2. Ramulator (LPDDR5-6400, Queues, PREA & Scheduling Policies)
-- **JEDEC LPDDR5-6400 Model**: 4 channels, 2 ranks, 16 banks (4 bank groups $\times$ 4 banks), 2 KB row size, $t_{CK} = 0.3125\text{ ns}$.
-- **PIM-RD and PIM-WR Request Types**: Distinct request types added to `Request.h` and translated through `LPDDR5.h`.
-- **Realistic Queueing Model**:
-  - **FR-FCFS & Batch**: Host and PIM requests share `readq` (accurate contention).
-  - **ST-BLC, AT-BLC & E-BLC**: PIM requests route to dedicated 2-entry `pim_q`.
-- **PREA Turnaround Penalty Modeling**: Explicit tracking of rank-wide precharge commands (`prea_count`) issued when switching between PIM and host streams.
-- **AT-BLC 50% Slot Rule & $\lambda$ Parameter**:
-  - Host quota $N$ only grows if host consumed $>50\%$ of slots in the previous epoch and progress exceeds $(1 + \lambda) R_{\text{target}}$ ($\lambda = 0.01$).
-  - Per-channel $N(t)$ adaptation timeline logged to `results/atblc_N_timeline_ch0.csv`.
-- **Novel Contribution: Elastic Balancer (E-BLC)**:
-  - **Bank-Level Parallelism (BLP) Interleaving**: Simultaneously co-schedules ready host requests on independent bank groups while PIM computes on other banks, avoiding turn interruptions.
-  - **Elastic Quota Lending**: When PIM encounters a row conflict, it lends remaining turn slots to ready host row-hits, reclaiming quota dynamically during PIM bursts.
-  - **State-of-the-Art Co-Execution**: Achieves the **lowest Host slowdown (3.26%)**, **highest Host IPC (13.6377)**, and **highest core fairness (0.9593x Weighted Speedup)** across all policies, recovering +1.73% host performance over FR-FCFS while preserving full PIM compute throughput (3.12 GB/s).
+### 2. Ramulator (`LPDDR5-6400`, `#1`–`#4` Fixes, Queues, PREA & Policies)
+- **JEDEC & Datasheet `LPDDR5-6400` Model**: 4 channels, 2 ranks, 16 banks/rank (4 bank groups $\times$ 4 banks), 2 KB row size (`64` BL16 bursts $\times$ `32 B`). Active default is `LPDDR5_8Gb_x16` (`1024 MB`, `65,536` rows), with `LPDDR5_12Gb_x16` (`1536 MB`, `49,152` rows, `tRFCab=280 ns`, `tRFCpb=140 ns`, `tXSR=287.5 ns`) and `nPBR2PBR=288` (`90 ns`), `nPBR2ACT=24` (`7.5 ns`) calibrated from Micron Y4BM and Rayson datasheets (see [docs/lpddr5_and_simulation_specs.md](docs/lpddr5_and_simulation_specs.md)).
+- **Unified Clock-Domain Model (`#4`)**: Enforces `tCK_sim = 0.3125 ns` (`WCK = 3200 MHz` / `CK = 800 MHz`, `1:1` CPU:DRAM $\rightarrow$ `3.20 GHz`), splits host read latency (`HostLat`) from PIM read latency (`PIMLat`), and computes whole-run `PIM BW` + `Active PIM BW` strictly in DRAM time (`51.2 GB/s` peak).
+- **Corrected Address Mapping (`#1`/`#2`)**: Uses `RoBaRaCoCh` with `addr_map_fix = on`, verified balanced (`~25.0%` per channel, `~3.1%` per bank group across all `32` bank groups).
+- **PIM-RD/PIM-WR Types & Realistic Queueing**:
+  - **FR-FCFS & Batch**: Host and PIM requests share `readq` (`64` entries).
+  - **ST-BLC, AT-BLC & E-BLC**: PIM requests route to dedicated 2-entry `pim_q`, with rank-wide `prea_count` tracked across mode switches and rank-closing commands.
+- **Completion-Based QoS Measurement (`#3`)**: Replaces whole-run cycle proxies with real PIM completion metrics (`PIM_Start`, `PIM_Completion`, `Completion/Target`, `Deadline_Miss`, `PIM_Slowdown`) referenced against `pim_only = on` (**`533,123` ticks** = `0.1666 ms`) and `pim_target_time = 900,000` ticks (`0.2812 ms`).
+- **Frozen `AT-BLC` Baseline & `E-BLC` Snapshot (Pre-Week 3–4 Modifications)**:
+  - Under **SPEC CPU2006**, fixed-threshold `ST-BLC` (`N=64, P=64`) misses the `900,000`-tick deadline (`950,386` ticks, `1.056x`), while **`AT-BLC`** meets QoS (`857,562` ticks = `0.953x`, `0` misses) with lower host slowdown than `FR-FCFS`/`Batch` (`5.46%` vs `6.53%–6.85%`); `E-BLC` reaches `14.5176` IPC (`5.33%` slowdown, `842,992` ticks = `0.937x`).
+  - Under **SPEC CPU2026** (26-trace 2-mix average), **`AT-BLC`** meets QoS (`805,725` ticks = `0.895x`, `0/2` misses) while cutting host slowdown from `9.34%` (`FR-FCFS`) to **`2.76%`** (`42.5560` IPC), with `E-BLC` at `42.5848` IPC (`2.68%` slowdown, `810,816` ticks = `0.901x`). Both are frozen as the Section 3 comparison baseline (see [docs/baseline_reproduction.md](docs/baseline_reproduction.md)).
 
 ---
 
@@ -129,39 +129,41 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 
 ---
 
-### 2. Ramulator Policy Evaluation Results
+### 2. Ramulator Policy Evaluation Results (Frozen Section 3 Baseline)
 
-#### (A) SPEC CPU2006 Suite (16 Traces, Existing Baseline in `ramulator/results/`)
+> Full per-channel (`Ch 0..3`), `32`-bank-group, command-accounting, and paper-mismatch explanations are documented in [docs/baseline_reproduction.md](docs/baseline_reproduction.md).  
+> **Timing & QoS Reference (`#3`/`#4`):** `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, `1:1` CPU:DRAM @ `3.20 GHz`), `pim_work = 65,536/ch` (`262,144` total), `PIM-Only = 533,123` ticks (`0.1666 ms`), `Target = 900,000` ticks (`0.2812 ms`).
 
-Simulations executed on 16 out-of-order CPU cores with 16 SPEC CPU2006 memory traces co-executing with 262,144 PIM micro-operations ($65,536$ per channel):
+#### (A) SPEC CPU2006 Suite (`16` Traces in `ramulator/results/`)
 
-| Scheduling Policy | Host IPC | Slowdown vs Base | Weighted Speedup | PIM Bandwidth | PIM Speedup | PREA Commands | QoS Metric ($T_{\text{target}}/T_{\text{actual}}$) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline (Host Standalone)** | **14.0967** | **0.00% (Base)** | **1.0000x** | N/A | N/A | 2,547 | N/A |
-| **FR-FCFS (Shared Queue)** | 13.3931 | 4.99% | 0.9470x | 3.13 GB/s | 1.00x | 116,652 | 0.583x |
-| **Batch (PAR-BS, size 64)** | 13.4018 | 4.93% | 0.9478x | 3.13 GB/s | 1.00x | 117,025 | 0.582x |
-| **ST-BLC (Throughput Balancer)** | 13.5636 | 3.78% | 0.9541x | 3.16 GB/s | 1.01x | 152,665 | 0.589x |
-| **AT-BLC (Adaptive Balancer)** | 13.6015 | 3.51% | 0.9557x | 3.15 GB/s | 1.01x | 154,673 | 0.586x |
-| **E-BLC (Novel Contribution)** | **13.6377** | **3.26%** | **0.9593x** | **3.12 GB/s** | **1.00x** | **153,459** | **0.581x** |
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd | HostLat / PIMLat (ns) | Active PIM BW | PREAs | PIM Comp (ticks) | Comp / Tgt | Miss | PIM Slowdown |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline (Host Standalone)** | `15.3346` | `0.00%` | `1.0000x` | `117.1` / — | — | `4,608` | — | — | — | — |
+| **FR-FCFS (Shared Queue)** | `14.3325` | `6.53%` | `0.9346x` | `117.1` / `182.1` | `50.73 GB/s` | `6,381` | `529,137` | `0.588x` | `False` | `0.993x` |
+| **Batch (PAR-BS, size 64)** | `14.2838` | `6.85%` | `0.9295x` | `117.1` / `182.3` | `50.62 GB/s` | `6,864` | `530,335` | `0.589x` | `False` | `0.995x` |
+| **ST-BLC (`N=64, P=64`)** | `14.5422` | `5.17%` | `0.9366x` | `123.6` / `29.9` | `28.24 GB/s` | `187,746` | `950,386` | `1.056x` | **`True`** | `1.783x` |
+| **AT-BLC (Frozen Baseline)** | **`14.4978`** | **`5.46%`** | **`0.9340x`** | **`123.9` / `29.0`** | **`31.30 GB/s`** | **`182,221`** | **`857,562`** | **`0.953x`** | **`False`** | **`1.609x`** |
+| **E-BLC (Current Ref.)** | `14.5176` | `5.33%` | `0.9368x` | `123.8` / `28.8` | `31.84 GB/s` | `179,933` | `842,992` | `0.937x` | `False` | `1.581x` |
 
-#### (B) SPEC CPU2026 Suite (26 Rate Benchmarks, Multi-Mix Avg in `ramulator/results/spec2026/`)
+#### (B) SPEC CPU2026 Suite (`26` Rate Benchmarks, 2-Mix Avg in `ramulator/results/spec2026/`)
 
-Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `fprate`, L3-filtered via Intel Pin 3.30) using 2 balanced 16-core mixes (`per_mix_summary.csv`, `per_benchmark_ipc.csv`), keeping all SPEC CPU2026 outputs isolated in `ramulator/results/spec2026/`:
+Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `fprate`, L3-filtered via Intel Pin 3.30) using 2 balanced 16-core mixes (`per_mix_summary.csv`, `per_benchmark_ipc.csv`), with all SPEC CPU2026 outputs isolated in `ramulator/results/spec2026/`:
 
-| Scheduling Policy | Host IPC | Slowdown vs Base | Weighted Speedup | PIM Bandwidth | PIM Speedup | PREA Commands | QoS Metric ($T_{\text{target}}/T_{\text{actual}}$) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline (Host Standalone)** | **46.1229** | **0.00% (Base)** | **1.0000x** | N/A | N/A | 2,100 | N/A |
-| **FR-FCFS (Shared Queue)** | 42.6654 | 7.50% | 0.9149x | 7.13 GB/s | 1.00x | 46,586 | 1.328x |
-| **Batch (PAR-BS, size 64)** | 42.6464 | 7.53% | 0.9139x | 7.13 GB/s | 1.00x | 43,972 | 1.328x |
-| **ST-BLC (Throughput Balancer)** | 44.4965 | 3.49% | 0.9523x | 7.10 GB/s | 1.00x | 87,630 | 1.322x |
-| **AT-BLC (Adaptive Balancer)** | 44.5533 | 3.38% | 0.9535x | 7.09 GB/s | 0.99x | 89,359 | 1.320x |
-| **E-BLC (Novel Contribution)** | **44.5577** | **3.36%** | **0.9535x** | **7.09 GB/s** | **0.99x** | **88,997** | **1.320x** |
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd | HostLat / PIMLat (ns) | Active PIM BW | PREAs | PIM Comp (ticks) | Comp / Tgt | Miss | PIM Slowdown |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline (Host Standalone)** | `43.7557` | `0.00%` | `1.0000x` | `77.5` / — | — | `3,040` | — | — | — | — |
+| **FR-FCFS (Shared Queue)** | `39.6084` | `9.34%` | `0.9039x` | `77.5` / `182.8` | `50.52 GB/s` | `4,706` | `531,349` | `0.590x` | `0/2` | `0.997x` |
+| **Batch (PAR-BS, size 64)** | `39.7629` | `9.00%` | `0.9068x` | `77.6` / `182.6` | `50.57 GB/s` | `4,739` | `530,790` | `0.590x` | `0/2` | `0.996x` |
+| **ST-BLC (`N=64, P=64`)** | `42.7396` | `2.31%` | `0.9661x` | `84.7` / `29.1` | `31.66 GB/s` | `63,166` | `850,170` | `0.945x` | `0/2` | `1.595x` |
+| **AT-BLC (Frozen Baseline)** | **`42.5560`** | **`2.76%`** | **`0.9616x`** | **`85.3` / `28.6`** | **`33.32 GB/s`** | **`59,809`** | **`805,725`** | **`0.895x`** | **`0/2`** | **`1.511x`** |
+| **E-BLC (Current Ref.)** | `42.5848` | `2.68%` | `0.9625x` | `85.3` / `28.7` | `33.11 GB/s` | `61,420` | `810,816` | `0.901x` | `0/2` | `1.521x` |
 
 ### Parameter Sweeps (Figure 10–11 & 2D $N \times P$ Sweep)
-- **1D & 2D $N \times P$ Sweep**: Swept $N, P \in \{16, 32, 64, 96, 128\}$ across ST-BLC, AT-BLC, and E-BLC (`parameter_sweep.py` supports both `--suite spec2006` and `--suite spec2026`).
+- **1D & 2D $N \times P$ Sweep**: Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC`, `AT-BLC`, and `E-BLC` (`parameter_sweep.py` supports `--suite spec2006` and `--suite spec2026` using `pim_only` completion reference and `0.3125 ns` DRAM timings).
 - **Results Saved** (in `ramulator/results/` for SPEC CPU2006 and `ramulator/results/spec2026/` for SPEC CPU2026):
   - `baseline_results.png` & `.pdf` (Separated Baseline 4-panel evaluation)
   - `contribution_results.png` & `.pdf` (Separated Contribution 4-panel evaluation)
+  - `latency_and_bandwidth_comparison.png` & `.pdf` (Split Host/PIM latency & bandwidth)
   - `parameter_sweep_np_ratio.csv` & `parameter_sweep_2d_np.csv`
   - `fig10_parameter_sweep.png` & `.pdf`, `parameter_sweep_2d_heatmap.png` & `.pdf`
   - `compass_evaluation_metrics.png` & `.pdf`, `prea_and_qos_comparison.png` & `.pdf`, `atblc_N_adaptation.png` & `.pdf`
@@ -187,13 +189,17 @@ python3 data/generate_all_data.py
 # 2. Compile with SCons
 scons NO_LIBRARY=1 -j$(nproc)
 
-# 3. Run headline PREA-aware 12-configuration evaluation matrix
+# 3. Run headline PREA-aware 12-configuration evaluation matrix & generate Fig. 7 data/plots
 ./run_step3_matrix.sh 2>&1 | tee results/step3_matrix/final.txt
+python3 evaluate_fig7.py --log results/step3_matrix/final.txt
 
-# 4. (Optional) Run legacy naive precharge matrix
+# 4. Run AAO sensitivity sweep (#5) across GEMV/elementwise timing factors
+python3 aao_sensitivity.py --workers 8
+
+# 5. (Optional) Run legacy naive precharge matrix
 PIMACT_PREA_AWARE=0 ./run_step3_matrix.sh 2>&1 | tee results/step3_matrix/final_legacy_prea.txt
 
-# 5. Run mode-switch timestamp tracing & analysis
+# 6. Run mode-switch timestamp tracing & analysis
 PIM_TRACE_MODE_SWITCH=1 ./sim --gtest_filter="PIMKernelFixture.*" > results/mode_switch/raw_mode_switch.txt 2>&1
 python3 scripts/analyze_mode_switch.py results/mode_switch/raw_mode_switch.txt
 ```
@@ -244,11 +250,17 @@ python3 parameter_sweep.py --suite spec2026
 
 ```
 ComPASS/
-├── docs/                                   # Architectural deviations & technical documentation
-│   └── deviations.md                       # Protocol deviations, PREA-aware & scope analysis
-├── REPRODUCTION_SPEC.md                    # Formal reproduction spec & paper inconsistency analysis
-├── COMPASS_STUDY_GUIDE_AND_ARCHITECTURE.md # Detailed architecture study guide & line-by-line diffs
-├── PROJECT_PROGRESS_AND_TODO.txt           # Master project log, file manifests & experimental logs
+├── docs/                                   # Technical documentation, baselines & calibration reports
+│   ├── baseline_reproduction.md            # Section 3 frozen baselines, command & per-channel tables, mismatch causes
+│   ├── lpddr5_and_simulation_specs.md      # Unified LPDDR5-6400 (8Gb/12Gb), clock-domain & queue specifications
+│   ├── aao_calibration_and_sensitivity.md  # Work plan #5: standard vs assumed AAO timings & sensitivity analysis
+│   ├── deviations.md                       # Part A protocol deviations, PREA-aware & phase scope analysis
+│   └── prior_work_eblc_comparison.md       # E-BLC vs prior-work scheduler comparison
+├── experiment/                             # Single-command experiment & trace-classification harness
+│   ├── README.md                           # Experiment harness usage guide
+│   ├── run_experiment.py                   # Parameterized Ramulator runner, QoS & CSV logger
+│   ├── classify_traces.py                  # Standalone trace intensity profiler (SPEC2006 / SPEC2026)
+│   └── trace_classification_spec2006.csv/.md
 ├── README.md                               # Root project documentation
 ├── PIMSimulator/                           # Samsung PIMSimulator with PIM-ACT, AAO & PREA-Aware
 │   ├── data/                               # Dataset generation scripts (GEMV, ADD, MUL, ReLU)
@@ -259,20 +271,24 @@ ComPASS/
 │   │   └── Rank.cpp                        # Bank state tracking and timing verification
 │   ├── scripts/                            # Analysis scripts (analyze_mode_switch.py)
 │   ├── run_step3_matrix.sh                 # 12-configuration automated matrix runner
-│   └── results/                            # Matrix logs, mode-switch traces, and manifests
+│   ├── evaluate_fig7.py                    # Fig. 7 speedup CSV/plot parser from final.txt
+│   ├── aao_sensitivity.py                  # Assumed AAO parameter sweep & classification script (#5)
+│   └── results/                            # Matrix logs, Fig. 7 CSV/plots, AAO sensitivity CSV/plots & mode switches
 │       ├── step3_matrix/                   # Ground-truth matrix logs (final.txt, README.md)
 │       └── mode_switch/                    # Raw 6-phase mode-switch logs & analysis tables
 └── ramulator/                              # Ramulator with ComPASS LPDDR5-6400, Balancers & E-BLC
+    ├── src/                                # LPDDR5 8Gb/12Gb presets, Controller QoS/lat stats, Memory mapping
     ├── configs/
-    │   ├── LPDDR5-PIM.cfg                  # 16-core, 4-channel LPDDR5-6400 configuration
-    │   └── spec2026_*.cfg                  # Generated SPEC CPU2026 experiment & sweep configs
+    │   ├── LPDDR5-PIM.cfg                  # 16-core, 4-channel LPDDR5-6400 configuration (pim_target_time=900000)
+    │   ├── exp_*.cfg / sweep_*.cfg         # Generated SPEC CPU2006 & sweep configurations
+    │   └── spec2026_*.cfg                  # Generated SPEC CPU2026 experiment & sweep configurations
     ├── cputraces/
     │   ├── 16core_traces/                  # 16 SPEC CPU2006 benchmark traces (tracked in Git)
     │   └── spec2026_traces/                # 26 SPEC CPU2026 rate traces (gitignored; extract shared bundle here)
     ├── trace_generator/src/
     │   ├── gettrace.cpp                    # Pin 3.30 L3-filtered trace generator (-skip_insts / -max_lines)
     │   └── spec2026_tracegen.sh            # Parallel SPEC CPU2026 batch trace generator
-    ├── evaluate_policies.py                # 6-policy evaluator (--suite spec2006 | spec2026)
+    ├── evaluate_policies.py                # 6-policy evaluator + pim_only reference (--suite spec2006 | spec2026)
     ├── generate_separate_plots.py          # Separated baseline & contribution 4-panel plot generator
     ├── parameter_sweep.py                  # 1D & 2D (N x P) parameter sweep script (--suite spec2006 | spec2026)
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
@@ -282,8 +298,10 @@ ComPASS/
         ├── compass_evaluation_metrics.csv  # Raw summary metrics CSV
         ├── per_channel_breakdown.csv       # Per-channel raw breakdown CSV
         ├── parameter_sweep_np_ratio.csv    # Parameter sweep raw CSV
+        ├── parameter_sweep_2d_np.csv       # 2D (N x P) sweep raw CSV
         ├── atblc_N_timeline_ch0.csv        # Dynamic N(t) timeline log
         ├── compass_evaluation_metrics.png/.pdf # 4-panel evaluation chart
+        ├── latency_and_bandwidth_comparison.png/.pdf # Split Host/PIM latency & BW chart
         ├── prea_and_qos_comparison.png/.pdf   # PREA overhead & QoS chart
         ├── fig10_parameter_sweep.png/.pdf     # Fig 10-11 parameter sweep chart
         └── atblc_N_adaptation.png/.pdf        # Dynamic N(t) timeline chart
