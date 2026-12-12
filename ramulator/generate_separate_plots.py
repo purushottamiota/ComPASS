@@ -24,9 +24,16 @@ def load_metrics(csv_path):
                 'Host_IPC': float(row['Host_IPC']),
                 'Host_Slowdown_Pct': float(row['Host_Slowdown_Pct']),
                 'Weighted_Speedup': float(row['Weighted_Speedup']),
+                'Host_BW_GBps': float(row['Host_BW_GBps']) if row.get('Host_BW_GBps') not in (None, '', 'N/A') else 0.0,
                 'PIM_BW_GBps': float(row['PIM_BW_GBps']),
+                'Active_PIM_BW_GBps': float(row['Active_PIM_BW_GBps']) if row.get('Active_PIM_BW_GBps') not in (None, '', 'N/A') else float(row['PIM_BW_GBps']),
+                'Host_Lat_ns': float(row['Host_Lat_ns']) if row.get('Host_Lat_ns') not in (None, '', 'N/A') else 0.0,
+                'PIM_Lat_ns': float(row['PIM_Lat_ns']) if row.get('PIM_Lat_ns') not in (None, '', 'N/A') else 0.0,
                 'PREA_Commands': int(row['PREA_Commands']),
+                'PIM_Start_Ticks': int(row['PIM_Start_Ticks']) if row.get('PIM_Start_Ticks') not in (None, '', 'N/A') else 0,
+                'PIM_Completion': int(row['PIM_Completion']) if row.get('PIM_Completion') not in (None, '', 'N/A') else 0,
                 'Completion_Over_Target': float(row['Completion_Over_Target']) if row.get('Completion_Over_Target') not in (None, '', 'N/A') else float(row.get('QoS_Metric', 0.0)),
+                'PIM_Slowdown': float(row['PIM_Slowdown']) if row.get('PIM_Slowdown') not in (None, '', 'N/A') else 0.0,
                 'Total_Cycles': int(row['Total_Cycles'])
             }
     return data

@@ -31,10 +31,17 @@ def load_metrics(csv_path):
                 'Host_IPC': float(row['Host_IPC']),
                 'Host_Slowdown_Pct': float(row['Host_Slowdown_Pct']),
                 'Weighted_Speedup': float(row['Weighted_Speedup']),
+                'Host_BW_GBps': float(row['Host_BW_GBps']) if row.get('Host_BW_GBps') not in (None, '', 'N/A') else None,
                 'PIM_Requests': int(row['PIM_Requests']),
                 'PIM_BW_GBps': float(row['PIM_BW_GBps']),
+                'Active_PIM_BW_GBps': float(row['Active_PIM_BW_GBps']) if row.get('Active_PIM_BW_GBps') not in (None, '', 'N/A') else None,
+                'Host_Lat_ns': float(row['Host_Lat_ns']) if row.get('Host_Lat_ns') not in (None, '', 'N/A') else None,
+                'PIM_Lat_ns': float(row['PIM_Lat_ns']) if row.get('PIM_Lat_ns') not in (None, '', 'N/A') else None,
                 'PIM_Speedup': float(row['PIM_Speedup']),
                 'PREA_Commands': int(row['PREA_Commands']),
+                'PIM_Start_Ticks': int(row['PIM_Start_Ticks']) if row.get('PIM_Start_Ticks') not in (None, '', 'N/A') else None,
+                'PIM_Completion': int(row['PIM_Completion']) if row.get('PIM_Completion') not in (None, '', 'N/A') else None,
+                'PIM_Target_Ticks': int(row['PIM_Target_Ticks']) if row.get('PIM_Target_Ticks') not in (None, '', 'N/A') else None,
                 'Completion_Over_Target': float(comp_over_tgt) if comp_over_tgt not in (None, '', 'N/A') else None,
                 'PIM_Slowdown': float(row['PIM_Slowdown']) if row.get('PIM_Slowdown') not in (None, '', 'N/A') else None,
                 'QoS_Metric': float(comp_over_tgt if comp_over_tgt not in (None, '', 'N/A') else (qos_fallback if qos_fallback not in (None, '', 'N/A') else 0.0)),
@@ -100,10 +107,12 @@ def generate_plots(output_dir=None):
     ax1.set_xticks(range(len(all_labels)))
     ax1.set_xticklabels(all_labels, fontsize=8)
     ax1.set_ylabel('Aggregate IPC [Higher is Better]', fontsize=10)
-    ax1.set_ylim(12.0, 15.0)
+    ipc_min, ipc_max = min(all_ipc), max(all_ipc)
+    ipc_pad = max(0.3, (ipc_max - ipc_min) * 0.45)
+    ax1.set_ylim(max(0.0, ipc_min - ipc_pad), ipc_max + ipc_pad)
     for bar in b1:
         yval = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width()/2.0, yval + 0.06, f"{yval:.3f}", ha='center', va='bottom', fontsize=8, fontweight='semibold')
+        ax1.text(bar.get_x() + bar.get_width()/2.0, yval + ipc_pad * 0.08, f"{yval:.3f}", ha='center', va='bottom', fontsize=8, fontweight='semibold')
 
     # Subplot 2: Host Slowdown (%)
     ax2 = axs[0, 1]
@@ -112,10 +121,13 @@ def generate_plots(output_dir=None):
     ax2.set_xticks(range(len(coexec_labels)))
     ax2.set_xticklabels(coexec_labels, fontsize=8)
     ax2.set_ylabel('Slowdown (%) [Lower is Better]', fontsize=10)
-    ax2.set_ylim(0, 5.0)
+    sd_min = min(0.0, min(coexec_slowdown)) if coexec_slowdown else 0.0
+    sd_max = max(coexec_slowdown) if coexec_slowdown else 5.0
+    ax2.set_ylim(sd_min, max(5.0, sd_max * 1.25))
+    ax2.axhline(0, color='gray', linestyle='--', linewidth=0.8)
     for bar in b2:
         yval = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width()/2.0, yval + 0.1, f"{yval:.2f}%", ha='center', va='bottom', fontsize=8, fontweight='semibold')
+        ax2.text(bar.get_x() + bar.get_width()/2.0, yval + max(0.1, sd_max * 0.025), f"{yval:.2f}%", ha='center', va='bottom', fontsize=8, fontweight='semibold')
 
     # Subplot 3: PIM Effective Bandwidth (GB/s)
     ax3 = axs[1, 0]
@@ -124,10 +136,12 @@ def generate_plots(output_dir=None):
     ax3.set_xticks(range(len(coexec_labels)))
     ax3.set_xticklabels(coexec_labels, fontsize=8)
     ax3.set_ylabel('Bandwidth (GB/s) [Higher is Better]', fontsize=10)
-    ax3.set_ylim(2.5, 3.6)
+    bw_min, bw_max = min(coexec_bw), max(coexec_bw)
+    bw_pad = max(0.3, (bw_max - bw_min) * 0.5)
+    ax3.set_ylim(max(0.0, bw_min - bw_pad), bw_max + bw_pad)
     for bar in b3:
         yval = bar.get_height()
-        ax3.text(bar.get_x() + bar.get_width()/2.0, yval + 0.03, f"{yval:.2f}", ha='center', va='bottom', fontsize=8, fontweight='semibold')
+        ax3.text(bar.get_x() + bar.get_width()/2.0, yval + bw_pad * 0.06, f"{yval:.2f}", ha='center', va='bottom', fontsize=8, fontweight='semibold')
 
     # Subplot 4: PREA Commands Issued
     ax4 = axs[1, 1]
@@ -151,14 +165,17 @@ def generate_plots(output_dir=None):
     print(f"[SUCCESS] Saved evaluation plots: {out_png} and {out_pdf}")
 
     # 2. Plot PREA & QoS Detail
-    fig2, (ax_p, ax_q) = plt.subplots(1, 2, figsize=(12, 5))
-    fig2.suptitle('PREA Latency Penalty Elimination & QoS Target Compliance', fontsize=13, fontweight='bold')
+    has_pim_slowdown = all(d.get('PIM_Slowdown') is not None for d in coexec_data)
+    ncols_q = 3 if has_pim_slowdown else 2
+    fig2, q_axes = plt.subplots(1, ncols_q, figsize=(5.5 * ncols_q, 5))
+    ax_p, ax_q = q_axes[0], q_axes[1]
+    fig2.suptitle('PREA Overhead, QoS Target Compliance, and PIM Slowdown (#3)', fontsize=13, fontweight='bold')
     
     # PREA Overhead Reduction vs FR-FCFS
     frfcfs_prea = data[1]['PREA_Commands']
-    prea_reduction_pct = [((frfcfs_prea - d['PREA_Commands']) / float(frfcfs_prea) * 100.0) for d in coexec_data]
+    prea_reduction_pct = [((frfcfs_prea - d['PREA_Commands']) / float(frfcfs_prea) * 100.0) if frfcfs_prea > 0 else 0.0 for d in coexec_data]
     bp = ax_p.bar(range(len(coexec_labels)), prea_reduction_pct, color=['#95A5A6', '#E67E22', '#F39C12', '#2980B9', '#27AE60'], width=0.5, edgecolor='black', linewidth=0.8)
-    ax_p.set_title('PREA Reduction vs. Uncoordinated FR-FCFS (%)', fontsize=11, fontweight='bold')
+    ax_p.set_title('PREA Reduction vs. FR-FCFS (%)', fontsize=11, fontweight='bold')
     ax_p.set_xticks(range(len(coexec_labels)))
     ax_p.set_xticklabels(coexec_labels, fontsize=8)
     ax_p.set_ylabel('PREA Reduction (%) [Higher is Better]', fontsize=10)
@@ -172,9 +189,10 @@ def generate_plots(output_dir=None):
     qos_vals = [d['Completion_Over_Target'] if use_comp_over_tgt else d['QoS_Metric'] for d in coexec_data]
     bq = ax_q.bar(range(len(coexec_labels)), qos_vals, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
     if use_comp_over_tgt:
-        ax_q.set_title('PIM Completion Over Target ($T_{\\mathrm{comp}} / T_{\\mathrm{target}}$)', fontsize=11, fontweight='bold')
+        ax_q.set_title('PIM Completion / Target ($T_{\\mathrm{comp}} / T_{\\mathrm{target}}$)', fontsize=11, fontweight='bold')
         ax_q.set_ylabel('Completion / Target [<=1.0 Meets Deadline]', fontsize=10)
-        ax_q.axhline(1.0, color='red', linestyle='--', linewidth=0.9)
+        ax_q.axhline(1.0, color='red', linestyle='--', linewidth=0.9, label='Deadline (1.0x)')
+        ax_q.legend(loc='best', fontsize=8)
     else:
         ax_q.set_title('PIM QoS Metric ($T_{\\mathrm{target}} / T_{\\mathrm{actual}}$)', fontsize=11, fontweight='bold')
         ax_q.set_ylabel('QoS Ratio [Higher is Better]', fontsize=10)
@@ -182,10 +200,26 @@ def generate_plots(output_dir=None):
     ax_q.set_xticklabels(coexec_labels, fontsize=8)
     q_min, q_max = (min(qos_vals), max(qos_vals)) if qos_vals else (0.0, 1.0)
     q_pad = max(0.05, (q_max - q_min) * 0.25)
-    ax_q.set_ylim(max(0.0, q_min - q_pad), q_max + q_pad)
+    ax_q.set_ylim(max(0.0, q_min - q_pad), max(1.08, q_max + q_pad))
     for bar in bq:
         yval = bar.get_height()
         ax_q.text(bar.get_x() + bar.get_width()/2.0, yval + q_pad * 0.08, f"{yval:.3f}x", ha='center', va='bottom', fontsize=9, fontweight='semibold')
+
+    if has_pim_slowdown:
+        ax_s = q_axes[2]
+        slow_vals = [d['PIM_Slowdown'] for d in coexec_data]
+        bs = ax_s.bar(range(len(coexec_labels)), slow_vals, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
+        ax_s.set_title('PIM Slowdown vs. PIM-Only ($T_{\\mathrm{comp}} / T_{\\mathrm{PIM-only}}$)', fontsize=11, fontweight='bold')
+        ax_s.set_xticks(range(len(coexec_labels)))
+        ax_s.set_xticklabels(coexec_labels, fontsize=8)
+        ax_s.set_ylabel('PIM Slowdown [Lower is Better]', fontsize=10)
+        ax_s.axhline(1.0, color='gray', linestyle='--', linewidth=0.9)
+        s_min, s_max = min(slow_vals), max(slow_vals)
+        s_pad = max(0.05, (s_max - s_min) * 0.25)
+        ax_s.set_ylim(max(0.0, min(0.95, s_min - s_pad)), s_max + s_pad)
+        for bar in bs:
+            yval = bar.get_height()
+            ax_s.text(bar.get_x() + bar.get_width()/2.0, yval + s_pad * 0.08, f"{yval:.3f}x", ha='center', va='bottom', fontsize=9, fontweight='semibold')
 
     plt.tight_layout()
     out_prea_png = os.path.join(out_dir, 'prea_and_qos_comparison.png')
@@ -194,6 +228,54 @@ def generate_plots(output_dir=None):
     plt.savefig(out_prea_pdf)
     plt.close()
     print(f"[SUCCESS] Saved PREA and QoS plots: {out_prea_png} and {out_prea_pdf}")
+
+    # 2b. Latency & Active Bandwidth Comparison (#4)
+    if all(d.get('Host_Lat_ns') is not None for d in data):
+        fig_l, (ax_hl, ax_pl, ax_abw) = plt.subplots(1, 3, figsize=(16, 5))
+        fig_l.suptitle('Clock-Consistent Latency (ns) & Active PIM Bandwidth (#4)', fontsize=13, fontweight='bold')
+
+        h_lats = [d['Host_Lat_ns'] for d in data]
+        b_hl = ax_hl.bar(range(len(all_labels)), h_lats, color=colors_all, width=0.5, edgecolor='black', linewidth=0.8)
+        ax_hl.set_title('Host Read Latency (ns)', fontsize=11, fontweight='bold')
+        ax_hl.set_xticks(range(len(all_labels)))
+        ax_hl.set_xticklabels(all_labels, fontsize=8)
+        ax_hl.set_ylabel('Latency (ns) [Lower is Better]', fontsize=10)
+        hl_min, hl_max = min(h_lats), max(h_lats)
+        hl_pad = max(2.0, (hl_max - hl_min) * 0.35)
+        ax_hl.set_ylim(max(0.0, hl_min - hl_pad), hl_max + hl_pad)
+        for bar in b_hl:
+            yval = bar.get_height()
+            ax_hl.text(bar.get_x() + bar.get_width()/2.0, yval + hl_pad * 0.06, f"{yval:.1f}ns", ha='center', va='bottom', fontsize=8, fontweight='semibold')
+
+        p_lats = [d.get('PIM_Lat_ns') or 0.0 for d in coexec_data]
+        b_pl = ax_pl.bar(range(len(coexec_labels)), p_lats, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
+        ax_pl.set_title('PIM Read Latency (ns)', fontsize=11, fontweight='bold')
+        ax_pl.set_xticks(range(len(coexec_labels)))
+        ax_pl.set_xticklabels(coexec_labels, fontsize=8)
+        ax_pl.set_ylabel('Latency (ns) [Lower is Better]', fontsize=10)
+        ax_pl.set_ylim(0.0, max(10.0, max(p_lats) * 1.18))
+        for bar in b_pl:
+            yval = bar.get_height()
+            ax_pl.text(bar.get_x() + bar.get_width()/2.0, yval + max(1.0, max(p_lats) * 0.02), f"{yval:.1f}ns", ha='center', va='bottom', fontsize=8, fontweight='semibold')
+
+        act_bws = [d.get('Active_PIM_BW_GBps') or d['PIM_BW_GBps'] for d in coexec_data]
+        b_abw = ax_abw.bar(range(len(coexec_labels)), act_bws, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
+        ax_abw.set_title('Sustained Active PIM Bandwidth (GB/s)', fontsize=11, fontweight='bold')
+        ax_abw.set_xticks(range(len(coexec_labels)))
+        ax_abw.set_xticklabels(coexec_labels, fontsize=8)
+        ax_abw.set_ylabel('Active PIM Window BW (GB/s)', fontsize=10)
+        ax_abw.set_ylim(0.0, max(5.0, max(act_bws) * 1.18))
+        for bar in b_abw:
+            yval = bar.get_height()
+            ax_abw.text(bar.get_x() + bar.get_width()/2.0, yval + max(0.5, max(act_bws) * 0.02), f"{yval:.1f}", ha='center', va='bottom', fontsize=8, fontweight='semibold')
+
+        plt.tight_layout()
+        out_lat_png = os.path.join(out_dir, 'latency_and_bandwidth_comparison.png')
+        out_lat_pdf = os.path.join(out_dir, 'latency_and_bandwidth_comparison.pdf')
+        plt.savefig(out_lat_png, dpi=300)
+        plt.savefig(out_lat_pdf)
+        plt.close()
+        print(f"[SUCCESS] Saved latency & bandwidth plots: {out_lat_png} and {out_lat_pdf}")
 
     # 3. Dynamic N(t) Adaptation Plot if timeline log exists
     timeline_csv = os.path.join(out_dir, 'atblc_N_timeline_ch0.csv')

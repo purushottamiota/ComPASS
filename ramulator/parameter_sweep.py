@@ -27,6 +27,15 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 
+from evaluate_policies import (
+    read_cfg_value,
+    read_cfg_clock,
+    print_clock_banner,
+    parse_stats,
+    analyze_run,
+    create_config,
+)
+
 
 def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_time, n_limit, p_limit, blc_step=8, blc_lambda=0.01):
     with open(base_cfg_path, 'r') as f:
@@ -89,64 +98,8 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
         f.write('\n'.join(new_lines) + '\n')
 
 
-SPEED_TCK_NS = {
-    'LPDDR5_6400': 0.3125,
-}
-
-
-def read_cfg_clock(cfg_path):
-    cpu_tick, mem_tick, speed, channels = 1, 1, 'LPDDR5_6400', 4
-    if os.path.exists(cfg_path):
-        with open(cfg_path, 'r') as f:
-            for line in f:
-                s = line.strip()
-                if not s or s.startswith('#') or '=' not in s:
-                    continue
-                k, v = [p.strip() for p in s.split('=', 1)]
-                v = v.split('#')[0].strip()
-                if k == 'cpu_tick':
-                    cpu_tick = int(v)
-                elif k == 'mem_tick':
-                    mem_tick = int(v)
-                elif k == 'speed':
-                    speed = v
-                elif k == 'channels':
-                    channels = int(v)
-    tck_ns = SPEED_TCK_NS.get(speed, 0.3125)
-    dram_freq_ghz = 1.0 / tck_ns
-    cpu_freq_ghz = dram_freq_ghz * (cpu_tick / float(mem_tick)) if mem_tick > 0 else dram_freq_ghz
-    return {
-        'cpu_tick': cpu_tick,
-        'mem_tick': mem_tick,
-        'speed': speed,
-        'channels': channels,
-        'tck_ns': tck_ns,
-        'dram_freq_ghz': dram_freq_ghz,
-        'cpu_freq_ghz': cpu_freq_ghz,
-    }
-
-
-def parse_stats(stats_file):
-    stats = {}
-    if not os.path.exists(stats_file):
-        return stats
-    with open(stats_file, 'r', encoding='utf-8', errors='replace') as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split('#')[0].split()
-            if len(parts) >= 2:
-                try:
-                    val = float(parts[1]) if ('.' in parts[1] or 'e' in parts[1].lower()) else int(parts[1])
-                    stats[parts[0]] = val
-                except ValueError:
-                    stats[parts[0]] = parts[1]
-    return stats
-
-
 def run_single_point(task):
-    pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix = task
+    pol, n_val, p_val, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix = task
     cfg_name = f"{cfg_prefix}sweep_{pol}_N{n_val}_P{p_val}.cfg"
     cfg_path = os.path.join(configs_dir, cfg_name)
     stats_name = f"sweep_{pol}_N{n_val}_P{p_val}.stats"
@@ -154,7 +107,7 @@ def run_single_point(task):
 
     create_sweep_config(
         base_cfg, cfg_path, pol,
-        pim_work=32768, target_time=3000000,
+        pim_work=pim_work, target_time=target_time,
         n_limit=n_val, p_limit=p_val
     )
 
@@ -165,29 +118,36 @@ def run_single_point(task):
 
     stats = parse_stats(stats_path)
     run_clk = read_cfg_clock(cfg_path)
-    cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
-    dram_cycles = stats.get('ramulator.dram_cycles', cpu_cycles)
-    freq_ghz = 1.0 / float(run_clk['tck_ns'])
-    total_insts = sum(stats.get(f'ramulator.cpu_instructions_core_{c}', 0) for c in range(16))
-    host_ipc = total_insts / float(cpu_cycles) if cpu_cycles > 0 else 0.0
-
-    pim_bytes = sum(stats.get(f'ramulator.pim_transaction_bytes_{ch}', 0) for ch in range(4))
-    pim_bw = (pim_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
-    preas = sum(stats.get(f'ramulator.prea_count_{ch}', 0) for ch in range(4))
-    host_reqs = sum(stats.get(f'ramulator.host_requests_served_{ch}', 0) for ch in range(4))
-    pim_reqs = sum(stats.get(f'ramulator.pim_requests_served_{ch}', 0) for ch in range(4))
+    m = analyze_run(
+        stats,
+        target_time=target_time,
+        num_cores=len(traces),
+        num_channels=run_clk['channels'],
+        tck_ns=run_clk['tck_ns'],
+        pim_only_completion=pim_only_completion,
+    )
 
     row = {
         'Policy': pol,
         'N': n_val,
         'P': p_val,
         'NP_Ratio': f"{n_val}:{p_val}",
-        'Host_IPC': f"{host_ipc:.4f}",
-        'PIM_BW_GBps': f"{pim_bw:.3f}",
-        'PREA_Count': preas,
-        'Cycles': cpu_cycles,
-        'Host_Reqs': host_reqs,
-        'PIM_Reqs': pim_reqs,
+        'Host_IPC': f"{m['agg_ipc']:.4f}",
+        'Host_BW_GBps': f"{m['host_bw_gbps']:.3f}",
+        'PIM_BW_GBps': f"{m['pim_bw_gbps']:.3f}",
+        'Active_PIM_BW_GBps': f"{m['active_pim_bw_gbps']:.3f}",
+        'Host_Lat_ns': f"{m['host_lat_ns']:.2f}",
+        'PIM_Lat_ns': f"{m['pim_lat_ns']:.2f}",
+        'PREA_Count': m['total_preas'],
+        'PIM_Start_Ticks': m['pim_start'],
+        'PIM_Completion': m['pim_completion'],
+        'PIM_Target_Ticks': target_time,
+        'Completion_Over_Target': f"{m['completion_over_target']:.4f}",
+        'Deadline_Miss': m['deadline_miss'],
+        'PIM_Slowdown': f"{m['pim_slowdown']:.4f}" if m['pim_slowdown'] is not None else "N/A",
+        'Cycles': m['cpu_cycles'],
+        'Host_Reqs': m['host_reqs'],
+        'PIM_Reqs': m['pim_reqs'],
     }
     return (pol, n_val, p_val, row, "")
 
@@ -322,6 +282,8 @@ def run_parameter_sweeps():
                         help='Benchmark trace suite (default: spec2006)')
     parser.add_argument('--trace-dir', default=None, help='Override trace directory')
     parser.add_argument('--out-dir', default=None, help='Override output directory')
+    parser.add_argument('--pim-work', type=int, default=None, help='Override pim_work per channel from base config')
+    parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time from base config')
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -368,6 +330,35 @@ def run_parameter_sweeps():
         sys.exit(1)
 
     cfg_prefix = 'spec2026_' if args.suite == 'spec2026' else ''
+    pim_work = args.pim_work if args.pim_work is not None else int(read_cfg_value(base_cfg, 'pim_work', 65536))
+    target_time = args.target_time if args.target_time is not None else int(read_cfg_value(base_cfg, 'pim_target_time', 900000))
+
+    base_clk = read_cfg_clock(base_cfg)
+    idle_trace = os.path.join(work_cwd, 'sweep_idle_host.trace')
+    with open(idle_trace, 'w') as f:
+        f.write("1000000000 0\n")
+    pim_only_cfg = os.path.join(configs_dir, f"{cfg_prefix}sweep_pim_only.cfg")
+    pim_only_stats = os.path.join(results_dir, 'sweep_pim_only.stats')
+    create_config(
+        base_cfg, pim_only_cfg,
+        pim=True, policy='FR-FCFS', pim_work=pim_work,
+        target_time=target_time, blc_lambda=0.01, pim_only=True,
+    )
+    print("\n=======================================================")
+    print("Running Sweep Reference: PIM-Only")
+    print_clock_banner(base_clk, target_time=target_time, prefix=" sweep=pim_only")
+    ref_ret = subprocess.run([exec_bin, pim_only_cfg, "--mode=cpu", "--stats", pim_only_stats, idle_trace],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=work_cwd)
+    if ref_ret.returncode != 0:
+        print("Error running sweep PIM-Only reference:\n" + ref_ret.stdout)
+        sys.exit(1)
+    ref_m = analyze_run(
+        parse_stats(pim_only_stats),
+        target_time=target_time, num_cores=1, num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns']
+    )
+    pim_only_completion = ref_m['pim_completion']
+    print(f"[SWEEP PIM-ONLY] pim_start={ref_m['pim_start']} pim_completion={pim_only_completion} ticks ({pim_only_completion * base_clk['tck_ns'] / 1e6:.4f} ms)")
+
     n_values = [16, 32, 64, 96, 128]
     p_values = [16, 32, 64, 96, 128]
     policies = ['ST_BLC', 'AT_BLC', 'E_BLC']
@@ -376,23 +367,13 @@ def run_parameter_sweeps():
     for pol in policies:
         for p_val in p_values:
             for n_val in n_values:
-                tasks.append((pol, n_val, p_val, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix))
+                tasks.append((pol, n_val, p_val, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix))
 
     max_workers = min(8, os.cpu_count() or 4)
-    base_clk = read_cfg_clock(base_cfg)
     print("\n=======================================================")
     print(f"Running 2D Parameter Sweep ({len(tasks)} runs, {max_workers} parallel workers)")
-    print(f"N in {n_values} x P in {p_values} across {policies}")
-    print(
-        f"[CLOCK] speed={base_clk['speed']} tCK={base_clk['tck_ns']}ns "
-        f"dram={base_clk['dram_freq_ghz']:.2f}GHz cpu={base_clk['cpu_freq_ghz']:.2f}GHz "
-        f"ratio={base_clk['cpu_tick']}:{base_clk['mem_tick']} target=3000000 ticks ({3000000 * base_clk['tck_ns'] / 1e6:.4f} ms)"
-    )
-    if base_clk['cpu_tick'] != base_clk['mem_tick']:
-        print(
-            f"[WARNING] Non-1:1 clock ratio (cpu_tick={base_clk['cpu_tick']}, mem_tick={base_clk['mem_tick']}): "
-            f"Host IPC uses cpu_cycles while BW uses dram_cycles * tCK."
-        )
+    print(f"N in {n_values} x P in {p_values} across {policies}, pim_work={pim_work}, target={target_time}")
+    print_clock_banner(base_clk, target_time=target_time, prefix=" sweep")
     print("=======================================================")
 
     sweep_results = []
@@ -404,7 +385,7 @@ def run_parameter_sweeps():
             completed += 1
             if row is not None:
                 sweep_results.append(row)
-                print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> IPC={row['Host_IPC']}, BW={row['PIM_BW_GBps']} GB/s, PREA={row['PREA_Count']}")
+                print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> IPC={row['Host_IPC']}, BW={row['PIM_BW_GBps']} GB/s, HostLat={row['Host_Lat_ns']}ns, Comp/T={row['Completion_Over_Target']}x, Miss={row['Deadline_Miss']}")
             else:
                 print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> FAILED\n{err}")
 
@@ -412,26 +393,30 @@ def run_parameter_sweeps():
     pol_order = {pol: idx for idx, pol in enumerate(policies)}
     sweep_results.sort(key=lambda r: (pol_order.get(r['Policy'], 99), int(r['P']), int(r['N'])))
 
+    fields_2d = [
+        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PREA_Count', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
+        'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'Host_Reqs', 'PIM_Reqs'
+    ]
     # Save full 2D sweep CSV
     csv_2d = os.path.join(results_dir, 'parameter_sweep_2d_np.csv')
     with open(csv_2d, 'w', newline='') as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles', 'Host_Reqs', 'PIM_Reqs']
-        )
+        writer = csv.DictWriter(f, fieldnames=fields_2d)
         writer.writeheader()
         writer.writerows(sweep_results)
     print(f"\n[OUTPUT] Saved 2D sweep CSV: {csv_2d}")
 
-    # Extract and save P=64 1D slice CSV (preserving Fig 10-11 CSV schema)
+    # Extract and save P=64 1D slice CSV
     p_fixed = 64
-    slice_1d = [
-        {k: r[k] for k in ['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles']}
-        for r in sweep_results if int(r['P']) == p_fixed
+    fields_1d = [
+        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PREA_Count', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
+        'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles'
     ]
+    slice_1d = [{k: r[k] for k in fields_1d} for r in sweep_results if int(r['P']) == p_fixed]
     csv_1d = os.path.join(results_dir, 'parameter_sweep_np_ratio.csv')
     with open(csv_1d, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=['Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'PIM_BW_GBps', 'PREA_Count', 'Cycles'])
+        writer = csv.DictWriter(f, fieldnames=fields_1d)
         writer.writeheader()
         writer.writerows(slice_1d)
     print(f"[OUTPUT] Saved 1D (P={p_fixed}) slice CSV: {csv_1d}")

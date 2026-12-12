@@ -13,6 +13,7 @@ string LPDDR5::level_str [int(Level::MAX)] = {"Ch", "Ra", "Ba", "Ro", "Co"};
 
 map<string, enum LPDDR5::Org> LPDDR5::org_map = {
     {"LPDDR5_8Gb_x16", LPDDR5::Org::LPDDR5_8Gb_x16},
+    {"LPDDR5_12Gb_x16", LPDDR5::Org::LPDDR5_12Gb_x16},
 };
 
 map<string, enum LPDDR5::Speed> LPDDR5::speed_map = {
@@ -47,10 +48,44 @@ void LPDDR5::set_rank_number(int rank) {
 
 void LPDDR5::init_speed()
 {
-    speed_entry.nRFCpb = 320;
-    speed_entry.nRFCab = 672;
-    speed_entry.nREFI = 12480;
-    speed_entry.nXSR = 696;
+    // Numbers are in simulator ticks (0.3125ns at LPDDR5_6400 / 3200MHz)
+    // 8Gb: tRFCab=210ns (672), tRFCpb=100ns (320, kept), tXSR=217.5ns (696)
+    // 12Gb (Micron Y4BM Table 4 & Rayson Table 2): tRFCab=280ns (896), tRFCpb=140ns (448), tXSR=287.5ns (920)
+    const static int RFCPB_TABLE[int(Org::MAX)][int(Speed::MAX)] = {
+        {320},
+        {448},
+    };
+    const static int RFCAB_TABLE[int(Org::MAX)][int(Speed::MAX)] = {
+        {672},
+        {896},
+    };
+    const static int REFI_TABLE[int(RefreshMode::MAX)][int(Speed::MAX)] = {
+        {12480}, // 1X: 3.9us
+        { 6240}, // 2X: 1.95us
+        { 3120}, // 4X: 0.975us
+    };
+    const static int XSR_TABLE[int(Org::MAX)][int(Speed::MAX)] = {
+        {696}, // 210ns + 7.5ns
+        {920}, // 280ns + 7.5ns
+    };
+
+    int speed = 0, density = 0;
+    switch (speed_entry.rate) {
+        case 6400: speed = 0; break;
+        default: assert(false);
+    }
+    switch (org_entry.size) {
+        case 1024: density = 0; break; // 8Gb
+        case 1536: density = 1; break; // 12Gb
+        default: assert(false);
+    }
+
+    speed_entry.nRFCpb = RFCPB_TABLE[density][speed];
+    speed_entry.nRFCab = RFCAB_TABLE[density][speed];
+    speed_entry.nREFI = REFI_TABLE[int(refresh_mode)][speed];
+    speed_entry.nXSR = XSR_TABLE[density][speed];
+    speed_entry.nPBR2PBR = 288; // 90ns (Micron Table 4 & Rayson Table 2)
+    speed_entry.nPBR2ACT = 24;  // 7.5ns in BG/16B mode (Micron Table 4 & Rayson Table 2)
 }
 
 void LPDDR5::init_prereq()
@@ -248,6 +283,12 @@ void LPDDR5::init_timing()
     t[int(Command::PREA)].push_back({Command::REF, 1, s.nRPab});
     t[int(Command::REF)].push_back({Command::ACT, 1, s.nRFCab});
 
+    // REF <-> REF / REFPB
+    t[int(Command::REF)].push_back({Command::REF, 1, s.nRFCab});
+    t[int(Command::REF)].push_back({Command::REFPB, 1, s.nRFCab});
+    t[int(Command::REFPB)].push_back({Command::REF, 1, s.nRFCpb});
+    t[int(Command::REFPB)].push_back({Command::REFPB, 1, s.nPBR2PBR}); // tPBR2PBR = 90ns across banks
+
     /*** Bank ***/
     t = timing[int(Level::Bank)];
 
@@ -271,7 +312,7 @@ void LPDDR5::init_timing()
 
     // between different banks
     t[int(Command::ACT)].push_back({Command::REFPB, 1, s.nRRD, true});
-    t[int(Command::REFPB)].push_back({Command::ACT, 1, s.nRRD, true});
+    t[int(Command::REFPB)].push_back({Command::ACT, 1, s.nPBR2ACT, true}); // tPBR2ACT = 7.5ns in BG/16B mode
 
     // REFPB
     t[int(Command::REFPB)].push_back({Command::REFPB, 1, s.nRFCpb});

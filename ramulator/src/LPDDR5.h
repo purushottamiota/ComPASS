@@ -140,6 +140,7 @@ public:
     enum class Org : int
     {
         LPDDR5_8Gb_x16,
+        LPDDR5_12Gb_x16, // Micron Y4BM (Table 3) & Rayson Sec 3.3: 12Gb die, 16 banks, 49152 rows, 2KB page
         MAX
     };
 
@@ -148,8 +149,10 @@ public:
         int dq;
         int count[int(Level::MAX)];
     } org_table[int(Org::MAX)] = {
-        // 16 dq, 16 banks, 65536 rows, 1024 raw cols (2KB row size: 64 BL16 bursts * 32B = 2048B)
+        // 8Gb: 16 dq, 16 banks, 65536 rows, 1024 raw cols (2KB row size: 64 BL16 bursts * 32B = 2048B)
         {1024, 16, {0, 0, 16, 1<<16, 1<<10}},
+        // 12Gb: 1536 MB, 16 dq, 16 banks (BG 4x4 / 16B mode), 49152 rows (3<<14), 1024 raw cols (64 BL16 * 32B = 2048B)
+        {1536, 16, {0, 0, 16, 3<<14, 1<<10}},
     }, org_entry;
 
     void set_channel_number(int channel);
@@ -182,11 +185,14 @@ public:
         int nRTP, nWTR, nWR;
         int nPPD, nRRD, nFAW;
         int nRFCab, nRFCpb, nREFI;
+        int nPBR2PBR, nPBR2ACT;
         int nCKE, nXP;
         int nSR, nXSR;
     } speed_table[int(Speed::MAX)] = {
-        // LPDDR5-6400: rate 6400, freq 3200MHz, tCK 0.3125ns
-        {6400, 3200.0, 0.3125, 8, 4, 2, 2, 58, 58, 58, 64, 30, 134, 192, 24, 24, 60, 4, 16, 64, 672, 320, 12480, 15, 24, 32, 696}
+        // LPDDR5-6400: rate 6400 Mb/s, WCK freq 3200MHz, tCK_sim 0.3125ns (Rayson: 800MHz CK, 4:1 WCK:CK)
+        // Core row/CAS timings (nCL..nFAW) are kept for 8Gb (Micron Y4BM/Rayson defer them to General LPDDR5 Spec 2/3;
+        // Intel doc 655258 is DC-only). nPBR2PBR (90ns=288) & nPBR2ACT (7.5ns=24, BG/16B) match Micron Table 4 & Rayson Table 2.
+        {6400, 3200.0, 0.3125, 8, 4, 2, 2, 58, 58, 58, 64, 30, 134, 192, 24, 24, 60, 4, 16, 64, 672, 320, 12480, 288, 24, 15, 24, 32, 696}
     }, speed_entry;
 
     int read_latency;

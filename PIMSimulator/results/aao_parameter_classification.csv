@@ -1,0 +1,12 @@
+Category,Parameter,Value,Origin,Notes
+Standard_HBM2_Device,tRCDRD / tRCDWR,14 / 10 cycles (ns @ 1GHz),ini/HBM2_samsung_2M_16B_x64.ini,Standard HBM2 bank activation-to-read/write delay
+Standard_HBM2_Device,tRAS / tRC / tRP,33 / 47 / 14 cycles,ini/HBM2_samsung_2M_16B_x64.ini,"Standard HBM2 row active, row cycle, and precharge timings"
+Standard_HBM2_Device,tRRDS / tRRDL / tRFC / tREFI,4 / 6 / 350 / 3900 cycles,ini/HBM2_samsung_2M_16B_x64.ini,Same-BG / diff-BG ACT spacing and refresh parameters
+Measured_Empirical,Mode_Switch_Overhead,351 cycles (GEMV baseline),docs/deviations.md Sec. 7.3 (measured trace),parkIn (87) + SB->HAB + HAB_PIM + exit + parkOut = ~351ns
+Measured_Empirical,GEMV_Baseline_Region_Cycles,13483 cycles (total 57923),PIMKernelFixture.gemv_paper_4kx4k,"first=44283, last=57765"
+Measured_Empirical,GEMV_PIM_ACT_AAO0_Region_Cycles,13059 cycles (+3.25%),PIMKernelFixture.gemv_pim_act (AAO=0),PIM-ACT without AAO; +1 cycle added to tRCD/tRCDW in PimActTiming.h
+Measured_Empirical,AAO_Eligible_Activations_GEMV,2048 / 6464 PIM_ACTs (optype=32 OP_MOV_HOST_TO_RF),[AAO-HIST] runtime counter in MemoryController.cpp,ADD/MUL/ReLU record 0 AAO-eligible activations (all touch DRAM banks)
+Assumed_AAO_Model,AAO_TRCD_FACTOR,"0.5 (eff tRCD=7, tRCDW=5, clamp>=2)",Assumed in PrintMacros.cpp / PimActTiming.h (Deviation B8),Paper Sec. 4.5/4.7 states register ops bypass sensing; exact cycle not published
+Assumed_AAO_Model,AAO_TRAS_FACTOR,"0.6 (eff tRAS=19, clamp>=4)",Assumed in PrintMacros.cpp / PimActTiming.h (Deviation B8),Paper omits shortened tRAS cycle value
+Assumed_AAO_Model,AAO_TRC_FACTOR,"0.6 (eff tRC=28, clamp>=6)",Assumed in PrintMacros.cpp / PimActTiming.h (Deviation B8),Paper omits shortened tRC cycle value
+Assumed_AAO_Model,AAO_TRP_FACTOR,"0.5 (eff tRP=7, clamp>=2)",Assumed in PrintMacros.cpp / PimActTiming.h (Deviation B8),Paper omits shortened tRP cycle value

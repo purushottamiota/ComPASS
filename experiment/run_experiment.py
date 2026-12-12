@@ -87,9 +87,14 @@ RESULTS_LOG_FIELDS = [
     "host_ipc",
     "slowdown_pct",
     "weighted_speedup",
+    "host_bw_gbps",
     "pim_bw_gbps",
+    "active_pim_bw_gbps",
+    "host_lat_ns",
+    "pim_lat_ns",
     "pim_speedup",
     "prea_commands",
+    "pim_start_ticks",
     "pim_completion",
     "completion_over_target",
     "deadline_miss",
@@ -388,41 +393,63 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None,
     channels = []
     pim_reqs = 0
     pim_bytes = 0
+    host_bytes = 0
     host_reqs = 0
     total_preas = 0
     ch_bws = []
+    ch_hlat_sums, ch_hlat_cnts, ch_hlat_avgs = [], [], []
+    ch_plat_sums, ch_plat_cnts, ch_plat_avgs = [], [], []
 
     if tck_ns is not None and tck_ns > 0:
-        freq_ghz = 1.0 / float(tck_ns)
+        eff_tck_ns = float(tck_ns)
+        freq_ghz = 1.0 / eff_tck_ns
     else:
         peak_bw_gbps = float(stats.get("ramulator.maximum_bandwidth", 51200000000)) / 1e9
         freq_ghz = peak_bw_gbps / (num_channels * 4.0) if num_channels > 0 else 3.2
+        eff_tck_ns = 1.0 / freq_ghz if freq_ghz > 0 else 0.3125
 
     for ch in range(num_channels):
         c_req = stats.get(f"ramulator.pim_requests_served_{ch}", 0)
         c_bytes = stats.get(f"ramulator.pim_transaction_bytes_{ch}", 0)
+        c_rbytes = stats.get(f"ramulator.read_transaction_bytes_{ch}", 0)
+        c_wbytes = stats.get(f"ramulator.write_transaction_bytes_{ch}", 0)
+        c_hbytes = c_rbytes + c_wbytes
         c_hits = stats.get(f"ramulator.pim_row_hits_{ch}", 0)
         c_misses = stats.get(f"ramulator.pim_row_misses_{ch}", 0)
         c_conflicts = stats.get(f"ramulator.pim_row_conflicts_{ch}", 0)
         c_host = stats.get(f"ramulator.host_requests_served_{ch}", 0)
         c_prea = stats.get(f"ramulator.prea_count_{ch}", 0)
 
+        h_sum = stats.get(f"ramulator.read_latency_sum_{ch}", 0)
+        h_cnt = stats.get(f"ramulator.host_read_lat_count_{ch}", 0)
+        h_avg = (h_sum / float(h_cnt)) if h_cnt > 0 else float(stats.get(f"ramulator.read_latency_avg_{ch}", 0.0))
+        p_sum = stats.get(f"ramulator.pim_latency_sum_{ch}", 0)
+        p_cnt = stats.get(f"ramulator.pim_read_lat_count_{ch}", 0)
+        p_avg = (p_sum / float(p_cnt)) if p_cnt > 0 else float(stats.get(f"ramulator.pim_latency_avg_{ch}", 0.0))
+
         ch_bw = (c_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
+        ch_hbw = (c_hbytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
         tot_acc = c_hits + c_misses + c_conflicts
         hit_rate = (c_hits / float(tot_acc) * 100.0) if tot_acc > 0 else 0.0
 
         pim_reqs += c_req
         pim_bytes += c_bytes
+        host_bytes += c_hbytes
         host_reqs += c_host
         total_preas += c_prea
         ch_bws.append(ch_bw)
+        ch_hlat_sums.append(h_sum); ch_hlat_cnts.append(h_cnt); ch_hlat_avgs.append(h_avg)
+        ch_plat_sums.append(p_sum); ch_plat_cnts.append(p_cnt); ch_plat_avgs.append(p_avg)
         channels.append(
             {
                 "channel": ch,
                 "pim_requests": c_req,
                 "host_requests": c_host,
                 "prea_count": c_prea,
+                "host_bw_gbps": round(ch_hbw, 4),
                 "pim_bw_gbps": round(ch_bw, 4),
+                "host_lat_ns": round(h_avg * eff_tck_ns, 2),
+                "pim_lat_ns": round(p_avg * eff_tck_ns, 2),
                 "pim_row_hits": c_hits,
                 "pim_row_misses": c_misses,
                 "pim_row_conflicts": c_conflicts,
@@ -432,15 +459,26 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None,
 
     pim_rpc = pim_reqs / float(dram_cycles) if dram_cycles > 0 else 0.0
     pim_bw_gbps = (pim_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
+    host_bw_gbps = (host_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
+    tot_hcnt = sum(ch_hlat_cnts)
+    host_lat_cyc = (sum(ch_hlat_sums) / float(tot_hcnt)) if tot_hcnt > 0 else (sum(v for v in ch_hlat_avgs if v > 0) / max(1, sum(1 for v in ch_hlat_avgs if v > 0)))
+    tot_pcnt = sum(ch_plat_cnts)
+    pim_lat_cyc = (sum(ch_plat_sums) / float(tot_pcnt)) if tot_pcnt > 0 else (sum(v for v in ch_plat_avgs if v > 0) / max(1, sum(1 for v in ch_plat_avgs if v > 0)))
+    host_lat_ns = host_lat_cyc * eff_tck_ns
+    pim_lat_ns = pim_lat_cyc * eff_tck_ns
     if num_channels > 1 and pim_reqs > 0:
         mean_bw = pim_bw_gbps / num_channels
         ch_bw_stddev = math.sqrt(sum((b - mean_bw) ** 2 for b in ch_bws) / num_channels)
     else:
         ch_bw_stddev = 0.0
 
+    ch_start_ticks = [stats.get(f"ramulator.pim_start_ticks_{ch}", 0) for ch in range(num_channels)]
+    pos_starts = [t for t in ch_start_ticks if t > 0]
+    pim_start = min(pos_starts) if pos_starts else 0
     ch_done_ticks = [stats.get(f"ramulator.pim_done_ticks_{ch}", 0) for ch in range(num_channels)]
     ch_completed = [stats.get(f"ramulator.pim_completed_{ch}", 0) for ch in range(num_channels)]
     pim_completion = max(ch_done_ticks) if ch_done_ticks else 0
+    active_pim_bw_gbps = (pim_bytes / float(pim_completion)) * freq_ghz if pim_completion > 0 else 0.0
     all_pim_completed = bool(ch_completed) and all(c == 1 for c in ch_completed)
     completion_over_target = (pim_completion / float(target_time)) if target_time > 0 else 0.0
     deadline_miss = (not all_pim_completed) or (pim_completion > target_time)
@@ -460,10 +498,15 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None,
         "pim_reqs": pim_reqs,
         "pim_bytes": pim_bytes,
         "pim_rpc": pim_rpc,
+        "host_bw_gbps": host_bw_gbps,
         "pim_bw_gbps": pim_bw_gbps,
+        "active_pim_bw_gbps": active_pim_bw_gbps,
+        "host_lat_ns": host_lat_ns,
+        "pim_lat_ns": pim_lat_ns,
         "host_reqs": host_reqs,
         "total_preas": total_preas,
         "ch_bw_stddev": ch_bw_stddev,
+        "pim_start": pim_start,
         "pim_completion": pim_completion,
         "all_pim_completed": all_pim_completed,
         "completion_over_target": completion_over_target,
@@ -663,9 +706,14 @@ def run_single(
             "host_ipc": "",
             "slowdown_pct": "",
             "weighted_speedup": "",
+            "host_bw_gbps": "",
             "pim_bw_gbps": "",
+            "active_pim_bw_gbps": "",
+            "host_lat_ns": "",
+            "pim_lat_ns": "",
             "pim_speedup": "",
             "prea_commands": "",
+            "pim_start_ticks": "",
             "pim_completion": "",
             "completion_over_target": "",
             "deadline_miss": "",
@@ -751,13 +799,18 @@ def run_single(
         "host_ipc": f"{m['agg_ipc']:.4f}",
         "slowdown_pct": f"{slowdown_pct:.2f}" if slowdown_pct is not None else "N/A",
         "weighted_speedup": f"{wspeedup:.4f}" if wspeedup is not None else "N/A",
+        "host_bw_gbps": f"{m['host_bw_gbps']:.3f}",
         "pim_bw_gbps": f"{m['pim_bw_gbps']:.3f}" if pim_flag != "false" else "N/A",
+        "active_pim_bw_gbps": f"{m['active_pim_bw_gbps']:.3f}" if pim_flag != "false" else "N/A",
+        "host_lat_ns": f"{m['host_lat_ns']:.2f}",
+        "pim_lat_ns": f"{m['pim_lat_ns']:.2f}" if pim_flag != "false" else "N/A",
         "pim_speedup": (
             f"{pim_speedup:.2f}"
             if pim_speedup is not None
             else ("N/A" if pim_flag == "false" else "1.00" if eff_policy == "FR-FCFS" else "N/A")
         ),
         "prea_commands": m["total_preas"],
+        "pim_start_ticks": m["pim_start"] if pim_flag != "false" else "N/A",
         "pim_completion": m["pim_completion"] if pim_flag != "false" else "N/A",
         "completion_over_target": f"{m['completion_over_target']:.4f}" if pim_flag != "false" else "N/A",
         "deadline_miss": str(m["deadline_miss"]) if pim_flag != "false" else "N/A",
@@ -788,7 +841,10 @@ def run_single(
                 "pim_requests",
                 "host_requests",
                 "prea_count",
+                "host_bw_gbps",
                 "pim_bw_gbps",
+                "host_lat_ns",
+                "pim_lat_ns",
                 "pim_row_hits",
                 "pim_row_misses",
                 "pim_row_conflicts",
@@ -885,7 +941,7 @@ def main():
         sys.exit(1)
 
     if args.target_time is None:
-        args.target_time = int(read_cfg_value(args.base_cfg, "pim_target_time", "100000"))
+        args.target_time = int(read_cfg_value(args.base_cfg, "pim_target_time", "900000"))
 
     norm_pol = normalize_policy(args.policy)
     policies = ALL_POLICIES if norm_pol == "ALL" else [norm_pol]
