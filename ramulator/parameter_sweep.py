@@ -138,7 +138,9 @@ def run_single_point(task):
         'Active_PIM_BW_GBps': f"{m['active_pim_bw_gbps']:.3f}",
         'Host_Lat_ns': f"{m['host_lat_ns']:.2f}",
         'PIM_Lat_ns': f"{m['pim_lat_ns']:.2f}",
+        'PIM_Exec_Lat_ns': f"{m['pim_exec_lat_ns']:.2f}",
         'PREA_Count': m['total_preas'],
+        'Refresh_PREAs': m['total_refresh_preas'],
         'PIM_Start_Ticks': m['pim_start'],
         'PIM_Completion': m['pim_completion'],
         'PIM_Target_Ticks': target_time,
@@ -283,7 +285,8 @@ def run_parameter_sweeps():
     parser.add_argument('--trace-dir', default=None, help='Override trace directory')
     parser.add_argument('--out-dir', default=None, help='Override output directory')
     parser.add_argument('--pim-work', type=int, default=None, help='Override pim_work per channel from base config')
-    parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time from base config')
+    parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time explicitly (disables dynamic PIM-Only scaling)')
+    parser.add_argument('--target-multiplier', type=float, default=2.15, help='Dynamic QoS target = multiplier * PIM-Only completion ticks (default: 2.15)')
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -331,7 +334,7 @@ def run_parameter_sweeps():
 
     cfg_prefix = 'spec2026_' if args.suite == 'spec2026' else ''
     pim_work = args.pim_work if args.pim_work is not None else int(read_cfg_value(base_cfg, 'pim_work', 65536))
-    target_time = args.target_time if args.target_time is not None else int(read_cfg_value(base_cfg, 'pim_target_time', 900000))
+    target_time = args.target_time if args.target_time is not None else int(read_cfg_value(base_cfg, 'pim_target_time', 1150000))
 
     base_clk = read_cfg_clock(base_cfg)
     idle_trace = os.path.join(work_cwd, 'sweep_idle_host.trace')
@@ -357,7 +360,9 @@ def run_parameter_sweeps():
         target_time=target_time, num_cores=1, num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns']
     )
     pim_only_completion = ref_m['pim_completion']
-    print(f"[SWEEP PIM-ONLY] pim_start={ref_m['pim_start']} pim_completion={pim_only_completion} ticks ({pim_only_completion * base_clk['tck_ns'] / 1e6:.4f} ms)")
+    if args.target_time is None and pim_only_completion > 0:
+        target_time = max(1, int(round(args.target_multiplier * pim_only_completion)))
+    print(f"[SWEEP PIM-ONLY] pim_start={ref_m['pim_start']} pim_completion={pim_only_completion} ticks ({pim_only_completion * base_clk['tck_ns'] / 1e6:.4f} ms) -> target_time={target_time} ticks")
 
     n_values = [16, 32, 64, 96, 128]
     p_values = [16, 32, 64, 96, 128]
@@ -395,7 +400,7 @@ def run_parameter_sweeps():
 
     fields_2d = [
         'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PREA_Count', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PREA_Count', 'Refresh_PREAs', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
         'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'Host_Reqs', 'PIM_Reqs'
     ]
     # Save full 2D sweep CSV
@@ -410,7 +415,7 @@ def run_parameter_sweeps():
     p_fixed = 64
     fields_1d = [
         'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PREA_Count', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PREA_Count', 'Refresh_PREAs', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
         'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles'
     ]
     slice_1d = [{k: r[k] for k in fields_1d} for r in sweep_results if int(r['P']) == p_fixed]

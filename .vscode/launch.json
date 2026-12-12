@@ -8,8 +8,8 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": true,
-      "cwd": "c:/Users/purushottam/Desktop/memory_project/ramulator/trace_generator/src",
-      "program": "c:/Users/purushottam/Desktop/memory_project/ramulator/trace_generator/src/build/Debug/outDebug",
+      "cwd": "c:/Users/purushottam/Desktop/memory_project/PIMSimulator/src/tests",
+      "program": "c:/Users/purushottam/Desktop/memory_project/PIMSimulator/src/tests/build/Debug/outDebug",
       "MIMode": "gdb",
       "miDebuggerPath": "gdb",
       "setupCommands": [

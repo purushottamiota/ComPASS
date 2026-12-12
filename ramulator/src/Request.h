@@ -39,6 +39,7 @@ public:
     bool is_pim_req() const { return is_pim || type == Type::PIM_READ || type == Type::PIM_WRITE; }
 
     long arrive = -1;
+    long first_cmd_clk = -1;
     long depart = -1;
     function<void(Request&)> callback; // call back with more info
 

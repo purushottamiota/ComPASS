@@ -1,25 +1,25 @@
 Policy,Key,Channel,PIM_Requests,Host_Requests,PREA_Count,Host_BW_GBps,PIM_BW_GBps,Host_Lat_ns,PIM_Lat_ns,PIM_Hit_Rate_Pct
-Baseline (Host Standalone),baseline,0,0,410148,760,8.739,0.000,77.99,0.00,0.00
-Baseline (Host Standalone),baseline,1,0,409664,760,8.728,0.000,77.78,0.00,0.00
-Baseline (Host Standalone),baseline,2,0,409904,760,8.734,0.000,77.16,0.00,0.00
-Baseline (Host Standalone),baseline,3,0,409425,760,8.721,0.000,77.04,0.00,0.00
-FR-FCFS (Shared Queue),frfcfs,0,65536,409612,1186,7.854,1.296,78.34,182.81,98.44
-FR-FCFS (Shared Queue),frfcfs,1,65536,409151,1176,7.845,1.296,77.38,182.81,98.44
-FR-FCFS (Shared Queue),frfcfs,2,65536,409362,1174,7.849,1.296,77.06,182.81,98.44
-FR-FCFS (Shared Queue),frfcfs,3,65536,408892,1170,7.838,1.296,77.11,182.81,98.44
-"Batch (PAR-BS, batch=64)",batch,0,65536,411010,1190,7.814,1.286,77.97,182.64,98.44
-"Batch (PAR-BS, batch=64)",batch,1,65536,410581,1186,7.806,1.286,77.34,182.64,98.44
-"Batch (PAR-BS, batch=64)",batch,2,65536,410768,1186,7.810,1.286,77.42,182.64,98.44
-"Batch (PAR-BS, batch=64)",batch,3,65536,410289,1176,7.798,1.286,77.54,182.64,98.44
-Throughput Balancer (ST-BLC),stblc,0,65536,416336,16336,7.828,1.275,85.15,29.06,98.30
-Throughput Balancer (ST-BLC),stblc,1,65536,415970,15587,7.821,1.275,84.84,29.04,98.31
-Throughput Balancer (ST-BLC),stblc,2,65536,416116,15652,7.824,1.275,84.65,29.05,98.30
-Throughput Balancer (ST-BLC),stblc,3,65536,416107,15592,7.823,1.275,84.30,29.10,98.30
-Throughput Balancer (AT-BLC),atblc,0,65536,415376,15428,7.834,1.279,85.70,28.63,98.32
-Throughput Balancer (AT-BLC),atblc,1,65536,415021,14408,7.827,1.279,85.00,28.57,98.31
-Throughput Balancer (AT-BLC),atblc,2,65536,415160,14599,7.830,1.279,85.06,28.54,98.34
-Throughput Balancer (AT-BLC),atblc,3,65536,415150,15374,7.829,1.279,85.52,28.63,98.32
-"Elastic Balancer (E-BLC, Novel)",eblc,0,65536,415015,16101,7.826,1.278,85.87,28.65,98.32
-"Elastic Balancer (E-BLC, Novel)",eblc,1,65536,414668,14962,7.820,1.278,84.71,28.64,98.31
-"Elastic Balancer (E-BLC, Novel)",eblc,2,65536,414792,15147,7.822,1.278,85.30,28.65,98.31
-"Elastic Balancer (E-BLC, Novel)",eblc,3,65536,414764,15209,7.821,1.278,85.43,28.67,98.31
+Baseline (Host Standalone),baseline,0,0,412645,0,8.214,0.000,84.59,0.00,0.00
+Baseline (Host Standalone),baseline,1,0,412283,0,8.206,0.000,84.48,0.00,0.00
+Baseline (Host Standalone),baseline,2,0,412382,0,8.208,0.000,84.23,0.00,0.00
+Baseline (Host Standalone),baseline,3,0,411948,0,8.197,0.000,83.81,0.00,0.00
+FR-FCFS (Shared Queue),frfcfs,0,65536,413999,2,7.428,1.223,85.00,101.71,98.44
+FR-FCFS (Shared Queue),frfcfs,1,65536,413642,2,7.422,1.223,84.90,101.71,98.44
+FR-FCFS (Shared Queue),frfcfs,2,65536,413732,2,7.423,1.223,84.28,101.70,98.44
+FR-FCFS (Shared Queue),frfcfs,3,65536,413298,2,7.413,1.223,84.29,101.71,98.44
+"Batch (PAR-BS, batch=64)",batch,0,65536,414476,2,7.402,1.218,85.16,101.57,98.44
+"Batch (PAR-BS, batch=64)",batch,1,65536,414128,2,7.396,1.218,84.96,101.57,98.44
+"Batch (PAR-BS, batch=64)",batch,2,65536,414226,2,7.398,1.218,84.64,101.57,98.44
+"Batch (PAR-BS, batch=64)",batch,3,65536,413802,2,7.388,1.218,84.39,101.57,98.44
+Throughput Balancer (ST-BLC),stblc,0,65536,419661,1892,7.125,1.156,96.14,31.98,98.44
+Throughput Balancer (ST-BLC),stblc,1,65536,419322,1901,7.119,1.156,94.89,31.82,98.44
+Throughput Balancer (ST-BLC),stblc,2,65536,419474,1910,7.122,1.156,95.32,31.85,98.44
+Throughput Balancer (ST-BLC),stblc,3,65536,419454,1896,7.121,1.156,95.18,31.87,98.44
+Throughput Balancer (AT-BLC),atblc,0,65536,419620,1850,7.116,1.155,94.89,30.48,98.44
+Throughput Balancer (AT-BLC),atblc,1,65536,419268,1837,7.110,1.155,93.33,30.43,98.44
+Throughput Balancer (AT-BLC),atblc,2,65536,419434,1850,7.113,1.155,94.93,30.43,98.44
+Throughput Balancer (AT-BLC),atblc,3,65536,419422,1864,7.112,1.155,96.98,30.39,98.44
+"Elastic Balancer (E-BLC, Novel)",eblc,0,65536,419828,1886,7.121,1.156,96.34,30.42,98.44
+"Elastic Balancer (E-BLC, Novel)",eblc,1,65536,419486,1838,7.115,1.156,92.89,30.33,98.44
+"Elastic Balancer (E-BLC, Novel)",eblc,2,65536,419636,1872,7.117,1.156,92.64,30.44,98.44
+"Elastic Balancer (E-BLC, Novel)",eblc,3,65536,419619,1897,7.117,1.156,96.40,30.46,98.44
