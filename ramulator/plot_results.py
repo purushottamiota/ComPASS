@@ -74,19 +74,28 @@ def generate_plots(output_dir=None):
             {'Policy': 'Elastic Balancer (E-BLC, Novel)', 'Key': 'eblc', 'Host_IPC': 13.6845, 'Host_Slowdown_Pct': 2.92, 'Weighted_Speedup': 0.9708, 'PIM_Requests': 858900, 'PIM_BW_GBps': 3.24, 'PIM_Speedup': 1.03, 'PREA_Commands': 16120, 'QoS_Metric': 0.597, 'Ch_BW_StdDev': 0.048, 'Total_Cycles': 8378540}
         ]
 
-    # Extract fields
-    all_labels = [
-        'Host Baseline',
-        'FR-FCFS\n(Shared)',
-        'Batch\n(PAR-BS)',
-        'ST-BLC\n(Throughput)',
-        'AT-BLC\n(Adaptive)',
-        'E-BLC\n(Novel)'
-    ]
-    coexec_labels = all_labels[1:]
-    
+    # Dynamic label/color mapping so Section 3 (5 policies) and Section 4 (6 policies) both render cleanly
+    label_map = {
+        'baseline': 'Host Baseline',
+        'frfcfs': 'FR-FCFS\n(Shared)',
+        'batch': 'Batch\n(PAR-BS)',
+        'stblc': 'ST-BLC\n(Throughput)',
+        'atblc': 'AT-BLC\n(Adaptive)',
+        'eblc': 'E-BLC\n(Novel)',
+    }
+    color_map = {
+        'baseline': '#7F8C8D',
+        'frfcfs': '#E74C3C',
+        'batch': '#E67E22',
+        'stblc': '#F39C12',
+        'atblc': '#2980B9',
+        'eblc': '#27AE60',
+    }
+    all_labels = [label_map.get(d['Key'], d['Policy']) for d in data]
+    coexec_data = [d for d in data if d['Key'] != 'baseline']
+    coexec_labels = [label_map.get(d['Key'], d['Policy']) for d in coexec_data]
+
     all_ipc = [d['Host_IPC'] for d in data]
-    coexec_data = data[1:]
     coexec_slowdown = [d['Host_Slowdown_Pct'] for d in coexec_data]
     coexec_bw = [d['PIM_BW_GBps'] for d in coexec_data]
     all_preas = [d['PREA_Commands'] for d in data]
@@ -95,10 +104,10 @@ def generate_plots(output_dir=None):
     plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
     fig, axs = plt.subplots(2, 2, figsize=(14, 10))
     fig.suptitle('ComPASS Full System Evaluation on 16 OOO CPU Cores + 4-Channel LPDDR5-6400', fontsize=14, fontweight='bold', y=0.98)
-    
+
     bar_width = 0.52
-    colors_all = ['#7F8C8D', '#E74C3C', '#E67E22', '#F39C12', '#2980B9', '#27AE60']
-    colors_coexec = colors_all[1:]
+    colors_all = [color_map.get(d['Key'], '#34495E') for d in data]
+    colors_coexec = [color_map.get(d['Key'], '#34495E') for d in coexec_data]
 
     # Subplot 1: Host Aggregate IPC
     ax1 = axs[0, 0]
@@ -174,7 +183,7 @@ def generate_plots(output_dir=None):
     # PREA Overhead Reduction vs FR-FCFS
     frfcfs_prea = data[1]['PREA_Commands']
     prea_reduction_pct = [((frfcfs_prea - d['PREA_Commands']) / float(frfcfs_prea) * 100.0) if frfcfs_prea > 0 else 0.0 for d in coexec_data]
-    bp = ax_p.bar(range(len(coexec_labels)), prea_reduction_pct, color=['#95A5A6', '#E67E22', '#F39C12', '#2980B9', '#27AE60'], width=0.5, edgecolor='black', linewidth=0.8)
+    bp = ax_p.bar(range(len(coexec_labels)), prea_reduction_pct, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
     ax_p.set_title('PREA Reduction vs. FR-FCFS (%)', fontsize=11, fontweight='bold')
     ax_p.set_xticks(range(len(coexec_labels)))
     ax_p.set_xticklabels(coexec_labels, fontsize=8)

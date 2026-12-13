@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <functional>
 #include <map>
+#include <memory>
 
 /* Standards */
 #include "Gem5Wrapper.h"
@@ -88,6 +89,39 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     auto send = bind(&Memory<T, Controller>::send, &memory, placeholders::_1);
     Processor proc(configs, files, send, memory);
 
+    ScalarStat pim_win_cpu_cycles;
+    ScalarStat pim_win_dram_cycles;
+    ScalarStat pim_win_total_insts;
+    ScalarStat iso_tgt_cpu_cycles;
+    ScalarStat iso_tgt_dram_cycles;
+    ScalarStat iso_tgt_total_insts;
+    pim_win_cpu_cycles.name("pim_win_cpu_cycles").desc("CPU cycles elapsed at PIM completion").precision(0);
+    pim_win_dram_cycles.name("pim_win_dram_cycles").desc("DRAM cycles elapsed at PIM completion").precision(0);
+    pim_win_total_insts.name("pim_win_total_insts").desc("Aggregate CPU instructions retired at PIM completion").precision(0);
+    iso_tgt_cpu_cycles.name("iso_tgt_cpu_cycles").desc("CPU cycles elapsed at iso-target cycle").precision(0);
+    iso_tgt_dram_cycles.name("iso_tgt_dram_cycles").desc("DRAM cycles elapsed at iso-target cycle").precision(0);
+    iso_tgt_total_insts.name("iso_tgt_total_insts").desc("Aggregate CPU instructions retired at iso-target cycle").precision(0);
+    std::vector<std::unique_ptr<ScalarStat>> pim_win_insts_core;
+    std::vector<std::unique_ptr<ScalarStat>> iso_tgt_insts_core;
+    for (unsigned int c = 0; c < proc.cores.size(); c++) {
+        std::unique_ptr<ScalarStat> pws(new ScalarStat());
+        pws->name("pim_win_insts_core_" + std::to_string(c)).desc("Core instructions at PIM completion").precision(0);
+        pim_win_insts_core.push_back(std::move(pws));
+        std::unique_ptr<ScalarStat> its(new ScalarStat());
+        its->name("iso_tgt_insts_core_" + std::to_string(c)).desc("Core instructions at iso-target cycle").precision(0);
+        iso_tgt_insts_core.push_back(std::move(its));
+    }
+    std::vector<std::unique_ptr<ScalarStat>> win_chk_insts;
+    std::vector<std::unique_ptr<ScalarStat>> win_chk_cpu_cycles;
+    for (long t = 50000; t <= 3000000; t += 50000) {
+        std::unique_ptr<ScalarStat> wis(new ScalarStat());
+        wis->name("win_chk_insts_" + std::to_string(t)).desc("Aggregate instructions at DRAM checkpoint").precision(0);
+        win_chk_insts.push_back(std::move(wis));
+        std::unique_ptr<ScalarStat> wcs(new ScalarStat());
+        wcs->name("win_chk_cpu_cycles_" + std::to_string(t)).desc("CPU cycles at DRAM checkpoint").precision(0);
+        win_chk_cpu_cycles.push_back(std::move(wcs));
+    }
+
     long warmup_insts = configs.get_warmup_insts();
     bool is_warming_up = (warmup_insts != 0);
 
@@ -122,7 +156,13 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
 
     int tick_mult = cpu_tick * mem_tick;
     bool pim_only = configs.is_pim_only();
+    bool pim_active = !pim_only && memory.is_pim_enabled();
+    long target_time_T = memory.pim_target_time();
+    bool pim_win_captured = false;
+    bool iso_tgt_captured = false;
+    long last_chk_dcyc = 0;
     for (long i = 0; ; i++) {
+        bool exited = false;
         if (((i % tick_mult) % mem_tick) == 0) { // When the CPU is ticked cpu_tick times,
                                                  // the memory controller should be ticked mem_tick times
             proc.tick();
@@ -130,19 +170,19 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
 
             if (pim_only) {
                 if (memory.pim_all_done()) {
-                    break;
+                    exited = true;
                 }
             } else if (configs.calc_weighted_speedup()) {
                 if (proc.has_reached_limit()) {
-                    break;
+                    exited = true;
                 }
             } else {
                 if (configs.is_early_exit()) {
                     if (proc.finished())
-                    break;
+                    exited = true;
                 } else {
                 if (proc.finished() && (memory.pending_requests() == 0))
-                    break;
+                    exited = true;
                 }
             }
         }
@@ -150,6 +190,66 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
         if (((i % tick_mult) % cpu_tick) == 0) // TODO_hasan: Better if the processor ticks the memory controller
             memory.tick();
 
+        auto sum_capped_insts = [&]() -> long {
+            long total = 0;
+            for (unsigned int c = 0; c < proc.cores.size(); c++) {
+                long ci = proc.cores[c]->get_insts();
+                long lim = proc.cores[c]->expected_limit_insts;
+                total += (lim > 0 && ci > lim) ? lim : ci;
+            }
+            return total;
+        };
+        auto capped_core_insts = [&](unsigned int c) -> long {
+            long ci = proc.cores[c]->get_insts();
+            long lim = proc.cores[c]->expected_limit_insts;
+            return (lim > 0 && ci > lim) ? lim : ci;
+        };
+
+        long dcyc = memory.dram_cycles();
+        if (pim_active && !pim_win_captured && memory.pim_all_done()) {
+            pim_win_captured = true;
+            pim_win_cpu_cycles = proc.cpu_cycles.value();
+            pim_win_dram_cycles = dcyc;
+            pim_win_total_insts = sum_capped_insts();
+            for (unsigned int c = 0; c < proc.cores.size(); c++) {
+                *(pim_win_insts_core[c]) = capped_core_insts(c);
+            }
+        }
+        if (target_time_T > 0 && !iso_tgt_captured && dcyc >= target_time_T) {
+            iso_tgt_captured = true;
+            iso_tgt_cpu_cycles = proc.cpu_cycles.value();
+            iso_tgt_dram_cycles = dcyc;
+            iso_tgt_total_insts = sum_capped_insts();
+            for (unsigned int c = 0; c < proc.cores.size(); c++) {
+                *(iso_tgt_insts_core[c]) = capped_core_insts(c);
+            }
+        }
+        if (dcyc > last_chk_dcyc && dcyc <= 3000000 && (dcyc % 50000) == 0) {
+            last_chk_dcyc = dcyc;
+            size_t idx = (size_t)(dcyc / 50000) - 1;
+            if (idx < win_chk_insts.size()) {
+                *(win_chk_insts[idx]) = sum_capped_insts();
+                *(win_chk_cpu_cycles[idx]) = proc.cpu_cycles.value();
+            }
+        }
+
+        if (exited) {
+            break;
+        }
+    }
+    if (pim_active && !pim_win_captured) {
+        pim_win_captured = true;
+        pim_win_cpu_cycles = proc.cpu_cycles.value();
+        pim_win_dram_cycles = memory.dram_cycles();
+        long total = 0;
+        for (unsigned int c = 0; c < proc.cores.size(); c++) {
+            long ci = proc.cores[c]->get_insts();
+            long lim = proc.cores[c]->expected_limit_insts;
+            long cap_ci = (lim > 0 && ci > lim) ? lim : ci;
+            *(pim_win_insts_core[c]) = cap_ci;
+            total += cap_ci;
+        }
+        pim_win_total_insts = total;
     }
     // This a workaround for statistics set only initially lost in the end
     memory.finish();

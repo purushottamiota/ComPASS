@@ -3,7 +3,7 @@
 ComPASS 2D Parameter Sweep & Sensitivity Analysis
 Reproduces Figure 10-11 style sweeps and performs a full 2D sweep over (N, P):
   1. 2D (N, P) Sweep: N in [16, 32, 64, 96, 128] x P in [16, 32, 64, 96, 128]
-     across ST-BLC, AT-BLC, and E-BLC (75 configurations)
+     across ST-BLC and AT-BLC (Section 3 baseline policies; 50 configurations)
   2. 1D N:P Ratio Slice (P=64): Extracted directly from the 2D sweep
 
 Outputs:
@@ -71,8 +71,8 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
             new_lines.append(f" blc_step = {blc_step}")
             seen.add('blc_step')
         elif sline.startswith('expected_limit_insts =') or sline.startswith('expected_limit_insts='):
-            # Fast evaluation for sweep points
-            new_lines.append(" expected_limit_insts = 1000000")
+            # Match main evaluation horizon (2M insts) for consistent IPC comparison
+            new_lines.append(" expected_limit_insts = 2000000")
             seen.add('expected_limit_insts')
         else:
             new_lines.append(line)
@@ -366,7 +366,7 @@ def run_parameter_sweeps():
 
     n_values = [16, 32, 64, 96, 128]
     p_values = [16, 32, 64, 96, 128]
-    policies = ['ST_BLC', 'AT_BLC', 'E_BLC']
+    policies = ['ST_BLC', 'AT_BLC']
 
     tasks = []
     for pol in policies:

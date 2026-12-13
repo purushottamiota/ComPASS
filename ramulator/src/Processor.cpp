@@ -315,6 +315,8 @@ void Core::reset_stats() {
     clk = 0;
     retired = 0;
     cpu_inst = 0;
+    last = 0;
+    reached_limit = false;
 }
 
 bool Window::is_full()
@@ -409,9 +411,6 @@ bool Trace::get_unfiltered_request(long& bubble_cnt, long& req_addr, Request::Ty
 
 bool Trace::get_filtered_request(long& bubble_cnt, long& req_addr, Request::Type& req_type)
 {
-    static bool has_write = false;
-    static long write_addr;
-    static int line_num = 0;
     if (has_write){
         bubble_cnt = 0;
         req_addr = write_addr;

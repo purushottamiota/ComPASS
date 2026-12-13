@@ -15,6 +15,7 @@
 #include "DSARP.h"
 #include <vector>
 #include <functional>
+#include <memory>
 #include <cmath>
 #include <cassert>
 #include <tuple>
@@ -450,14 +451,29 @@ public:
         Request b0 = req, b1 = req;
         b0.addr = req.addr & line_mask;
         b1.addr = b0.addr + (1L << tx_bits);
+        b0.is_line_first_half = true;
+        b1.is_line_first_half = false;
         decode(b0); decode(b1);
         assert(b0.addr_vec[0] == b1.addr_vec[0]);
         // all-or-nothing: only issue when both bursts fit in the target queue
         if (!ctrls[b0.addr_vec[0]]->can_enqueue(req.type, 2))
             return false;
-        // For reads, only the second burst completes the request for the core.
-        if (req.type == Request::Type::READ)
-            b0.callback = [](Request&){};
+        // For reads, fire the core callback only after BOTH 32B bursts complete
+        // (prevents premature ROB wakeup if b1 hits writeq forwarding while b0 goes to DRAM).
+        if (req.type == Request::Type::READ) {
+            auto orig_cb = req.callback;
+            long orig_addr = req.addr;
+            auto rem = std::make_shared<int>(2);
+            auto merged_cb = [orig_cb, orig_addr, rem](Request& done_req) {
+                if (--(*rem) == 0 && orig_cb) {
+                    Request cb_req = done_req;
+                    cb_req.addr = orig_addr;
+                    orig_cb(cb_req);
+                }
+            };
+            b0.callback = merged_cb;
+            b1.callback = merged_cb;
+        }
         bool ok0 = send_one(b0);
         bool ok1 = send_one(b1);
         assert(ok0 && ok1);
@@ -616,6 +632,21 @@ public:
                 return false;
         }
         return true;
+    }
+
+    long dram_cycles() const
+    {
+        return (long)num_dram_cycles.value();
+    }
+
+    bool is_pim_enabled() const
+    {
+        return !ctrls.empty() && ctrls[0]->pim_enabled && ctrls[0]->total_pim_work > 0;
+    }
+
+    long pim_target_time() const
+    {
+        return !ctrls.empty() ? ctrls[0]->target_time_T : 0;
     }
 
     void set_high_writeq_watermark(const float watermark) {

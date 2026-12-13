@@ -1,9 +1,9 @@
 # Prior-Work Comparison: Gupta et al. (ISPASS 2025) & Gather-and-Issue vs. E-BLC
 
-This note compares **E-BLC** (Elastic Bank-Conflict-Aware Balancer, implemented in [`Controller.h`](../ramulator/src/Controller.h#L850-L899)) against the closest processor–PIM co-scheduling baselines referenced in the ComPASS paper (`MICRO '25`, Section 8):
+This note compares **E-BLC** (Elastic Bank-Level Balancer, implemented in [`Controller.h`](../ramulator/src/Controller.h#L1631-L1725)) against the closest processor–PIM co-scheduling baselines referenced in the ComPASS paper (`MICRO '25`, Section 8):
 - **Gupta et al. (ISPASS 2025):** S. Gupta, N. Madan, S. Puthoor, N. Jayasena, and S. Dwarkadas, *"Concurrent PIM and Load/Store Servicing in PIM-Enabled Memory"* (ComPASS `[15]`), which separates PIM and host load/store requests into virtual channels and arbitrates across them for fairness and throughput.
 - **Gather & Issue (G&I, Lee et al., ICCE-Asia 2021):** S. Lee et al., *"A High-Performance Scheduling Algorithm for Mode Transition in PIM"* (ComPASS `[41]`), which buffers arriving PIM requests and triggers a PIM execution batch once accumulated PIM requests cross a predefined threshold.
-- **ST-BLC / AT-BLC (ComPASS, MICRO 2025):** Turn-based balancers using a dedicated 2-entry `pim_q` and `N:P` turn quotas (`Controller.h:900-948`).
+- **ST-BLC / AT-BLC (ComPASS, MICRO 2025):** Turn-based balancers using a dedicated 2-entry `pim_q` and `N:P` turn quotas (`Controller.h:1726-1792`).
 
 ---
 
@@ -12,20 +12,20 @@ This note compares **E-BLC** (Elastic Bank-Conflict-Aware Balancer, implemented 
 1. **Command-Level Opportunistic Interleaving vs. Threshold Batching (`G&I`) and Virtual-Channel Fairness (`Gupta et al.`):**
    - *Gather & Issue* accumulates PIM requests behind a static batch threshold before switching modes, which introduces excess mode transitions when the threshold ignores DRAM row/column geometry and causes long host queuing delays under intense PIM traffic.
    - *Gupta et al. (ISPASS 2025)* decouples PIM and regular loads/stores using virtual channels with fairness/throughput arbitration.
-   - *`E-BLC`* retains ComPASS's separated 2-entry `pim_q` and 64-entry host `readq`/`writeq` (`Controller.h:534-536, 680-687`), but layers **cycle-by-cycle, row-state-aware bypass rules** directly atop `N:P` turn alternation rather than coarse count-triggered batching or virtual-channel fairness weights alone.
+   - *`E-BLC`* retains ComPASS's separated `2`-entry `pim_q` and `64`-entry host `readq`/`writeq` (`Controller.h:1013-1015`), but layers **cycle-by-cycle, rank-mode-safe bypass rules, `actq` drain-only guards, and unconstrained host execution during `pim_idle` periods** directly atop `N:P` turn alternation (`Controller.h:1631-1725`), counting host turn quotas once per paired `64 B` cache line (`!is_line_first_half`, `Controller.h:1956-1963`).
 
-2. **Explicit Bank-Group Parallelism (BLP) Bypass Without Breaking PIM Turns:**
-   - Neither *Gather & Issue* nor *ST-BLC/AT-BLC* allows a ready host request to execute during an active PIM turn when both streams target independent DRAM bank groups (`Controller.h:900-948`).
-   - *`E-BLC`* computes bank-group IDs (`bg = addr_vec[Bank] / 4` across LPDDR5's 4 bank groups) and immediately schedules a ready host row hit (`host_hit`) whenever `pim_bg != host_bg` and the candidate PIM request is not a row hit (`!pim_hit`), **without ending the current PIM turn** (`Controller.h:858-866`).
+2. **Cross-Rank Safe Non-`PREA` Parallelism (BLP Bypass) Without Breaking Turns:**
+   - Neither *Gather & Issue* nor *ST-BLC/AT-BLC* allows a ready host request on an idle rank to execute during a PIM turn when both streams target independent ranks (`Controller.h:1726-1792`).
+   - *`E-BLC`* uses `find_safe_no_prea_req(hostq, ..., require_hit = true, avoid_bg = -1, avoid_rank_mask = queue_rank_mask(&pim_q))` (`Controller.h:1693-1699`) to opportunistically issue atomic single-CAS host row hits on non-PIM ranks whenever no same-mode `pim_q` row hit is ready (`!draining_pim`), and reciprocally lets safe non-`PREA` PIM row hits bypass at host-turn stalls (`avoid_rank_mask = queue_rank_mask(hostq) | queue_rank_mask(altq)`, `Controller.h:1718-1724`) **without breaking the active turn or leaking multi-step bypass flags across turns**. Bank-group mode tracking (`bg_in_pim_mode`, `Controller.h:355-360`) is also wired (`Substrate 1`) for finer-grain BG-level BLP in Section 4 extensions.
 
-3. **Row-Conflict-Triggered Elastic Quota Lending Within Turns:**
-   - *Gather & Issue* relies on a static accumulation threshold, and *AT-BLC* only adapts host quota `N_limit` once per refresh epoch (`ref_interval = 12480` cycles; `Controller.h:716-748`).
-   - *`E-BLC`* reacts immediately during a PIM turn (`tb_pim_turn`) when `!pim_hit && host_hit` (even if both target the same bank group): it lends that turn slot to the ready host row hit and increments `eblc_elastic_quota`, expanding the upcoming host turn budget to `N_limit + eblc_elastic_quota` until reset at the next host-to-PIM switch (`Controller.h:868-873, 894-898`).
+3. **Slack-Gated Elastic Quota Lending Within & Across Turns:**
+   - *Gather & Issue* relies on a static accumulation threshold, and *AT-BLC* only adapts `N_limit` once per `tREFI` refresh epoch (`12,480` cycles; `Controller.h:1399-1430`).
+   - *`E-BLC`* reacts at turn boundaries (`Controller.h:1645-1650`) when `last_epoch_delta > blc_lambda`, pre-lending `eblc_elastic_quota ∈ [2, blc_step]` extra host requests above `N_limit`, and during host-turn end checks (`Controller.h:1660-1663`) extends `eblc_elastic_quota++` while `last_epoch_delta >= 0.0 && (N_limit + eblc_elastic_quota) < N_max && has_ready_same_mode_hit(hostq)`.
 
-4. **`PREA` Overhead Model vs. Mode-Switch Elimination:**
-   - *Gather & Issue* is designed to amortize explicit DRAM mode-switch latencies, whereas ComPASS's `PIM-ACT` protocol removes mode-switch commands and exposes rank-wide `PREA` turnaround penalties (`prea_count`, `Controller.h:1019-1026`) when switching between PIM and host streams.
-   - *`E-BLC`* gates both BLP interleaving and quota lending on `host_hit && !pim_hit` so host bypasses only fire when PIM already needs row-management/activation work, avoiding gratuitous interruption of open-row PIM bursts (though `E-BLC` does not yet perform cross-bank `PREA`-aware lookahead or optype compatibility checks).
+4. **`PREA` Amortization & Mode-Switch Safety:**
+   - *Gather & Issue* targets coarse mode-switch batching without row-boundary PIM enforcement, whereas Ramulator models ComPASS §4.1/§5.1 `PIM-ACT` (`+4`-tick `tRCD` decode penalty, row-boundary `Command::PREA` per 64-col PIM row) plus real rank-wide host↔PIM `PREA` turnarounds (`prea_count`, `Controller.h:1798-1820`).
+   - *`E-BLC`* uses `prefer_same_mode = false` early in host turns to amortize needed rank switches, sets `prefer_same_mode = true` and suppresses cross-rank mode switches when `rem_host <= 4` and a host-mode rank already has pending work (`Controller.h:1704-1718`), and restricts BLP bypasses to `require_hit = true` so bypasses never trigger extra `PREA` flushes. (Fine-grained BG isolation, `PREA` lookahead, and explicit slack budgeting remain next-phase Section 4 extensions.)
 
-5. **QoS / Completion-Time Awareness and Current Architectural Gap:**
-   - *Gupta et al. (ISPASS 2025)* targets general concurrent load/store vs. PIM throughput and fairness rather than an explicit PIM completion deadline `T_target`, while *Gather & Issue* has no completion-time feedback.
-   - In the current implementation (`Controller.h:711-748`), *`E-BLC`* inherits `AT-BLC`'s `tREFI`-epoch progress comparison (`W_cur / T_cur` vs. `W / (0.9 * T)` with `blc_lambda = 0.01` and the 50% host-slot rule), but its per-cycle BLP bypasses and `eblc_elastic_quota` lending are not yet bounded by remaining PIM slack (`T_target - T_predicted`)—defining the next extension target (`E-BLC + QoS + PREA lookahead`).
+5. **QoS / Completion-Time Awareness & Periodic Job Release:**
+   - *Gupta et al. (ISPASS 2025)* and *Gather & Issue* have no explicit PIM deadline feedback.
+   - In [`Controller.h`](../ramulator/src/Controller.h#L1399-L1430), *`E-BLC`* inherits `AT-BLC`'s `tREFI`-epoch progress rate comparison against fixed `0.90 × target_time_T` (`delta = (current_rate - expected_rate) / expected_rate` with `blc_lambda = 0.01`, `host_util > 0.50` growth gate, and clean per-job reset on `pim_duty_cycle = 0.83` periodic releases, `Controller.h:1236-1350`).

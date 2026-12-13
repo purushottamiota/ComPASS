@@ -15,6 +15,8 @@ class Request
 public:
     bool is_first_command;
     bool is_pim = false;
+    bool is_blp_bypass = false;
+    bool is_line_first_half = false;
     uint8_t optype = 0;
     int batch_id = 0;
     long addr;
