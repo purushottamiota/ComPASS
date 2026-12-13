@@ -257,6 +257,11 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     has_frozen = any(stats.get(f'ramulator.record_cycs_core_{c}', 0) > 0 for c in range(num_cores))
     agg_ipc = sum(core_ipcs) if has_frozen else (total_insts / float(cpu_cycles) if cpu_cycles > 0 else 0.0)
 
+    all_cores_active_dcyc = int(stats.get('ramulator.all_cores_active_dram_cycles', 0))
+    capped_host_insts = int(stats.get('ramulator.capped_host_instructions', 0))
+    if capped_host_insts <= 0:
+        capped_host_insts = int(sum(core_insts))
+
     pim_win_cpu_cycles = stats.get('ramulator.pim_win_cpu_cycles', 0)
     pim_win_dram_cycles = stats.get('ramulator.pim_win_dram_cycles', 0)
     pim_win_total_insts = stats.get('ramulator.pim_win_total_insts', 0)
@@ -431,6 +436,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         ch_pim_exec_lat_sums.append(c_pexec_sum)
 
     pim_throughput_rpc = pim_reqs / float(dram_cycles) if dram_cycles > 0 else 0.0
+    pim_reqs_per_minst = (pim_reqs / (float(capped_host_insts) / 1e6)) if capped_host_insts > 0 else 0.0
     pim_bandwidth_gbps = (pim_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
     host_bandwidth_gbps = (host_bytes / float(dram_cycles)) * freq_ghz if dram_cycles > 0 else 0.0
     if steady_win_dcyc_list and steady_win_host_bytes > 0:
@@ -489,6 +495,9 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'cpu_cycles': cpu_cycles,
         'dram_cycles': dram_cycles,
         'dram_capacity': dram_capacity,
+        'all_cores_active_dcyc': all_cores_active_dcyc,
+        'capped_host_insts': capped_host_insts,
+        'pim_reqs_per_minst': pim_reqs_per_minst,
         'tck_ns': eff_tck_ns,
         'total_insts': total_insts,
         'agg_ipc': agg_ipc,
@@ -607,6 +616,7 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             win_host_ipc = 0.0
             base_win_ipc = 0.0
             win_slowdown = 0.0
+            tail_win_slowdown = 0.0
             job0_win_slowdown = 0.0
             pim_bw = 0.0
             active_pim_bw = 0.0
@@ -630,12 +640,16 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
                 if c < len(base_core_ipcs) and c < len(m['core_ipcs']) and base_core_ipcs[c] > 0
             )
             wspeedup = ws / float(eff_cores) if eff_cores > 0 else 1.0
-            # Compute per-job window IPC & slowdown using steady-state jobs (j >= 1) when inside Baseline's runtime.
-            # Never fall back to Job 0 when steady-state jobs exist (to avoid mixing 16-core Job 0 with j >= 1).
+            # Primary WinSlow: use all-16-core active jobs (t1 <= all_cores_active_dram_cycles), falling back to Job 0
+            # (never exhausted 1-3-core tails). Track late-run steady jobs (j >= 1) separately as TailWin.
             jw = m.get('job_wins', {})
             base_chk_insts = base_m['win_chk_insts']
             base_chk_ccyc = base_m['win_chk_cpu_cycles']
-            steady_job_stats = []
+            b_act = base_m.get('all_cores_active_dcyc', 0)
+            m_act = m.get('all_cores_active_dcyc', 0)
+            active_core_limit = min(b_act, m_act) if (b_act > 0 and m_act > 0) else 0
+            active_core_job_stats = []
+            tail_job_stats = []
             job0_stat = None
             has_steady_jobs = any(j >= 1 for j in jw.keys())
             for j_idx in sorted(jw.keys()):
@@ -653,19 +667,20 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
                         if j_idx == 0:
                             job0_stat = (j_ipc, b_j_ipc, j_sd)
                         else:
-                            steady_job_stats.append((j_ipc, b_j_ipc, j_sd))
+                            tail_job_stats.append((j_ipc, b_j_ipc, j_sd))
+                        if active_core_limit > 0 and t1 <= active_core_limit:
+                            active_core_job_stats.append((j_ipc, b_j_ipc, j_sd))
             job0_win_slowdown = job0_stat[2] if job0_stat is not None else None
             if has_steady_jobs:
-                if steady_job_stats:
-                    win_host_ipc = sum(x[0] for x in steady_job_stats) / len(steady_job_stats)
-                    base_win_ipc = sum(x[1] for x in steady_job_stats) / len(steady_job_stats)
-                    win_slowdown = sum(x[2] for x in steady_job_stats) / len(steady_job_stats)
-                else:
-                    win_host_ipc = m['win_host_ipc']
-                    base_win_ipc = 0.0
-                    win_slowdown = None
-            elif job0_stat is not None:
-                win_host_ipc, base_win_ipc, win_slowdown = job0_stat
+                tail_win_slowdown = (sum(x[2] for x in tail_job_stats) / len(tail_job_stats)) if tail_job_stats else None
+            else:
+                tail_win_slowdown = job0_win_slowdown
+
+            use_active = active_core_job_stats if active_core_job_stats else ([job0_stat] if job0_stat is not None else [])
+            if use_active:
+                win_host_ipc = sum(x[0] for x in use_active) / len(use_active)
+                base_win_ipc = sum(x[1] for x in use_active) / len(use_active)
+                win_slowdown = sum(x[2] for x in use_active) / len(use_active)
             else:
                 win_host_ipc = m['win_host_ipc']
                 win_dcyc = m['pim_win_dram_cycles']
@@ -698,7 +713,9 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'win_host_ipc': win_host_ipc,
             'base_win_ipc': base_win_ipc,
             'win_slowdown': win_slowdown,
+            'tail_win_slowdown': tail_win_slowdown,
             'job0_win_slowdown': job0_win_slowdown,
+            'pim_reqs_per_minst': m['pim_reqs_per_minst'],
             'iso_tgt_ipc': iso_tgt_ipc,
             'iso_tgt_slowdown': iso_tgt_slowdown,
             'win_dram_cycles': m['pim_win_dram_cycles'],
@@ -1035,7 +1052,9 @@ def main():
                 'Win_Host_IPC': f"{r['win_host_ipc']:.4f}" if k != 'baseline' else "0.0000",
                 'Base_Win_Host_IPC': f"{r['base_win_ipc']:.4f}" if k != 'baseline' else "0.0000",
                 'Win_Slowdown_Pct': (f"{r['win_slowdown']:.2f}" if r['win_slowdown'] is not None else "N/A") if k != 'baseline' else "0.00",
+                'Tail_Win_Slowdown_Pct': (f"{r['tail_win_slowdown']:.2f}" if r['tail_win_slowdown'] is not None else "N/A") if k != 'baseline' else "0.00",
                 'Job0_Win_Slowdown_Pct': (f"{r['job0_win_slowdown']:.2f}" if r['job0_win_slowdown'] is not None else "N/A") if k != 'baseline' else "0.00",
+                'PIM_Reqs_Per_MInst': f"{r['pim_reqs_per_minst']:.1f}" if k != 'baseline' else "0.0",
                 'IsoTgt_Host_IPC': f"{r['iso_tgt_ipc']:.4f}",
                 'IsoTgt_Slowdown_Pct': f"{r['iso_tgt_slowdown']:.2f}",
                 'Host_BW_GBps': f"{r['host_bw_gbps']:.3f}",
@@ -1099,14 +1118,14 @@ def main():
         f"PIM-Only={pim_only_completion} ticks ({pim_only_completion * tck_ns / 1e6:.4f} ms) | "
         f"PIM-Only Cmds(PIM-ACT={pim_only_metrics['total_pim_acts']}, PIMRowPREA={pim_only_metrics['total_pim_row_preas']}, RefPREA={pim_only_metrics['total_refresh_preas']}, Stall={pim_only_metrics['total_prea_stalls']})"
     )
-    report_lines.append("=" * 290)
+    report_lines.append("=" * 308)
     report_lines.append(
-        f"{'Scheduling Policy':<31} | {'Host IPC':<9} | {'Slowdown':<8} | {'WinSlow':<8} | {'IsoSlow':<8} | {'Wt Spd':<8} | "
+        f"{'Scheduling Policy':<31} | {'Host IPC':<9} | {'Slowdown':<8} | {'WinSlow':<8} | {'TailWin':<8} | {'IsoSlow':<8} | {'Wt Spd':<8} | "
         f"{'HostLat':<8} | {'PIMLat':<8} | {'PIM BW':<10} | {'ActPIM BW':<10} | "
         f"{'ModePRA':<7} | {'RowPRA':<7} | {'RefPRA':<7} | {'StallCyc':<9} | "
-        f"{'PIMStart':<8} | {'Job0Comp':<8} | {'SteadyMn':<8} | {'MaxJob':<8} | {'Jobs':<5} | {'MJob':<4} | {'Max/Tgt':<8} | {'Miss':<5} | {'PIMSlow':<8}"
+        f"{'PIMStart':<8} | {'Job0Comp':<8} | {'SteadyMn':<8} | {'MaxJob':<8} | {'Jobs':<5} | {'PIM/M':<7} | {'MJob':<4} | {'Max/Tgt':<8} | {'Miss':<5} | {'PIMSlow':<8}"
     )
-    report_lines.append("-" * 290)
+    report_lines.append("-" * 308)
 
     summary_csv_rows = []
     channel_csv_rows = []
@@ -1138,8 +1157,12 @@ def main():
             win_host_ipc = 0.0
             base_win_ipc = 0.0
             win_slowdown = 0.0
+            tail_win_slowdown = 0.0
             job0_win_slowdown = 0.0
             win_slowdown_str = "0.00%   "
+            tail_win_str = "0.00%   "
+            pim_minst_val = 0.0
+            pim_minst_str = "N/A    "
             iso_slowdown_str = "0.00%   "
             win_host_bw_val = 0.0
             wspeedup = 1.0
@@ -1177,9 +1200,14 @@ def main():
             base_win_ipc = sum(c[key]['base_win_ipc'] for c in all_mix_comps) / num_mixes
             win_sds = [c[key]['win_slowdown'] for c in all_mix_comps if c[key]['win_slowdown'] is not None]
             win_slowdown = (sum(win_sds) / len(win_sds)) if len(win_sds) == len(all_mix_comps) else None
+            tail_sds = [c[key]['tail_win_slowdown'] for c in all_mix_comps if c[key]['tail_win_slowdown'] is not None]
+            tail_win_slowdown = (sum(tail_sds) / len(tail_sds)) if len(tail_sds) == len(all_mix_comps) else None
             j0_sds = [c[key]['job0_win_slowdown'] for c in all_mix_comps if c[key]['job0_win_slowdown'] is not None]
             job0_win_slowdown = (sum(j0_sds) / len(j0_sds)) if len(j0_sds) == len(all_mix_comps) else None
             win_slowdown_str = f"{win_slowdown:5.2f}% " if win_slowdown is not None else "N/A     "
+            tail_win_str = f"{tail_win_slowdown:5.2f}% " if tail_win_slowdown is not None else "N/A     "
+            pim_minst_val = sum(c[key]['pim_reqs_per_minst'] for c in all_mix_comps) / num_mixes
+            pim_minst_str = f"{pim_minst_val:7.1f}"
             iso_slowdown_str = f"{iso_tgt_slowdown:5.2f}% "
             win_host_bw_val = sum(c[key]['win_host_bw_gbps'] for c in all_mix_comps) / num_mixes
             wspeedup = sum(c[key]['wspeedup'] for c in all_mix_comps) / num_mixes
@@ -1225,10 +1253,10 @@ def main():
             serial_gain_flag = False
 
         report_lines.append(
-            f"{exp['name']:<31} | {host_ipc:9.4f} | {slowdown_str:<8} | {win_slowdown_str:<8} | {iso_slowdown_str:<8} | {wspeedup_str:<8} | "
+            f"{exp['name']:<31} | {host_ipc:9.4f} | {slowdown_str:<8} | {win_slowdown_str:<8} | {tail_win_str:<8} | {iso_slowdown_str:<8} | {wspeedup_str:<8} | "
             f"{host_lat_val:5.1f}ns  | {pim_lat_str:<8} | {pim_bw_str:<10} | {act_bw_str:<10} | "
             f"{preas:<7} | {pim_row_preas:<7} | {refresh_preas:<7} | {prea_stalls:<9} | "
-            f"{pim_start_str:<8} | {pim_comp_str:<8} | {pim_steady_str:<8} | {pim_max_job_str:<8} | {pim_jobs_str:<5} | {pim_missed_jobs_str:<4} | {comp_tgt_str:<8} | {miss_str:<5} | {pim_slow_str:<8}"
+            f"{pim_start_str:<8} | {pim_comp_str:<8} | {pim_steady_str:<8} | {pim_max_job_str:<8} | {pim_jobs_str:<5} | {pim_minst_str:<7} | {pim_missed_jobs_str:<4} | {comp_tgt_str:<8} | {miss_str:<5} | {pim_slow_str:<8}"
         )
 
         summary_csv_rows.append({
@@ -1240,7 +1268,9 @@ def main():
             'Win_Host_IPC': f"{win_host_ipc:.4f}" if key != 'baseline' else "0.0000",
             'Base_Win_Host_IPC': f"{base_win_ipc:.4f}" if key != 'baseline' else "0.0000",
             'Win_Slowdown_Pct': (f"{win_slowdown:.2f}" if win_slowdown is not None else "N/A") if key != 'baseline' else "0.00",
+            'Tail_Win_Slowdown_Pct': (f"{tail_win_slowdown:.2f}" if tail_win_slowdown is not None else "N/A") if key != 'baseline' else "0.00",
             'Job0_Win_Slowdown_Pct': (f"{job0_win_slowdown:.2f}" if job0_win_slowdown is not None else "N/A") if key != 'baseline' else "0.00",
+            'PIM_Reqs_Per_MInst': f"{pim_minst_val:.1f}" if key != 'baseline' else "0.0",
             'IsoTgt_Host_IPC': f"{iso_tgt_ipc:.4f}",
             'IsoTgt_Slowdown_Pct': f"{iso_tgt_slowdown:.2f}",
             'Host_BW_GBps': f"{host_bw_val:.3f}",
@@ -1305,7 +1335,7 @@ def main():
                 'PIM_Hit_Rate_Pct': f"{(sum(c[key]['ch_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}"
             })
 
-    report_lines.append("=" * 290)
+    report_lines.append("=" * 308)
 
     summary_txt = '\n'.join(report_lines)
     print("\n" + summary_txt)
@@ -1320,7 +1350,7 @@ def main():
     with open(summary_csv_path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
             'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct', 'Weighted_Speedup',
-            'Win_Host_IPC', 'Base_Win_Host_IPC', 'Win_Slowdown_Pct', 'Job0_Win_Slowdown_Pct',
+            'Win_Host_IPC', 'Base_Win_Host_IPC', 'Win_Slowdown_Pct', 'Tail_Win_Slowdown_Pct', 'Job0_Win_Slowdown_Pct', 'PIM_Reqs_Per_MInst',
             'IsoTgt_Host_IPC', 'IsoTgt_Slowdown_Pct',
             'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_Requests', 'PIM_Jobs_Done', 'PIM_Max_Job_Ticks', 'Missed_Jobs', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
             'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PIM_Speedup',
@@ -1351,7 +1381,7 @@ def main():
         with open(per_mix_csv_path, 'w', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=[
                 'Mix', 'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct',
-                'Weighted_Speedup', 'Win_Host_IPC', 'Base_Win_Host_IPC', 'Win_Slowdown_Pct', 'Job0_Win_Slowdown_Pct',
+                'Weighted_Speedup', 'Win_Host_IPC', 'Base_Win_Host_IPC', 'Win_Slowdown_Pct', 'Tail_Win_Slowdown_Pct', 'Job0_Win_Slowdown_Pct', 'PIM_Reqs_Per_MInst',
                 'IsoTgt_Host_IPC', 'IsoTgt_Slowdown_Pct',
                 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_Jobs_Done', 'PIM_Max_Job_Ticks', 'Missed_Jobs', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
                 'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PIM_Speedup',

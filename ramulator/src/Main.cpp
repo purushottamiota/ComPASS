@@ -98,6 +98,8 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     ScalarStat iso_tgt_cpu_cycles;
     ScalarStat iso_tgt_dram_cycles;
     ScalarStat iso_tgt_total_insts;
+    ScalarStat all_cores_active_dram_cycles;
+    ScalarStat capped_host_instructions;
     pim_win_cpu_cycles.name("pim_win_cpu_cycles").desc("CPU cycles elapsed at PIM completion").precision(0);
     pim_win_dram_cycles.name("pim_win_dram_cycles").desc("DRAM cycles elapsed at PIM completion").precision(0);
     pim_win_total_insts.name("pim_win_total_insts").desc("Aggregate CPU instructions retired at PIM completion").precision(0);
@@ -107,6 +109,8 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     iso_tgt_cpu_cycles.name("iso_tgt_cpu_cycles").desc("CPU cycles elapsed at iso-target cycle").precision(0);
     iso_tgt_dram_cycles.name("iso_tgt_dram_cycles").desc("DRAM cycles elapsed at iso-target cycle").precision(0);
     iso_tgt_total_insts.name("iso_tgt_total_insts").desc("Aggregate CPU instructions retired at iso-target cycle").precision(0);
+    all_cores_active_dram_cycles.name("all_cores_active_dram_cycles").desc("Last post-warmup DRAM cycle where all cores remained below expected_limit_insts").precision(0);
+    capped_host_instructions.name("capped_host_instructions").desc("Total host instructions capped at expected_limit_insts per core").precision(0);
     std::vector<std::unique_ptr<ScalarStat>> pim_win_insts_core;
     std::vector<std::unique_ptr<ScalarStat>> iso_tgt_insts_core;
     for (unsigned int c = 0; c < proc.cores.size(); c++) {
@@ -247,6 +251,19 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
         long d_ccyc = cur_ccyc - prev_cpu_cyc;
         prev_capped_insts = cur_insts;
         prev_cpu_cyc = cur_ccyc;
+
+        bool all_below_limit = true;
+        for (unsigned int c = 0; c < proc.cores.size(); c++) {
+            long lim = proc.cores[c]->expected_limit_insts;
+            if (lim > 0 && proc.cores[c]->get_insts() >= lim) {
+                all_below_limit = false;
+                break;
+            }
+        }
+        if (all_below_limit) {
+            all_cores_active_dram_cycles = dcyc;
+        }
+        capped_host_instructions = cur_insts;
 
         if (pim_active) {
             bool active_now = memory.pim_any_active_job();

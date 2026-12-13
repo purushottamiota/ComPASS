@@ -317,6 +317,11 @@ public:
     vector<bool> rank_in_pim_mode;
     vector<bool> bg_in_pim_mode; // Substrate 1: 4 BGs/rank mode-tracking interface (ComPASS Sec 4.5)
     vector<long> rank_active_pim_row;
+    bool channel_in_pim_mode = false;
+    long channel_active_pim_row = -1;
+    bool pim_scope_per_rank = false;
+    bool channel_switch_in_progress = false;
+    bool channel_switch_target_pim = false;
     vector<vector<long>> bank_pim_cas_ready;
     long max_job_ticks_val = 0;
     long pim_steady_ticks_sum = 0;
@@ -367,20 +372,36 @@ public:
         return max(0, rank_id) * 4 + bg;
     }
 
+    bool channel_has_open_bank() const {
+        return node_has_open_bank(channel);
+    }
+
+    bool channel_has_actq() const {
+        return !actq.q.empty();
+    }
+
     bool needs_mode_switch_prea(const Request& r) const {
-        int rank_id = r.addr_vec[int(T::Level::Rank)];
-        if (rank_id < 0 || rank_id >= (int)rank_in_pim_mode.size()) return false;
-        return rank_in_pim_mode[rank_id] != r.is_pim_req();
+        if (pim_scope_per_rank) {
+            int rank_id = r.addr_vec[int(T::Level::Rank)];
+            if (rank_id < 0 || rank_id >= (int)rank_in_pim_mode.size()) return false;
+            return rank_in_pim_mode[rank_id] != r.is_pim_req();
+        }
+        return channel_in_pim_mode != r.is_pim_req();
     }
 
     bool needs_pim_row_switch_prea(const Request& r) const {
         if (!r.is_pim_req()) return false;
-        int rank_id = r.addr_vec[int(T::Level::Rank)];
-        if (rank_id < 0 || rank_id >= (int)rank_in_pim_mode.size()) return false;
-        if (!rank_in_pim_mode[rank_id]) return false;
-        if (rank_id >= (int)rank_active_pim_row.size() || rank_active_pim_row[rank_id] < 0) return false;
+        if (pim_scope_per_rank) {
+            int rank_id = r.addr_vec[int(T::Level::Rank)];
+            if (rank_id < 0 || rank_id >= (int)rank_in_pim_mode.size()) return false;
+            if (!rank_in_pim_mode[rank_id]) return false;
+            if (rank_id >= (int)rank_active_pim_row.size() || rank_active_pim_row[rank_id] < 0) return false;
+            long row_id = r.addr_vec[int(T::Level::Row)];
+            return (row_id != rank_active_pim_row[rank_id]) && rank_has_open_bank(rank_id);
+        }
+        if (!channel_in_pim_mode || channel_active_pim_row < 0) return false;
         long row_id = r.addr_vec[int(T::Level::Row)];
-        return (row_id != rank_active_pim_row[rank_id]) && rank_has_open_bank(rank_id);
+        return (row_id != channel_active_pim_row) && channel_has_open_bank();
     }
 
     bool node_has_open_bank(const DRAM<T>* node) const {
@@ -416,11 +437,47 @@ public:
         return false;
     }
 
+    bool pick_channel_prea_addr(const Request& r, vector<int>& out_vec) {
+        int num_ranks = (int)channel->children.size();
+        int pref_r = r.addr_vec[int(T::Level::Rank)];
+        vector<int> cand_ranks;
+        if (pref_r >= 0 && pref_r < num_ranks) cand_ranks.push_back(pref_r);
+        for (int rank_idx = 0; rank_idx < num_ranks; ++rank_idx) {
+            if (rank_idx != pref_r) cand_ranks.push_back(rank_idx);
+        }
+        for (int rank_idx : cand_ranks) {
+            if (!rank_has_open_bank(rank_idx)) continue;
+            vector<int> test_vec = r.addr_vec;
+            test_vec[int(T::Level::Rank)] = rank_idx;
+            if (is_ready(get_prea_cmd<T>(), test_vec)) {
+                out_vec = test_vec;
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool get_mode_aware_cmd(list<Request>::iterator it, typename T::Command& out_cmd, bool& out_is_hit) {
+        if (!pim_scope_per_rank && channel_switch_in_progress && (it->is_pim_req() != channel_switch_target_pim)) {
+            return false;
+        }
         if (needs_mode_switch_prea(*it) || needs_pim_row_switch_prea(*it)) {
-            int rank_id = it->addr_vec[int(T::Level::Rank)];
-            if (rank_has_actq(rank_id)) return false;
-            out_cmd = rank_has_open_bank(rank_id) ? get_prea_cmd<T>() : get_first_cmd(it);
+            if (pim_scope_per_rank) {
+                int rank_id = it->addr_vec[int(T::Level::Rank)];
+                if (rank_has_actq(rank_id)) return false;
+                out_cmd = rank_has_open_bank(rank_id) ? get_prea_cmd<T>() : get_first_cmd(it);
+                out_is_hit = false;
+                return is_ready(out_cmd, it->addr_vec);
+            }
+            if (channel_has_actq()) return false;
+            if (channel_has_open_bank()) {
+                vector<int> dummy_vec;
+                if (!pick_channel_prea_addr(*it, dummy_vec)) return false;
+                out_cmd = get_prea_cmd<T>();
+                out_is_hit = false;
+                return true;
+            }
+            out_cmd = get_first_cmd(it);
             out_is_hit = false;
             return is_ready(out_cmd, it->addr_vec);
         }
@@ -569,6 +626,7 @@ public:
         typename T::Command best_other_cmd = T::Command::MAX;
         for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
             if (!it->is_pim_req()) continue;
+            if (!pim_scope_per_rank && channel_switch_in_progress && (it->is_pim_req() != channel_switch_target_pim)) continue;
             int r_id = it->addr_vec[int(T::Level::Rank)];
             if (r_id >= 0 && r_id < 32 && (avoid_rank_mask & (1u << r_id))) continue;
             typename T::Command c = T::Command::MAX;
@@ -605,6 +663,7 @@ public:
     bool find_safe_no_prea_req(Queue* queue, list<Request>::iterator& out_req, typename T::Command& out_cmd,
                                bool require_hit = false, int avoid_bg = -1, unsigned int avoid_rank_mask = 0) {
         if (!queue || queue->q.empty()) return false;
+        if (!pim_scope_per_rank && channel_switch_in_progress) return false;
 
         list<Request>::iterator best_hit = queue->q.end();
         list<Request>::iterator best_other = queue->q.end();
@@ -1117,15 +1176,28 @@ public:
         }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
+        string scope_str = configs["pim_scope"];
+        if (scope_str == "rank") {
+            pim_scope_per_rank = true;
+        } else if (scope_str == "eblc_rank") {
+            pim_scope_per_rank = (policy_type == PolicyType::E_BLC);
+        } else {
+            pim_scope_per_rank = false;
+        }
         // Gate 1 evidence: print the quota parameters actually in force for this channel
-        printf("[BLC-CONFIG] ch=%d policy=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g\n",
-               (int)channel->id, pol_str.c_str(), (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
+        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g\n",
+               (int)channel->id, pol_str.c_str(), pim_scope_per_rank ? "rank" : "channel",
+               (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
                (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle);
 
         int init_ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
         int init_banks = channel->spec->org_entry.count[int(T::Level::Bank)];
         int eff_ranks = init_ranks > 0 ? init_ranks : 1;
         int eff_banks = init_banks > 0 ? init_banks : 1;
+        channel_in_pim_mode = false;
+        channel_active_pim_row = -1;
+        channel_switch_in_progress = false;
+        channel_switch_target_pim = false;
         rank_in_pim_mode.assign(eff_ranks, false);
         bg_in_pim_mode.assign(eff_ranks * 4, false);
         rank_active_pim_row.assign(eff_ranks, -1);
@@ -1307,6 +1379,12 @@ public:
         if (warmup_complete && !post_warmup_reset_done) {
             post_warmup_reset_done = true;
             post_warmup_start_clk = clk - 1;
+            channel_in_pim_mode = false;
+            channel_active_pim_row = -1;
+            channel_switch_in_progress = false;
+            channel_switch_target_pim = false;
+            fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), false);
+            fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), false);
             pim_win_channel_captured = false;
             iso_tgt_channel_captured = false;
             tb_pim_turn = true;
@@ -1549,25 +1627,40 @@ public:
                 return has_started_pim_in_q(&pim_q);
             };
             auto count_host_in_flight = [&]() {
-                int cnt = (int)turn_started_host_lines.size();
-                auto in_lines = [&](int rt, long line) {
-                    for (const auto& entry : turn_started_host_lines) {
-                        if (entry.first == rt && entry.second == line) return true;
-                    }
-                    return false;
-                };
-                auto add_q = [&](const Queue& q, bool is_actq) {
-                    for (const auto& r : q.q) {
-                        if (r.is_pim_req()) continue;
-                        if (!is_actq && r.is_first_command && r.first_cmd_clk < 0) continue;
-                        if (in_lines(int(r.type), r.addr & ~63L)) continue;
-                        cnt++;
-                    }
-                };
-                add_q(readq, false);
-                add_q(writeq, false);
-                add_q(actq, true);
+                // Count in-flight/paired 32B host bursts so (consecutive_host + in_flight_host) aligns 1:1 with P_limit bursts
+                int cnt = 0;
+                for (const auto& r : readq.q) {
+                    if (!r.is_pim_req() && !r.is_blp_bypass && is_started_or_paired(r)) cnt++;
+                }
+                for (const auto& r : writeq.q) {
+                    if (!r.is_pim_req() && !r.is_blp_bypass && is_started_or_paired(r)) cnt++;
+                }
+                for (const auto& r : actq.q) {
+                    if (!r.is_pim_req() && !r.is_blp_bypass) cnt++;
+                }
                 return cnt;
+            };
+            auto ready_host_rank_mask = [&](Queue* q, bool allow_sw) {
+                unsigned int mask = 0;
+                for (const auto& r : actq.q) {
+                    if (!r.is_pim_req()) {
+                        int r_id = r.addr_vec[int(T::Level::Rank)];
+                        if (r_id >= 0 && r_id < 32) mask |= (1u << r_id);
+                    }
+                }
+                if (q && !q->q.empty()) {
+                    for (auto it = q->q.begin(); it != q->q.end(); ++it) {
+                        if (it->is_pim_req()) continue;
+                        if (!allow_sw && (needs_mode_switch_prea(*it) || needs_pim_row_switch_prea(*it))) continue;
+                        typename T::Command hc = T::Command::MAX;
+                        bool hhit = false;
+                        if (get_mode_aware_cmd(it, hc, hhit)) {
+                            int r_id = it->addr_vec[int(T::Level::Rank)];
+                            if (r_id >= 0 && r_id < 32) mask |= (1u << r_id);
+                        }
+                    }
+                }
+                return mask;
             };
             auto has_pending_same_mode_host = [&](Queue* q) {
                 if (q) {
@@ -1598,7 +1691,8 @@ public:
                 if (find_best_req(hostq, best_r, best_c, false, -1L)) {
                     queue = hostq; req = best_r; cmd = best_c; is_valid_req = true;
                 } else if (warmup_complete && write_mode && pim_enabled &&
-                           find_best_pim_req(&readq, best_r, best_c, queue_rank_mask(&writeq))) {
+                           find_best_pim_req(&readq, best_r, best_c,
+                                             (!pim_scope_per_rank && !channel_switch_in_progress && !writeq.q.empty()) ? ~0u : queue_rank_mask(&writeq))) {
                     queue = &readq; req = best_r; cmd = best_c; is_valid_req = true;
                 }
             }
@@ -1608,7 +1702,7 @@ public:
                 int active_in_readq = 0;
                 unsigned int active_batch_ranks = 0;
                 for (const auto& r : readq.q) {
-                    if (r.batch_id == current_batch_id) {
+                    if (current_batch_id > 0 && r.batch_id == current_batch_id) {
                         active_in_readq++;
                         int r_id = r.addr_vec[int(T::Level::Rank)];
                         if (r_id >= 0 && r_id < 32) active_batch_ranks |= (1u << r_id);
@@ -1636,7 +1730,7 @@ public:
 
                 if (hostq == &readq && batch_remaining > 0) {
                     for (auto it = readq.q.begin(); it != readq.q.end(); ++it) {
-                        if (it->batch_id != current_batch_id) continue;
+                        if (current_batch_id <= 0 || it->batch_id != current_batch_id) continue;
                         typename T::Command c = T::Command::MAX;
                         bool hit = false;
                         if (get_mode_aware_cmd(it, c, hit)) {
@@ -1667,7 +1761,10 @@ public:
                         if (find_best_req(hostq, best_r, best_c, false, -1L)) {
                             queue = hostq; req = best_r; cmd = best_c; is_valid_req = true;
                         } else if (pim_enabled &&
-                                   find_best_pim_req(&readq, best_r, best_c, queue_rank_mask(&writeq) | active_batch_ranks)) {
+                                   find_best_pim_req(&readq, best_r, best_c,
+                                                     (!pim_scope_per_rank && !channel_switch_in_progress && (!writeq.q.empty() || active_batch_ranks))
+                                                         ? ~0u
+                                                         : (queue_rank_mask(&writeq) | active_batch_ranks))) {
                             queue = &readq; req = best_r; cmd = best_c; is_valid_req = true;
                         }
                     }
@@ -1739,7 +1836,7 @@ public:
                         queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
                     } else if (!draining_pim) {
                         unsigned int pim_mask = queue_rank_mask(&pim_q);
-                        if (find_safe_no_prea_req(hostq, host_req, host_cmd, true, -1, pim_mask)) {
+                        if (find_safe_no_prea_req(hostq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask)) {
                             queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
                             is_blp_bypass_cmd = true;
                         }
@@ -1759,10 +1856,13 @@ public:
                         queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
                     } else if (hostq->q.empty() && find_best_req(altq, host_req, host_cmd, pref_same, -1, 0, false, allow_sw_altq)) {
                         queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                    } else if (pim_enabled && !pim_idle &&
-                               find_safe_no_prea_req(&pim_q, pim_req, pim_cmd, true, -1, queue_rank_mask(hostq) | queue_rank_mask(altq))) {
-                        queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                        is_blp_bypass_cmd = true;
+                    } else if (pim_enabled && !pim_idle) {
+                        unsigned int avoid_mask = ready_host_rank_mask(hostq, allow_sw_hostq);
+                        if (hostq->q.empty()) avoid_mask |= ready_host_rank_mask(altq, allow_sw_altq);
+                        if (find_safe_no_prea_req(&pim_q, pim_req, pim_cmd, true, -1, avoid_mask)) {
+                            queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
+                            is_blp_bypass_cmd = true;
+                        }
                     }
                 }
             }
@@ -1880,12 +1980,31 @@ public:
                 pim_row_prea_count++;
             }
             last_mode_or_pim_prea_clk = clk;
-            issue_cmd(cmd, get_addr_vec(cmd, req));
-            int r_id = req->addr_vec[int(T::Level::Rank)];
+            vector<int> prea_addr = get_addr_vec(cmd, req);
+            if (!pim_scope_per_rank) {
+                vector<int> ch_prea_addr;
+                if (pick_channel_prea_addr(*req, ch_prea_addr)) {
+                    prea_addr = ch_prea_addr;
+                }
+            }
+            issue_cmd(cmd, prea_addr);
+            int r_id = prea_addr[int(T::Level::Rank)];
             if (r_id >= 0 && r_id < (int)rank_in_pim_mode.size()) {
                 rank_in_pim_mode[r_id] = req->is_pim_req();
                 for (int bg = 0; bg < 4; ++bg) {
                     bg_in_pim_mode[r_id * 4 + bg] = req->is_pim_req();
+                }
+            }
+            if (!pim_scope_per_rank) {
+                if (channel_has_open_bank()) {
+                    channel_switch_in_progress = true;
+                    channel_switch_target_pim = req->is_pim_req();
+                } else {
+                    channel_in_pim_mode = req->is_pim_req();
+                    channel_active_pim_row = -1;
+                    channel_switch_in_progress = false;
+                    fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), req->is_pim_req());
+                    fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), req->is_pim_req());
                 }
             }
             return;
@@ -1994,11 +2113,24 @@ public:
         if (queue != &otherq && queue != &actq) {
             int r_id = req->addr_vec[int(T::Level::Rank)];
             int b_id = req->addr_vec[int(T::Level::Bank)];
-            if (r_id >= 0 && r_id < (int)rank_in_pim_mode.size()) {
-                rank_in_pim_mode[r_id] = req->is_pim_req();
-                int bg_idx = bg_index(r_id, b_id);
-                if (bg_idx >= 0 && bg_idx < (int)bg_in_pim_mode.size()) {
-                    bg_in_pim_mode[bg_idx] = req->is_pim_req();
+            if (pim_scope_per_rank) {
+                if (r_id >= 0 && r_id < (int)rank_in_pim_mode.size()) {
+                    rank_in_pim_mode[r_id] = req->is_pim_req();
+                    int bg_idx = bg_index(r_id, b_id);
+                    if (bg_idx >= 0 && bg_idx < (int)bg_in_pim_mode.size()) {
+                        bg_in_pim_mode[bg_idx] = req->is_pim_req();
+                    }
+                }
+            } else {
+                channel_in_pim_mode = req->is_pim_req();
+                fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), req->is_pim_req());
+                fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), req->is_pim_req());
+                if (req->is_pim_req()) {
+                    if (channel->spec->is_opening(cmd)) {
+                        channel_active_pim_row = req->addr_vec[int(T::Level::Row)];
+                    }
+                } else {
+                    channel_active_pim_row = -1;
                 }
             }
         }
@@ -2014,11 +2146,11 @@ public:
             return;
         }
 
-        // CAS turn-quota & epoch accounting (count once per 64B host cache line or PIM request on terminal CAS)
+        // CAS turn-quota & epoch accounting (symmetric 32B burst granularity: N_limit vs P_limit)
         if (warmup_complete && queue != &otherq) {
             if (req->is_pim_req()) {
                 if (tb_pim_turn && !req->is_blp_bypass) consecutive_pim++;
-            } else if (!req->is_blp_bypass && !req->is_line_first_half) {
+            } else if (!req->is_blp_bypass) {
                 if (!tb_pim_turn && !pim_job_paused) {
                     consecutive_host++;
                     epoch_host_served++;
@@ -2041,7 +2173,7 @@ public:
         }
 
 
-        if (policy_type == PolicyType::BATCH && req->batch_id == current_batch_id &&
+        if (policy_type == PolicyType::BATCH && current_batch_id > 0 && req->batch_id == current_batch_id &&
             (req->type == Request::Type::READ || req->type == Request::Type::PIM_READ) && batch_remaining > 0) {
             batch_remaining--;
         }
@@ -2202,6 +2334,15 @@ private:
         if (cmd == get_prea_cmd<T>()) {
             if (r_id >= 0 && r_id < (int)rank_active_pim_row.size()) {
                 rank_active_pim_row[r_id] = -1;
+            }
+            if (!pim_scope_per_rank && !channel_has_open_bank()) {
+                channel_active_pim_row = -1;
+                if (channel_switch_in_progress) {
+                    channel_in_pim_mode = channel_switch_target_pim;
+                    channel_switch_in_progress = false;
+                    fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), channel_in_pim_mode);
+                    fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), channel_in_pim_mode);
+                }
             }
             if (r_id >= 0 && r_id < (int)bank_pim_cas_ready.size()) {
                 fill(bank_pim_cas_ready[r_id].begin(), bank_pim_cas_ready[r_id].end(), 0L);
