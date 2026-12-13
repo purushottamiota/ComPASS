@@ -634,6 +634,29 @@ public:
         return true;
     }
 
+    bool pim_any_active_job() const
+    {
+        for (auto ctrl : ctrls) {
+            if (ctrl->pim_enabled && ctrl->total_pim_work > 0 && ctrl->pim_t0 >= 0 &&
+                !ctrl->pim_job_paused && (ctrl->pim_streaming || ctrl->pim_gen.pim_work_completed < ctrl->total_pim_work)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    long min_pim_jobs_done() const
+    {
+        long min_jobs = -1;
+        for (auto ctrl : ctrls) {
+            if (ctrl->pim_enabled && ctrl->total_pim_work > 0) {
+                long j = (long)ctrl->pim_jobs_done.value();
+                if (min_jobs < 0 || j < min_jobs) min_jobs = j;
+            }
+        }
+        return (min_jobs < 0) ? 0 : min_jobs;
+    }
+
     long dram_cycles() const
     {
         return (long)num_dram_cycles.value();

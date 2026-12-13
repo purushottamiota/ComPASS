@@ -92,12 +92,18 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     ScalarStat pim_win_cpu_cycles;
     ScalarStat pim_win_dram_cycles;
     ScalarStat pim_win_total_insts;
+    ScalarStat pim_steady_win_cpu_cycles;
+    ScalarStat pim_steady_win_dram_cycles;
+    ScalarStat pim_steady_win_insts;
     ScalarStat iso_tgt_cpu_cycles;
     ScalarStat iso_tgt_dram_cycles;
     ScalarStat iso_tgt_total_insts;
     pim_win_cpu_cycles.name("pim_win_cpu_cycles").desc("CPU cycles elapsed at PIM completion").precision(0);
     pim_win_dram_cycles.name("pim_win_dram_cycles").desc("DRAM cycles elapsed at PIM completion").precision(0);
     pim_win_total_insts.name("pim_win_total_insts").desc("Aggregate CPU instructions retired at PIM completion").precision(0);
+    pim_steady_win_cpu_cycles.name("pim_steady_win_cpu_cycles").desc("Active steady-state PIM (jobs >= 1) CPU cycles").precision(0);
+    pim_steady_win_dram_cycles.name("pim_steady_win_dram_cycles").desc("Active steady-state PIM (jobs >= 1) DRAM cycles").precision(0);
+    pim_steady_win_insts.name("pim_steady_win_insts").desc("Active steady-state PIM (jobs >= 1) capped host instructions").precision(0);
     iso_tgt_cpu_cycles.name("iso_tgt_cpu_cycles").desc("CPU cycles elapsed at iso-target cycle").precision(0);
     iso_tgt_dram_cycles.name("iso_tgt_dram_cycles").desc("DRAM cycles elapsed at iso-target cycle").precision(0);
     iso_tgt_total_insts.name("iso_tgt_total_insts").desc("Aggregate CPU instructions retired at iso-target cycle").precision(0);
@@ -111,9 +117,28 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
         its->name("iso_tgt_insts_core_" + std::to_string(c)).desc("Core instructions at iso-target cycle").precision(0);
         iso_tgt_insts_core.push_back(std::move(its));
     }
+    const int WIN_JOBS = 16;
+    std::vector<std::unique_ptr<ScalarStat>> win_job_start_dcyc;
+    std::vector<std::unique_ptr<ScalarStat>> win_job_end_dcyc;
+    std::vector<std::unique_ptr<ScalarStat>> win_job_insts;
+    std::vector<std::unique_ptr<ScalarStat>> win_job_cpu_cycles;
+    for (int j = 0; j < WIN_JOBS; j++) {
+        std::unique_ptr<ScalarStat> js(new ScalarStat());
+        js->name("win_job_start_dcyc_" + std::to_string(j)).desc("Start DRAM cycle of PIM job").precision(0);
+        win_job_start_dcyc.push_back(std::move(js));
+        std::unique_ptr<ScalarStat> je(new ScalarStat());
+        je->name("win_job_end_dcyc_" + std::to_string(j)).desc("End DRAM cycle of PIM job").precision(0);
+        win_job_end_dcyc.push_back(std::move(je));
+        std::unique_ptr<ScalarStat> ji(new ScalarStat());
+        ji->name("win_job_insts_" + std::to_string(j)).desc("Host instructions retired during PIM job").precision(0);
+        win_job_insts.push_back(std::move(ji));
+        std::unique_ptr<ScalarStat> jc(new ScalarStat());
+        jc->name("win_job_cpu_cycles_" + std::to_string(j)).desc("CPU cycles elapsed during PIM job").precision(0);
+        win_job_cpu_cycles.push_back(std::move(jc));
+    }
     std::vector<std::unique_ptr<ScalarStat>> win_chk_insts;
     std::vector<std::unique_ptr<ScalarStat>> win_chk_cpu_cycles;
-    for (long t = 50000; t <= 3000000; t += 50000) {
+    for (long t = 50000; t <= 8000000; t += 50000) {
         std::unique_ptr<ScalarStat> wis(new ScalarStat());
         wis->name("win_chk_insts_" + std::to_string(t)).desc("Aggregate instructions at DRAM checkpoint").precision(0);
         win_chk_insts.push_back(std::move(wis));
@@ -161,6 +186,16 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     bool pim_win_captured = false;
     bool iso_tgt_captured = false;
     long last_chk_dcyc = 0;
+    long prev_capped_insts = 0;
+    long prev_cpu_cyc = 0;
+    bool in_job_win = false;
+    long job_win_id = 0;
+    long job_win_start_dcyc = 0;
+    long job_win_insts = 0;
+    long job_win_ccyc = 0;
+    long steady_win_insts_acc = 0;
+    long steady_win_ccyc_acc = 0;
+    long steady_win_dcyc_acc = 0;
     for (long i = 0; ; i++) {
         bool exited = false;
         if (((i % tick_mult) % mem_tick) == 0) { // When the CPU is ticked cpu_tick times,
@@ -206,11 +241,51 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
         };
 
         long dcyc = memory.dram_cycles();
+        long cur_insts = sum_capped_insts();
+        long cur_ccyc = (long)proc.cpu_cycles.value();
+        long d_insts = cur_insts - prev_capped_insts;
+        long d_ccyc = cur_ccyc - prev_cpu_cyc;
+        prev_capped_insts = cur_insts;
+        prev_cpu_cyc = cur_ccyc;
+
+        if (pim_active) {
+            bool active_now = memory.pim_any_active_job();
+            long min_done = memory.min_pim_jobs_done();
+            if (in_job_win) {
+                job_win_insts += d_insts;
+                job_win_ccyc += d_ccyc;
+                if (min_done > job_win_id || !active_now) {
+                    if (job_win_id >= 0 && job_win_id < WIN_JOBS) {
+                        *(win_job_start_dcyc[job_win_id]) = job_win_start_dcyc;
+                        *(win_job_end_dcyc[job_win_id]) = dcyc;
+                        *(win_job_insts[job_win_id]) = job_win_insts;
+                        *(win_job_cpu_cycles[job_win_id]) = job_win_ccyc;
+                    }
+                    if (job_win_id >= 1) {
+                        steady_win_insts_acc += job_win_insts;
+                        steady_win_ccyc_acc += job_win_ccyc;
+                        steady_win_dcyc_acc += (dcyc - job_win_start_dcyc);
+                        pim_steady_win_insts = steady_win_insts_acc;
+                        pim_steady_win_cpu_cycles = steady_win_ccyc_acc;
+                        pim_steady_win_dram_cycles = steady_win_dcyc_acc;
+                    }
+                    in_job_win = false;
+                }
+            }
+            if (!in_job_win && active_now) {
+                in_job_win = true;
+                job_win_id = min_done;
+                job_win_start_dcyc = dcyc;
+                job_win_insts = 0;
+                job_win_ccyc = 0;
+            }
+        }
+
         if (pim_active && !pim_win_captured && memory.pim_all_done()) {
             pim_win_captured = true;
             pim_win_cpu_cycles = proc.cpu_cycles.value();
             pim_win_dram_cycles = dcyc;
-            pim_win_total_insts = sum_capped_insts();
+            pim_win_total_insts = cur_insts;
             for (unsigned int c = 0; c < proc.cores.size(); c++) {
                 *(pim_win_insts_core[c]) = capped_core_insts(c);
             }
@@ -219,17 +294,17 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
             iso_tgt_captured = true;
             iso_tgt_cpu_cycles = proc.cpu_cycles.value();
             iso_tgt_dram_cycles = dcyc;
-            iso_tgt_total_insts = sum_capped_insts();
+            iso_tgt_total_insts = cur_insts;
             for (unsigned int c = 0; c < proc.cores.size(); c++) {
                 *(iso_tgt_insts_core[c]) = capped_core_insts(c);
             }
         }
-        if (dcyc > last_chk_dcyc && dcyc <= 3000000 && (dcyc % 50000) == 0) {
+        if (dcyc > last_chk_dcyc && dcyc <= 8000000 && (dcyc % 50000) == 0) {
             last_chk_dcyc = dcyc;
             size_t idx = (size_t)(dcyc / 50000) - 1;
             if (idx < win_chk_insts.size()) {
-                *(win_chk_insts[idx]) = sum_capped_insts();
-                *(win_chk_cpu_cycles[idx]) = proc.cpu_cycles.value();
+                *(win_chk_insts[idx]) = cur_insts;
+                *(win_chk_cpu_cycles[idx]) = cur_ccyc;
             }
         }
 

@@ -287,36 +287,43 @@ def generate_plots(output_dir=None):
         print(f"[SUCCESS] Saved latency & bandwidth plots: {out_lat_png} and {out_lat_pdf}")
 
     # 3. Dynamic N(t) Adaptation Plot if timeline log exists
-    timeline_csv = os.path.join(out_dir, 'atblc_N_timeline_ch0.csv')
-    if not os.path.exists(timeline_csv):
-        timeline_csv = os.path.join(results_dir, 'atblc_N_timeline_ch0.csv')
-    if os.path.exists(timeline_csv):
-        cycles = []
-        n_vals = []
-        with open(timeline_csv, 'r') as f:
-            r = csv.DictReader(f)
-            for row in r:
+    def _load_tl(fname):
+        p = os.path.join(out_dir, fname)
+        if not os.path.exists(p):
+            p = os.path.join(results_dir, fname)
+        if not os.path.exists(p):
+            return [], []
+        cyc_l, nv_l = [], []
+        with open(p, 'r') as f:
+            for row in csv.DictReader(f):
                 c_val = int(row.get('Cycle') or row.get('cycle', 0))
                 n_val = int(row.get('N_limit') or row.get('n_limit', 64))
-                cycles.append(c_val / 1e6)
-                n_vals.append(n_val)
-        if cycles:
-            plt.figure(figsize=(9, 4.5))
-            plt.plot(cycles, n_vals, color='#2980B9', linewidth=2.0, label='AT-BLC Host Quota $N(t)$')
-            plt.axhline(64, color='#E67E22', linestyle='--', linewidth=1.5, label='ST-BLC Static $N=64$')
-            plt.axhline(16, color='red', linestyle=':', label='$N_{\\mathrm{min}}=16$')
-            plt.axhline(128, color='green', linestyle=':', label='$N_{\\mathrm{max}}=128$')
-            plt.title('Dynamic Turn Slot Adaptation $N(t)$ Under 50% Slot Rule and $\\lambda=0.01$', fontsize=11, fontweight='bold')
-            plt.xlabel('Simulation Cycles ($10^6$)', fontsize=10)
-            plt.ylabel('Host Turn Quota $N$', fontsize=10)
-            plt.legend(loc='upper right', frameon=True)
-            plt.tight_layout()
-            out_nt_png = os.path.join(out_dir, 'atblc_N_adaptation.png')
-            out_nt_pdf = os.path.join(out_dir, 'atblc_N_adaptation.pdf')
-            plt.savefig(out_nt_png, dpi=300)
-            plt.savefig(out_nt_pdf)
-            plt.close()
-            print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
+                cyc_l.append(c_val / 1e6)
+                nv_l.append(n_val)
+        return cyc_l, nv_l
+
+    at_cyc, at_n = _load_tl('atblc_N_timeline_ch0.csv')
+    eb_cyc, eb_n = _load_tl('eblc_N_timeline_ch0.csv')
+    if at_cyc or eb_cyc:
+        plt.figure(figsize=(9, 4.5))
+        if at_cyc:
+            plt.plot(at_cyc, at_n, color='#2980B9', linewidth=2.0, label='AT-BLC Host Quota $N(t)$')
+        if eb_cyc:
+            plt.plot(eb_cyc, eb_n, color='#27AE60', linewidth=1.8, linestyle='-.', label='E-BLC Base Quota $N(t)$')
+        plt.axhline(64, color='#E67E22', linestyle='--', linewidth=1.5, label='ST-BLC Static $N=64$')
+        plt.axhline(16, color='red', linestyle=':', label='$N_{\\mathrm{min}}=16$')
+        plt.axhline(128, color='green', linestyle=':', label='$N_{\\mathrm{max}}=128$')
+        plt.title('Dynamic Turn Slot Adaptation $N(t)$ Under 50% Slot Rule and $\\lambda=0.01$', fontsize=11, fontweight='bold')
+        plt.xlabel('Simulation Cycles ($10^6$)', fontsize=10)
+        plt.ylabel('Host Turn Quota $N$', fontsize=10)
+        plt.legend(loc='upper right', frameon=True)
+        plt.tight_layout()
+        out_nt_png = os.path.join(out_dir, 'atblc_N_adaptation.png')
+        out_nt_pdf = os.path.join(out_dir, 'atblc_N_adaptation.pdf')
+        plt.savefig(out_nt_png, dpi=300)
+        plt.savefig(out_nt_pdf)
+        plt.close()
+        print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
 
 if __name__ == '__main__':
     target_dir = sys.argv[1] if len(sys.argv) > 1 else 'results'

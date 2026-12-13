@@ -108,6 +108,10 @@ protected:
     ScalarStat pim_win_prea_count;
     ScalarStat pim_win_refresh_prea_count;
     ScalarStat pim_win_done_dram_cycles;
+    ScalarStat pim_steady_win_host_requests;
+    ScalarStat pim_steady_win_host_read_bytes;
+    ScalarStat pim_steady_win_host_write_bytes;
+    ScalarStat pim_steady_win_dram_cycles;
     ScalarStat iso_tgt_host_read_bytes;
     ScalarStat iso_tgt_host_write_bytes;
     ScalarStat iso_tgt_host_requests;
@@ -308,13 +312,15 @@ public:
     ScalarStat wr_count;
     ScalarStat prea_stall_cycles;
     ScalarStat pim_start_ticks, pim_done_ticks, pim_completed, pim_jobs_done;
-    ScalarStat pim_max_job_ticks, pim_missed_jobs;
+    ScalarStat pim_max_job_ticks, pim_steady_mean_ticks, pim_missed_jobs;
     ScalarStat eblc_blp_bypasses, eblc_quota_lends;
     vector<bool> rank_in_pim_mode;
     vector<bool> bg_in_pim_mode; // Substrate 1: 4 BGs/rank mode-tracking interface (ComPASS Sec 4.5)
     vector<long> rank_active_pim_row;
     vector<vector<long>> bank_pim_cas_ready;
     long max_job_ticks_val = 0;
+    long pim_steady_ticks_sum = 0;
+    long pim_steady_jobs_cnt = 0;
     long last_mode_or_pim_prea_clk = -10000;
     bool post_warmup_reset_done = false;
     long post_warmup_start_clk = 0;
@@ -962,6 +968,11 @@ public:
             .desc("Maximum duration (DRAM ticks) across streamed PIM jobs per channel")
             .precision(0)
             ;
+        pim_steady_mean_ticks
+            .name("pim_steady_mean_ticks_" + to_string(channel->id))
+            .desc("Mean duration (DRAM ticks) across steady-state PIM jobs (jobs >= 1; falls back to Job 0 if single-job)")
+            .precision(0)
+            ;
         pim_missed_jobs
             .name("pim_missed_jobs_" + to_string(channel->id))
             .desc("Number of streamed PIM jobs exceeding pim_target_time per channel")
@@ -1005,6 +1016,26 @@ public:
         pim_win_done_dram_cycles
             .name("pim_win_done_dram_cycles_" + to_string(channel->id))
             .desc("Post-warmup DRAM cycles on this channel up to PIM completion")
+            .precision(0)
+            ;
+        pim_steady_win_host_requests
+            .name("pim_steady_win_host_requests_" + to_string(channel->id))
+            .desc("Host requests served per channel during steady-state active PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        pim_steady_win_host_read_bytes
+            .name("pim_steady_win_host_read_bytes_" + to_string(channel->id))
+            .desc("Host read bytes per channel during steady-state active PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        pim_steady_win_host_write_bytes
+            .name("pim_steady_win_host_write_bytes_" + to_string(channel->id))
+            .desc("Host write bytes per channel during steady-state active PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        pim_steady_win_dram_cycles
+            .name("pim_steady_win_dram_cycles_" + to_string(channel->id))
+            .desc("Active PIM DRAM cycles per channel during steady-state PIM jobs (jobs >= 1)")
             .precision(0)
             ;
         iso_tgt_host_read_bytes
@@ -1137,7 +1168,8 @@ public:
       read_req_queue_length_avg = read_req_queue_length_sum.value() / dram_cycles;
       write_req_queue_length_avg = write_req_queue_length_sum.value() / dram_cycles;
       if (!N_timeline.empty()) {
-          string fname = "results/atblc_N_timeline_ch" + to_string(channel->id) + ".csv";
+          string pol_tag = (policy_type == PolicyType::E_BLC) ? "eblc" : "atblc";
+          string fname = "results/" + pol_tag + "_N_timeline_ch" + to_string(channel->id) + ".csv";
           ofstream n_out(fname);
           if (n_out.is_open()) {
               n_out << "cycle,N_limit\n";
@@ -1223,6 +1255,13 @@ public:
             if (target_time_T > 0 && job_dur > target_time_T) {
                 ++pim_missed_jobs;
             }
+            if (pim_jobs_done.value() == 0) {
+                pim_steady_mean_ticks = job_dur;
+            } else {
+                pim_steady_ticks_sum += job_dur;
+                pim_steady_jobs_cnt++;
+                pim_steady_mean_ticks = pim_steady_ticks_sum / pim_steady_jobs_cnt;
+            }
             if (pim_completed.value() == 0) {
                 pim_done_ticks += job_dur;
                 ++pim_completed;
@@ -1286,6 +1325,8 @@ public:
             pim_resume_pending = false;
             turn_started_host_lines.clear();
             max_job_ticks_val = 0;
+            pim_steady_ticks_sum = 0;
+            pim_steady_jobs_cnt = 0;
             last_mode_or_pim_prea_clk = -10000;
             last_epoch_delta = 0.0;
             current_batch_id = 0;
@@ -1379,6 +1420,10 @@ public:
             }
         }
 
+        if (warmup_complete && pim_enabled && pim_t0 >= 0 && !pim_job_paused &&
+            (pim_streaming || pim_gen.pim_work_completed < total_pim_work) && pim_jobs_done.value() >= 1) {
+            pim_steady_win_dram_cycles++;
+        }
         if (warmup_complete) {
             long pw_cyc = clk - post_warmup_start_clk;
             if (target_time_T > 0 && !iso_tgt_channel_captured && pw_cyc >= target_time_T) {
@@ -1794,7 +1839,7 @@ public:
 
 
         if (!is_valid_req) {
-            if (warmup_complete) {
+        if (warmup_complete) {
                 Queue* hostq = !write_mode ? &readq : &writeq;
                 bool is_blc = (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC);
                 Queue* active_q = (is_blc && tb_pim_turn) ? &pim_q : hostq;
@@ -1891,6 +1936,11 @@ public:
                 }
                 read_transaction_bytes += tx;
                 host_requests_served++;
+                if (warmup_complete && pim_enabled && pim_t0 >= 0 && !pim_job_paused &&
+                    (pim_streaming || pim_gen.pim_work_completed < total_pim_work) && pim_jobs_done.value() >= 1) {
+                    pim_steady_win_host_read_bytes += tx;
+                    pim_steady_win_host_requests++;
+                }
             } else if (req->type == Request::Type::WRITE) {
                 if (coreid >= 0) {
                     if (is_row_hit(req)) {
@@ -1906,6 +1956,11 @@ public:
                 }
                 write_transaction_bytes += tx;
                 host_requests_served++;
+                if (warmup_complete && pim_enabled && pim_t0 >= 0 && !pim_job_paused &&
+                    (pim_streaming || pim_gen.pim_work_completed < total_pim_work) && pim_jobs_done.value() >= 1) {
+                    pim_steady_win_host_write_bytes += tx;
+                    pim_steady_win_host_requests++;
+                }
             }
         }
 

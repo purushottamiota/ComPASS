@@ -56,7 +56,7 @@ public:
         : is_first_command(true), addr_vec(addr_vec), coreid(coreid), type(type), callback(callback) {}
 
     Request()
-        : is_first_command(true), coreid(0) {}
+        : is_first_command(true), addr(0), coreid(0), type(Type::MAX) {}
 };
 
 } /*namespace ramulator*/

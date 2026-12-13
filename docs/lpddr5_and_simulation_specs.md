@@ -131,7 +131,7 @@ Defined in [`src/Controller.h`](../ramulator/src/Controller.h#L123-L274) and [`s
 | **Elastic Balancer (`E_BLC`)** | `eblc_elastic_quota` + BLP bypass | Enabled by default | `AT-BLC` base + atomic single-CAS cross-rank BLP bypasses (`require_hit = true`) + slack-gated elastic host turn lending (`eblc_quota_lends`) |
 | **QoS SLA Target (`#3`)** | `pim_target_time` | **`2.15 × PIM-Only` = `1,501,571` ticks** (`0.4692 ms`) | Dynamically scaled from **`PIM-Only` reference (`698,405` ticks = `0.2183 ms`, `Active BW = 38.44 GB/s`)**; `LPDDR5-PIM.cfg` fallback = `1,501,700` ticks |
 
-> *(All 6 policies — `Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, and `E-BLC` — run by default in `evaluate_policies.py`. For the complete bug-fix log and reasons, see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md).)*
+> *(All 6 policies — `Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, and `E-BLC` — run by default in `evaluate_policies.py`, writing separate `atblc_N_timeline_ch*.csv` and `eblc_N_timeline_ch*.csv` files. For the complete bug-fix log see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md); for the consolidated audit catalog of modeling decisions see [`docs/modeling_decisions_for_review.md`](./modeling_decisions_for_review.md).)*
 
 ---
 
@@ -143,17 +143,14 @@ Implemented identically in [`evaluate_policies.py`](../ramulator/evaluate_polici
   - `Host_IPC`: sum of frozen per-core IPCs ($\sum_c \text{record\_insts\_core}_c / \text{record\_cycs\_core}_c$) at each core's `2M`-instruction checkpoint
   - `Host_Slowdown_Pct`: $(1 - \text{IPC}_{\text{coexec}} / \text{IPC}_{\text{baseline}}) \times 100$
   - `Weighted_Speedup`: $\frac{1}{N_{\text{cores}}} \sum_c (\text{IPC}_c / \text{IPC}_{c,\text{baseline}})$
-  - `Win_Slowdown_Pct` / `IsoTgt_Slowdown_Pct`: co-execution window IPC within $[0, \text{pim\_done}]$ and $[0, \text{target\_time\_T}]$ using instruction counts capped at `expected_limit_insts` (`N/A` if baseline checkpoint range exceeded)
+  - `Win_Slowdown_Pct` / `Job0_Win_Slowdown_Pct` / `IsoTgt_Slowdown_Pct`: co-execution window IPC across steady-state jobs ($j \ge 1$, or `N/A` if Baseline finishes earlier without mixing `Job 0`), active `16`-core `Job 0` window, and iso-target $[0, T]$, using instruction counts capped at `expected_limit_insts`
 - **QoS & Command Accounting (`#3`):**
   - `PIM_Start_Ticks`: $\min_{ch > 0} (\text{pim\_start\_ticks}_{ch})$ (identical across policies via warmup `FR-FCFS` isolation)
-  - `PIM_Completion` / `PIM_Max_Job_Ticks` / `PIM_Jobs_Done` / `Missed_Jobs`: Job 0 SLA completion, worst job latency across all streamed jobs, completed job count, and per-job misses vs. `PIM_Target_Ticks` (`Completion_Over_Target` $= \text{PIM\_Completion} / \text{PIM\_Target\_Ticks} \le 1.0$)
-  - `Deadline_Miss`: `True` if Job 0 fails to complete, `PIM_Completion > pim_target_time`, or `Missed_Jobs > 0`
-  - `PIM_Slowdown`: $\text{PIM\_Completion} / \text{PIM\_Only\_Ticks}$ (measured against `pim_only = on` run)
-  - **Command & Stall Counters:** per-channel `ACT_Commands`, `PIM_ACT_Commands`, `PRE_Commands`, `PREA_Commands` (`Mode switch`), `PIM_Row_PREAs` (64-col PIM row boundary), `Refresh_PREAs` (`otherq`), `RD_Commands`, `WR_Commands`, and `PREA_Stall_Cycles` (cycles stalled waiting on active-queue mode/PIM `PREA` turnaround)
+  - `PIM_Completion` / `PIM_Steady_Ticks` / `PIM_Max_Job_Ticks` / `PIM_Jobs_Done` / `Missed_Jobs`: `Job 0` completion, steady-state (`j >= 1`) mean ticks, worst job latency across all streamed jobs, completed job count, and per-job misses vs. `PIM_Target_Ticks` (`Completion_Over_Target` $= \text{PIM\_Max\_Job\_Ticks} / \text{PIM\_Target\_Ticks} \le 1.0$)
 - **Clock-Consistent Bandwidth & Latency (`#4`):** (`freq_ghz = 1.0 / tCK_sim = 3.20 GHz`)
   - `PIM_BW_GBps` (whole-run): $(\sum_{ch} \text{pim\_transaction\_bytes}_{ch} / \text{dram\_cycles}) \times \text{freq\_ghz}$
-  - `Active_PIM_BW_GBps` (Job 0 window): $(\min(\sum_{ch}\text{pim\_transaction\_bytes}_{ch}, \text{pim\_work}\times 32\times N_{ch}) / \text{PIM\_Completion}) \times \text{freq\_ghz}$
-  - `Host_BW_GBps`: $(\sum_{ch} (\text{read\_transaction\_bytes}_{ch} + \text{write\_transaction\_bytes}_{ch}) / \text{dram\_cycles}) \times \text{freq\_ghz}$
+  - `Active_PIM_BW_GBps`: $(\min(\sum_{ch}\text{pim\_transaction\_bytes}_{ch}, \text{pim\_work}\times 32\times N_{ch}) / \text{PIM\_Steady\_Ticks}) \times \text{freq\_ghz}$ (falls back to `PIM_Completion` if single-job)
+  - `Host_BW_GBps` / `Win_Host_BW_GBps`: whole-run host BW and active steady-state (`j >= 1`) host BW over `pim_steady_win_dram_cycles`
   - `Host_Lat_ns`: $(\sum_{ch} \text{read\_latency\_sum}_{ch} / \sum_{ch} \text{host\_read\_lat\_count}_{ch}) \times t_{CK,\text{sim}}$
   - `PIM_Lat_ns`: $(\sum_{ch} \text{pim\_latency\_sum}_{ch} / \sum_{ch} \text{pim\_read\_lat\_count}_{ch}) \times t_{CK,\text{sim}}$
 
