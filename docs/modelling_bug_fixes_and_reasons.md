@@ -1,6 +1,5 @@
 # Ramulator & ComPASS Modeling Corrections: Bug Log, Root Causes, and Impact
 
-**Branch:** `modelling_correction`  
 **Scope:** End-to-end correctness, ComPASS protocol fidelity, scheduler logic, evaluation window accounting, and periodic PIM release across [`Processor.h`](../ramulator/src/Processor.h), [`Processor.cpp`](../ramulator/src/Processor.cpp), [`LPDDR5.h`](../ramulator/src/LPDDR5.h), [`Request.h`](../ramulator/src/Request.h), [`Memory.h`](../ramulator/src/Memory.h), [`Main.cpp`](../ramulator/src/Main.cpp), [`Controller.h`](../ramulator/src/Controller.h), [`LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg), and [`evaluate_policies.py`](../ramulator/evaluate_policies.py).
 
 ---
@@ -49,7 +48,7 @@
 
 ---
 
-## 5. Neutral-Review Audit Fixes (Steady-State Windowing, Timeline Split & UB)
+## 5. Steady-State Windowing, Timeline Split & Request Initialization Fixes
 
 | # | Bug | Root Cause & Effect | Fix Implemented |
 | :-: | :--- | :--- | :--- |
@@ -58,7 +57,7 @@
 | **19** | **`AT-BLC` and `E-BLC` timeline CSV clobbering** ([`Controller.h:1171`](../ramulator/src/Controller.h#L1171), [`plot_results.py`](../ramulator/plot_results.py)) | Both `AT_BLC` and `E_BLC` wrote to `results/atblc_N_timeline_ch<id>.csv`, causing the second run to overwrite the first. | Emitted policy-specific `atblc_N_timeline_ch*.csv` and `eblc_N_timeline_ch*.csv` directly in `Controller::finish()` and plotted both curves separately in `plot_results.py`. |
 | **20** | **Uninitialized `Request()` default constructor UB** ([`Request.h:57-58`](../ramulator/src/Request.h#L57-L58)) | `Request::Request()` left `addr`, `coreid`, and `type` uninitialized. | Initialized `addr(0)`, `coreid(0)`, and `type(Type::MAX)` in `Request::Request()`. |
 
-> **Full Audit Reference:** For a consolidated, self-contained catalog of all active modeling decisions and resolved/open audit notes across `SPEC CPU2006` and `SPEC CPU2026`, see [`docs/modeling_decisions_for_review.md`](./modeling_decisions_for_review.md).
+> **Design Reference:** For a consolidated, self-contained catalog of all active modeling decisions across `SPEC CPU2006` and `SPEC CPU2026`, see [`docs/modeling_design_decisions.md`](./modeling_design_decisions.md).
 
 ---
 

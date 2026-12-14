@@ -1,6 +1,6 @@
-# Task #5: AAO Assumption Calibration & Sensitivity Analysis
+# AAO Parameter Calibration & Sensitivity Analysis
 
-This document fulfills **Work Plan Item #5 (Calibrate AAO assumptions)** by separating standard/measured hardware timings from assumed AAO timing overrides in [`PIMSimulator/`](../PIMSimulator/), testing the hypothesis behind the GEMV-with-AAO reproduction gap (`+6.32%` vs. `+9.65%`), and reporting a full parameter sensitivity study.
+This document separates standard/measured hardware timings from assumed AAO timing overrides in [`PIMSimulator/`](../PIMSimulator/), testing the hypothesis behind the GEMV-with-AAO reproduction gap (`+6.32%` vs. `+9.65%`), and reporting a full parameter sensitivity study.
 
 ---
 

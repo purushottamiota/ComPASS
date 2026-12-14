@@ -1,4 +1,4 @@
-# SPEC CPU2026 Trace Inventory (`Task W2-07`)
+# SPEC CPU2026 Trace Inventory
 
 ## Trace Generation Provenance
 - **Trace Directory:** `ramulator/cputraces/spec2026_traces` (`26` rate benchmarks, `146.83 MiB` total, `5,642,725` filtered trace lines)

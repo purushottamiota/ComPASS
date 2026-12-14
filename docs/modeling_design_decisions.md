@@ -1,7 +1,6 @@
-# Ramulator & ComPASS Modeling Decisions & Audit Reference (For Independent Review)
+# Ramulator & ComPASS Modeling & Design Decisions
 
-**Branch:** `modelling_correction`  
-**Purpose:** Single self-contained technical specification of every architectural, timing, protocol, scheduling, workload, and evaluation modeling decision in `ramulator/` — updated for the frozen Section 3 baseline (`2.40 GHz / 3:4` primary + `3.20 GHz / 1:1` sensitivity, Gate 1 turn-length verification, `AT-BLC` issued-request pacing + per-job delta reset, `50%` vs `100%` shared-queue comparison, `d × λ` grid, `Low`/`Medium`/`High` intensity mixes, and bit-identical `E-BLC [all flags off] == AT-BLC` parity scaffolding).
+**Scope:** Consolidated technical specification of the architectural, timing, protocol, scheduling, workload, and evaluation design decisions in `ramulator/` for the frozen Section 3 baseline (`2.40 GHz / 3:4` primary + `3.20 GHz / 1:1` sensitivity, N:P turn-length verification, `AT-BLC` issued-request pacing with per-job delta reset, `50%` vs `100%` shared-queue comparison, `d × λ` grid, `Low`/`Medium`/`High` intensity mixes, and bit-identical `E-BLC [all flags off] == AT-BLC` verification).
 
 ---
 
@@ -19,7 +18,7 @@ Ref: `PIM_Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`), `2.15x 
 | **`Batch` (`50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `12.90` (`11.48`) | `1.009` (`0.63`) | `16.14` (`22.74`) | `147,985` (`16,281.8`) | `—` | `30,125.3` | `1,662,690` (`1.105x`, `True`) | `1,142,735` | `13,812,147` |
 | **`ST-BLC`** | `10.6735` | `36.19%` | `0.5674x` (`0.5544x`) | `16.99` (`15.64`) | `0.988` (`0.76`) | `16.19` (`21.41`) | `87,818` (`11,771.7`) | `62.0` | `4,928.1` | `1,658,377` (`1.102x`, `True`) | `896,561` | `10,107,819` |
 | **`AT-BLC`** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** (**`0.47`**) | `19.79` (`21.40`) | **`86,190`** (**`11,539.8`**) | `39.9` | **`1,729.2`** | `1,356,306` (`0.901x`, `False`) | `882,138` | `10,077,907` |
-| **`E-BLC` (Expl.†)** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` (`0.47`) | **`19.81`** (`21.40`) | `86,834` (`11,602.0`) | `39.6` | `1,818.5` | **`1,355,049`** (**`0.900x`, `False`**) | **`879,384`** | `10,061,094` |
+| **`E-BLC`†** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` (`0.47`) | **`19.81`** (`21.40`) | `86,834` (`11,602.0`) | `39.6` | `1,818.5` | **`1,355,049`** (**`0.900x`, `False`**) | **`879,384`** | `10,061,094` |
 
 ### 1.2 `SPEC CPU2026` (`2.15x` Target, `2.40 GHz`, 2-Mix Avg) — [`spec2026/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv)
 
@@ -30,7 +29,7 @@ Ref: `PIM_Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`), `2.15x 
 | **`Batch` (`50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `16.42` (`10.23`) | `0.253` (`1.16`) | `20.17` (`22.24`) | `88,078` (`15,474.3`) | `—` | `19,872.9` | `1,335,670` (`0.887x`, `1/2`) | `1,089,928` | `7,911,799` |
 | **`ST-BLC`** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | `19.92` (`15.90`) | `0.246` (`1.65`) | `18.21` (`21.43`) | `57,886` (`11,654.5`) | `53.4` | **`2,310.3`** | `1,476,728` (`0.981x`, `2/2`) | `936,458` | `6,490,226` |
 | **`AT-BLC`** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | `0.237` (`1.55`) | `20.29` (`21.42`) | **`56,872`** (**`11,407.0`**) | `42.1` | `4,582.1` | `1,323,888` (`0.880x`, `0/2`) | **`934,094`** | `6,509,976` |
-| **`E-BLC` (Expl.†)** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | **`0.236`** (`1.54`) | **`20.44`** (`21.42`) | `56,954` (`11,422.9`) | `41.5` | `3,122.1` | **`1,314,550`** (**`0.873x`, `0/2`**) | `936,841` | `6,520,279` |
+| **`E-BLC`†** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | **`0.236`** (`1.54`) | **`20.44`** (`21.42`) | `56,954` (`11,422.9`) | `41.5` | `3,122.1` | **`1,314,550`** (**`0.873x`, `0/2`**) | `936,841` | `6,520,279` |
 
 ### 1.3 `SPEC CPU2006` (`3.0x` Lighter QoS Regime, `2.40 GHz`, `Target = 2,100,306` ticks) — [`spec2006/target3.0/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv)
 
@@ -40,13 +39,13 @@ Ref: `PIM_Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`), `2.15x 
 | **`Batch` (`50%`)** | `9.6079` | `42.56%` | `0.5351x` (`0.5299x`) | `16.29` (`11.49`) | `0.970` | `87,897` (`16,376.7`) | `—` | `1,654,656` (`0.788x`, `False`) | `10,797,384` |
 | **`ST-BLC`** | **`11.6783`** | **`30.18%`** | **`0.6607x`** (**`0.6570x`**) | `21.09` (`15.57`) | **`0.967`** | **`50,108`** (`11,770.2`) | `61.9` | **`1,659,811`** (`0.790x`, `False`) | `7,917,929` |
 | **`AT-BLC`** | `11.6362` | `30.43%` | `0.6504x` (`0.6448x`) | `20.30` (`16.84`) | `0.973` | `53,342` (`11,713.9`) | `77.1` | `1,909,192` (`0.909x`, `False`) | `8,391,956` |
-| **`E-BLC` (Expl.†)** | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`, `False`) | `8,370,492` |
+| **`E-BLC`†** | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`, `False`) | `8,370,492` |
 
-*(†Exploratory `E-BLC` enables only `eblc_lending=on` without tuning constants, QoS control, or PREA-lookahead. `[PARITY-PASS]` verifies `E-BLC` with all 4 flags `off` matches `AT-BLC` bit-for-bit on both `SPEC2006` and `SPEC2026`.)*
+*(†Under the 6-policy evaluation, `E-BLC` enables `eblc_lending=on` with `eblc_blp=off`, `eblc_qos=off`, and `eblc_prea_look=off`. `[PARITY-PASS]` verifies `E-BLC` with all 4 flags `off` matches `AT-BLC` bit-for-bit on both `SPEC2006` and `SPEC2026`.)*
 
 ---
 
-## 2. Exhaustive Catalog of Active Modeling Decisions
+## 2. Active Modeling & Design Decisions
 
 ### Decision Group A — Clock Domain, Processor Pipeline & Termination
 1. **Primary CPU:DRAM Tick Ratio = `3:4` (`2.40 GHz` CPU vs. `3200 MHz` WCK / `800 MHz` CK):** [`LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg), [`Main.cpp`](../ramulator/src/Main.cpp). `tCK_sim = 0.3125 ns`. Secondary `1:1` (`3.20 GHz`) sensitivity is preserved via `--cpu-tick 1 --mem-tick 1` in [`sensitivity_3.2ghz`](../ramulator/results/spec2006/sensitivity_3.2ghz/).
@@ -75,7 +74,7 @@ Ref: `PIM_Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`), `2.15x 
 
 ---
 
-## 4. Suggested Reading Order for External Audit
+## 4. Key Implementation & Result References
 
 1. [`ramulator/configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg)
 2. [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) (`383–482`, `624–670`, `1525–1555`, `1687–2180`, `2365–2385`)

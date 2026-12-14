@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Task #5: AAO Assumption Calibration & Sensitivity Analysis (PIMSimulator)
+AAO Parameter Calibration & Sensitivity Analysis (PIMSimulator)
 
 1. Separates measured/standard HBM2 device timings (ini/HBM2_samsung_2M_16B_x64.ini)
    and empirical trace measurements ([AAO-HIST], mode-switch overhead) from assumed
@@ -248,7 +248,7 @@ def build_classification_rows(ini_params, base_res, aao0_res, def_res):
 def generate_plots(rows, out_dir, base_region_cycles, aao0_region_cycles):
     plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5))
-    fig.suptitle('Task #5: AAO Parameter Calibration & Sensitivity Analysis (GEMV 4Kx4K Region)', fontsize=13, fontweight='bold')
+    fig.suptitle('AAO Parameter Calibration & Sensitivity Analysis (GEMV 4Kx4K Region)', fontsize=13, fontweight='bold')
 
     # Left panel: Uniform scaling curve
     uni = sorted(
@@ -318,7 +318,7 @@ def generate_plots(rows, out_dir, base_region_cycles, aao0_region_cycles):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='PIMSimulator Task #5 AAO Sensitivity & Calibration Suite')
+    parser = argparse.ArgumentParser(description='PIMSimulator AAO Sensitivity & Calibration Suite')
     parser.add_argument('--workers', type=int, default=8, help='Parallel simulation workers (default: 8)')
     args = parser.parse_args()
 

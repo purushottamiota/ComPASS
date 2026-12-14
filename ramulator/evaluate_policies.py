@@ -7,7 +7,7 @@ Runs 6 configurations:
   3. Batch (PAR-BS, batch=64, Shared Queue)
   4. Throughput Balancer (ST-BLC, P=64, N=64, Dedicated PIM Queue)
   5. Adaptive Balancer (AT-BLC, 50% Slot Rule, λ=0.01, Dynamic N)
-  6. Novel Contribution: Elastic Balancer (E-BLC, BLP Bank Interleaving + Quota Lending)
+  6. Elastic Balancer (E-BLC, BLP Bank Interleaving + Quota Lending)
 
 Collects:
   - Aggregate Host IPC & Slowdown (%)
@@ -1132,7 +1132,7 @@ def main():
             'work': pim_work
         },
         {
-            'name': 'Elastic Balancer (E-BLC, Exploratory)',
+            'name': 'Elastic Balancer (E-BLC)',
             'key': 'eblc',
             'pim': True,
             'policy': 'E_BLC',
@@ -1430,11 +1430,11 @@ def main():
     report_lines.append("                                            ComPASS SIMULATION EVALUATION RESULTS                                   ")
     base_dram_cap = int(all_mix_comps[0]['baseline'].get('dram_capacity', 0))
     report_lines.append(
-        f"  Hardware (#4): 16 OOO Cores | {num_channels} Ch x {base_clk['ranks']} Ranks x {base_clk['banks']} Banks | "
+        f"  Hardware:      16 OOO Cores | {num_channels} Ch x {base_clk['ranks']} Ranks x {base_clk['banks']} Banks | "
         f"{base_clk['org']} @ {base_clk['speed']} (Cap={base_dram_cap:,} B / {base_dram_cap / (1024.0**3):.2f} GiB, Peak={base_clk['peak_bw_gbps']:.1f} GB/s)"
     )
     report_lines.append(
-        f"  Timing (#4):   tCK_sim={tck_ns}ns | DRAM={base_clk['dram_freq_ghz']:.2f}GHz "
+        f"  Timing:        tCK_sim={tck_ns}ns | DRAM={base_clk['dram_freq_ghz']:.2f}GHz "
         f"(WCK {base_clk['wck_mhz']:.0f}MHz / CK {base_clk['ck_mhz']:.0f}MHz) | "
         f"CPU={base_clk['cpu_freq_ghz']:.2f}GHz (ratio {base_clk['cpu_tick']}:{base_clk['mem_tick']})"
     )
@@ -1442,7 +1442,7 @@ def main():
     base_rank_cv = sum(c['baseline']['rank_cv_pct'] for c in all_mix_comps) / num_mixes
     base_bg_cv = sum(c['baseline']['bg_cv_pct'] for c in all_mix_comps) / num_mixes
     report_lines.append(
-        f"  QoS Ref (#3):  Workload={suite_label} | pim_work={pim_work}/ch | "
+        f"  QoS Ref:       Workload={suite_label} | pim_work={pim_work}/ch | "
         f"Target={target_time} ticks ({target_time * tck_ns / 1e6:.4f} ms) | "
         f"PIM-Only={pim_only_completion} ticks ({pim_only_completion * tck_ns / 1e6:.4f} ms) | "
         f"PIM-Only Cmds(PIM-ACT={pim_only_metrics['total_pim_acts']}, PIMRowPREA={pim_only_metrics['total_pim_row_preas']}, RefPREA={pim_only_metrics['total_refresh_preas']}, Stall={pim_only_metrics['total_prea_stalls']})"

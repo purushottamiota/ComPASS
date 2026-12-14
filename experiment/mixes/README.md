@@ -1,4 +1,4 @@
-# ComPASS Host Workload Mixes (`Task W2-11`)
+# ComPASS Host Workload Mixes
 
 Nine 16-core host workload mixes (`LOW-1..3`, `MED-1..3`, `HI-1..3`) constructed from the alone-run trace classifications in [`../trace_classification_spec2026.csv`](../trace_classification_spec2026.csv) and [`../trace_classification_spec2006.csv`](../trace_classification_spec2006.csv).
 
@@ -22,4 +22,4 @@ python3 experiment/run_experiment.py --mix ALL --policy BASELINE
 | `HI-2` | High | `mixed` | 13 / 16 | `3.4846` | `41.502` | `62.03%` | `317.60` | `20,058,735` |
 | `HI-3` | High | `spec2006` | 10 / 16 | `5.4475` | `36.232` | `42.26%` | `216.39` | `8,675,814` |
 
-> **Note on `GRAPH-1` (PrIM BFS baseline):** Deferred / left undefined (`Pending professor/TA approval` per Week 2 task `W2-11`).
+> **Note on `GRAPH-1` (PrIM BFS baseline):** Deferred to future graph workload integration.

@@ -1,12 +1,12 @@
 # Section 3: ComPASS Baseline & Modeling Correction Report (`FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, `E-BLC`)
 
-This document captures the verified ComPASS Evaluation Baseline & Modeling Corrections on branch `modelling_correction` across **all 6 configurations (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, `E-BLC [Exploratory]`)**, incorporating all correctness, protocol, scheduler, accounting, periodic PIM release, and Section 3 freeze refinements documented in [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md) inside [`Processor.h`](../ramulator/src/Processor.h), [`Processor.cpp`](../ramulator/src/Processor.cpp), [`LPDDR5.h`](../ramulator/src/LPDDR5.h), [`Request.h`](../ramulator/src/Request.h), [`Memory.h`](../ramulator/src/Memory.h), [`Config.h`](../ramulator/src/Config.h), [`Main.cpp`](../ramulator/src/Main.cpp), [`Controller.h`](../ramulator/src/Controller.h), and [`LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg):
+This document captures the verified ComPASS Evaluation Baseline & Modeling Corrections across **all 6 configurations (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, `E-BLC`)**, incorporating all correctness, protocol, scheduler, accounting, periodic PIM release, and Section 3 freeze refinements documented in [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md) inside [`Processor.h`](../ramulator/src/Processor.h), [`Processor.cpp`](../ramulator/src/Processor.cpp), [`LPDDR5.h`](../ramulator/src/LPDDR5.h), [`Request.h`](../ramulator/src/Request.h), [`Memory.h`](../ramulator/src/Memory.h), [`Config.h`](../ramulator/src/Config.h), [`Main.cpp`](../ramulator/src/Main.cpp), [`Controller.h`](../ramulator/src/Controller.h), and [`LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg):
 - **Primary `3:4` Clock Configuration (`2.40 GHz` CPU / `3.20 GHz` WCK) + `1:1` (`3.20 GHz`) Sensitivity:** Set `cpu_tick = 3`, `mem_tick = 4` (`2.40 GHz` CPU, matching ComPASS) as the primary baseline while retaining `1:1` (`3.20 GHz`) in [`results/spec2006/sensitivity_3.2ghz/`](../ramulator/results/spec2006/sensitivity_3.2ghz/). Fixed `PerJob_Extra_Cyc` and `Beats_Serial_Bound` to subtract `dram_cycles` so per-job overhead stays strictly in DRAM ticks (`0.3125 ns`).
 - **Simulator & Accounting Refinements:** Per-`Trace` writeback state; `LPDDR5_8Gb_x16` `8.00 GiB` geometry; synchronized `64 B` split reads; uniform ComPASS §4.1/§5.1 row-boundary `PREA` + `+4`-tick `PIM-ACT` + channel-wide `pim_scope = channel` across all policies; per-channel turn-length counters + 6-bin histograms (`MeanH_T`, `MeanP_T`); `AT-BLC` `W_cur` switched to issued requests (`pim_job_work_issued`) with per-job `last_epoch_delta = 0.0` resets; steady-state (`j >= 1`) `Stdy/Tgt`, `ExecLat`, `Harmonic_Speedup`, `Worst_Core_Slowdown_Pct`, `Ch_PIM_Comp_StdDev_Ticks`, `ACTs_Per_Host_Line`, `Wasted_ACTs_Per_Switch`, and `per_core_time_to_limit.csv` replacing capped-instruction window heuristics.
-- **Unified Core & `E-BLC` Preparation Scaffolding:** `ST_BLC`, `AT_BLC`, and `E_BLC` share one loop with default-`off` flags (`eblc_lending`, `eblc_blp`, placeholders `eblc_qos` and `eblc_prea_look`), verified **bit-for-bit identical to `AT-BLC`** when all flags are `off` (`[PARITY-PASS]`); `evaluate_policies.py` sets `eblc_lending=on` only on the exploratory `E-BLC` row without constant tuning or QoS/PREA-lookahead control logic.
+- **Unified Core & `E-BLC` Preparation Scaffolding:** `ST_BLC`, `AT_BLC`, and `E_BLC` share one loop with default-`off` flags (`eblc_lending`, `eblc_blp`, placeholders `eblc_qos` and `eblc_prea_look`), verified **bit-for-bit identical to `AT-BLC`** when all flags are `off` (`[PARITY-PASS]`); `evaluate_policies.py` sets `eblc_lending=on` on the `E-BLC` configuration without constant tuning or QoS/PREA-lookahead control logic.
 - **Dynamic QoS Scaling:** [`evaluate_policies.py`](../ramulator/evaluate_policies.py) sets `pim_target_time` dynamically to **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms` vs. `700,102`-tick `PIM-Only` at `3:4`), modeling a tight **`GPT-3 6.7B`-like** regime where static `ST-BLC` fails QoS, paired with a lighter **`3.0 ×` (`GPT-3 XL`-like, `2,100,306` ticks)** regime where `ST-BLC` passes.
 
-> **Anchor Policy Summary (`2.4 GHz`, `3:4`):** **`AT-BLC` (`N_init = 64 ∈ [16, 128]`, `P = 64`, `d = 8`, `λ = 0.01`, fixed `0.90T`, `translation = Random` with `srand(0)` -> `0` address overflows)** achieves **`0` missed PIM jobs** across **all** evaluated regimes (`SPEC2006 2.15x`, `SPEC2006 3.0x`, `SPEC2026 2.15x`, and `LOW`/`MEDIUM`/`HIGH` host-intensity mixes), beating both `FR-FCFS (50% Cap)` (`40.39%` / `16.18%` / `46.66%` slowdowns with QoS misses) and `Batch` (`51.68%` / `19.62%` / `61.79%` slowdowns) on host slowdown, harmonic speedup, worst-core slowdown, and PIM deadline compliance (`Stdy/Tgt = 0.880x–0.909x`). For the complete bug-by-bug log, see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md); for the consolidated modeling catalog, see [`docs/modeling_decisions_for_review.md`](./modeling_decisions_for_review.md).
+> **Anchor Policy Summary (`2.4 GHz`, `3:4`):** **`AT-BLC` (`N_init = 64 ∈ [16, 128]`, `P = 64`, `d = 8`, `λ = 0.01`, fixed `0.90T`, `translation = Random` with `srand(0)` -> `0` address overflows)** achieves **`0` missed PIM jobs** across **all** evaluated regimes (`SPEC2006 2.15x`, `SPEC2006 3.0x`, `SPEC2026 2.15x`, and `LOW`/`MEDIUM`/`HIGH` host-intensity mixes), beating both `FR-FCFS (50% Cap)` (`40.39%` / `16.18%` / `46.66%` slowdowns with QoS misses) and `Batch` (`51.68%` / `19.62%` / `61.79%` slowdowns) on host slowdown, harmonic speedup, worst-core slowdown, and PIM deadline compliance (`Stdy/Tgt = 0.880x–0.909x`). For the full correction log, see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md); for the consolidated design decisions, see [`docs/modeling_design_decisions.md`](./modeling_design_decisions.md).
 
 ---
 
@@ -32,7 +32,7 @@ Baseline results under `AAO=0` and `AAO=1` were verified bitwise-identical (`9,6
 | **`ReLU`** (`4M`) | **Compute Region** | `7,660` | `7,877` (**`−2.75%`**) | `7,877` (**`−2.75%`**) | `0.00 pp` | `+4.51%` / `+4.65%` |
 | | Whole-Run | `25,131` | `25,809` (`−2.63%`) | `25,809` (`−2.63%`) | `0.00 pp` | — |
 
-> **AAO Activation & Sensitivity Note (`#5`):** Runtime `[AAO-HIST]` counters show `OP_MOV_HOST_TO_RF` (`optype=32`) fires **`2,048` times** out of `6,464` `PIM_ACT`s in `GEMV` (`0` times in `ADD`, `MUL`, `ReLU`). Under the uniform AAO timing calibration sweep (`α ∈ [1.0, 0.0]`), `GEMV` region speedup spans **`+3.19%` to `+11.75%`**, bracketing the paper's `+9.65%` claim (see [`docs/aao_calibration_and_sensitivity.md`](./aao_calibration_and_sensitivity.md)).
+> **AAO Activation & Sensitivity Note:** Runtime `[AAO-HIST]` counters show `OP_MOV_HOST_TO_RF` (`optype=32`) fires **`2,048` times** out of `6,464` `PIM_ACT`s in `GEMV` (`0` times in `ADD`, `MUL`, `ReLU`). Under the uniform AAO timing calibration sweep (`α ∈ [1.0, 0.0]`), `GEMV` region speedup spans **`+3.19%` to `+11.75%`**, bracketing the paper's `+9.65%` claim (see [`docs/aao_calibration_and_sensitivity.md`](./aao_calibration_and_sensitivity.md)).
 
 ### 1.2 Bitwise Functional & Diagnostic Verification (`A3_*` + Reference Checks)
 
@@ -55,7 +55,7 @@ Metrics below are extracted directly from the rebuilt 6-policy simulation runs (
   - `4` channels × `2` ranks × `16` banks/rank (`4 BG × 4 B`), `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`8,589,934,592` B = `8.00 GiB`, `51.2 GB/s` peak system BW), `RoBaRaCoCh` with `addr_map_fix = on`.
   - Periodic PIM job release `pim_streaming = on`, `pim_duty_cycle = 0.83`, `pim_scope = channel` (`65,536` reqs/ch/job = `8 MiB` per job), dynamic QoS target = **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms`), `PIM-Only` reference = **`700,102` ticks** (`0.2188 ms`, `PIMLat = 127.41 ns`, `Active PIM BW = 38.34 GB/s`, `PIM_ACT = 4,096`, `PIMRowPREA = 3,892`, `Refresh PREA = 200`, `RD = 262,144`, `PREA_Stall_Cycles = 339,052`).
 
-> **Metric Conventions (`Items 10–13`):** Steady-state (`jobs >= 1`) mean completion over target (**`Stdy/Tgt`**) is the primary QoS indicator; **`ExecLat`** (`PIM_Exec_Lat_ns`) is reported for cross-policy DRAM service latency (free of shared/dedicated queue inflation); **`ACT/HLine`** (`ACT / HostLines_64B`), **`WstACT/Sw`** (`extra Host ACTs / Mode PREA`), and **`Host_Burst_Hit_Rate_Pct`** (`(read_row_hits + write_row_hits) / total_host_accesses`) replace negative host row-hit percentages; **`ChPIMStd`** (`Ch_PIM_Comp_StdDev_Ticks`) measures Fig. 9-style cross-channel steady-state skew; **`MeanH_T` / `MeanP_T`** verify enforced turn lengths (`0` for non-BLC policies).
+> **Metric Conventions:** Steady-state (`jobs >= 1`) mean completion over target (**`Stdy/Tgt`**) is the primary QoS indicator; **`ExecLat`** (`PIM_Exec_Lat_ns`) is reported for cross-policy DRAM service latency (free of shared/dedicated queue inflation); **`ACT/HLine`** (`ACT / HostLines_64B`), **`WstACT/Sw`** (`extra Host ACTs / Mode PREA`), and **`Host_Burst_Hit_Rate_Pct`** (`(read_row_hits + write_row_hits) / total_host_accesses`) replace negative host row-hit percentages; **`ChPIMStd`** (`Ch_PIM_Comp_StdDev_Ticks`) measures Fig. 9-style cross-channel steady-state skew; **`MeanH_T` / `MeanP_T`** verify enforced turn lengths (`0` for non-BLC policies).
 
 ### 2.1 SPEC CPU2006 Primary (`2.40 GHz`, `16`-Core Mix, `2.15x` Target)
 
@@ -68,9 +68,9 @@ Source: [`ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv`]
 | **`Batch` (`PAR-BS, 50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `65.82%` | `12.90` (`11.48`) | `243.20` | `1.009` (`0.63`) | `16.14` | `22.74` | `147,985` (`16,281.8`) | `—` | `30,125.3` | `1,662,690` (`1.105x`) | `1.213x` (`True`) | `1,142,735` |
 | **`ST-BLC` (`N=64, P=64`)** | `10.6735` | `36.19%` | `0.5674x` (`0.5544x`) | `52.67%` | `16.99` (`15.64`) | `211.63` | `0.988` (`0.76`) | `16.19` | `21.41` | `87,818` (`11,771.7`) | `62.0 / 64.0` | `4,928.1` | `1,658,377` (`1.102x`) | `1.114x` (`True`) | `896,561` |
 | **`AT-BLC` (Adaptive)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `53.25%` | `16.70` (`11.91`) | `205.15` | **`0.965`** (**`0.47`**) | `19.79` | **`21.40`** | **`86,190`** (**`11,539.8`**) | `39.9 / 64.0` | **`1,729.2`** | `1,356,306` (`0.901x`) | `0.918x` (**`False`**) | `882,138` |
-| **`E-BLC` (Exploratory†)** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | **`52.67%`** | `16.73` (`12.03`) | `207.14` | `0.965` (`0.47`) | **`19.81`** | `21.40` | `86,834` (`11,602.0`) | `39.6 / 64.0` | `1,818.5` | **`1,355,049`** (**`0.900x`**) | **`0.909x`** (**`False`**) | **`879,384`** |
+| **`E-BLC`†** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | **`52.67%`** | `16.73` (`12.03`) | `207.14` | `0.965` (`0.47`) | **`19.81`** | `21.40` | `86,834` (`11,602.0`) | `39.6 / 64.0` | `1,818.5` | **`1,355,049`** (**`0.900x`**) | **`0.909x`** (**`False`**) | **`879,384`** |
 
-*(†Exploratory `E-BLC` has only `eblc_lending=on`, with `quota_lends=5,869`, `lent_granted_bursts=14,354`, `lent_consumed_bursts=12,596`, `blp_bypasses=0`; all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)*
+*(†Under the 6-policy evaluation, `E-BLC` sets `eblc_lending=on` (`quota_lends=5,869`, `lent_granted_bursts=14,354`, `lent_consumed_bursts=12,596`, `blp_bypasses=0`); all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)*
 
 ### 2.2 `SPEC CPU2026` Primary (`2.40 GHz`, `26` Traces / `2 × 16`-Core Mixes, `2.15x` Target)
 
@@ -83,9 +83,9 @@ Source: [`ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv`]
 | **`Batch` (`PAR-BS, 50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `61.90%` | `16.42` (`10.23`) | `157.35` | `0.253` (`1.16`) | `20.17` | `22.24` | `88,078` (`15,474.3`) | `—` | `19,872.9` | `1,335,670` (`0.887x`) | `1.082x` (`1/2`) | `1,089,928` |
 | **`ST-BLC` (`N=64, P=64`)** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | **`53.37%`** | `19.92` (`15.90`) | `131.71` | `0.246` (`1.65`) | `18.21` | `21.43` | `57,886` (`11,654.5`) | `53.4 / 64.0` | **`2,310.3`** | `1,476,728` (`0.981x`) | `1.033x` (`2/2`) | `936,458` |
 | **`AT-BLC` (Adaptive)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `53.51%` | `19.84` (`12.93`) | `126.47` | `0.237` (`1.55`) | `20.29` | **`21.42`** | **`56,872`** (**`11,407.0`**) | `42.1 / 64.0` | `4,582.1` | `1,323,888` (`0.880x`) | `0.921x` (**`0/2`**) | **`934,094`** |
-| **`E-BLC` (Exploratory†)** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `53.53%` | `19.89` (`12.85`) | **`126.29`** | **`0.236`** (`1.54`) | **`20.44`** | `21.42` | `56,954` (`11,422.9`) | `41.5 / 64.0` | `3,122.1` | **`1,314,550`** (**`0.873x`**) | **`0.912x` (`0/2`)** | `936,841` |
+| **`E-BLC`†** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `53.53%` | `19.89` (`12.85`) | **`126.29`** | **`0.236`** (`1.54`) | **`20.44`** | `21.42` | `56,954` (`11,422.9`) | `41.5 / 64.0` | `3,122.1` | **`1,314,550`** (**`0.873x`**) | **`0.912x` (`0/2`)** | `936,841` |
 
-*(†Exploratory `E-BLC`: `quota_lends=7,728`, `lent_granted_bursts=35,978`, `lent_consumed_bursts=6,205`, `blp_bypasses=0`.)*
+*(†`E-BLC` with `eblc_lending=on`: `quota_lends=7,728`, `lent_granted_bursts=35,978`, `lent_consumed_bursts=6,205`, `blp_bypasses=0`.)*
 
 ### 2.3 `SPEC CPU2006` Lighter QoS Regime (`2.40 GHz`, `3.0x` Target = `2,100,306` ticks)
 
@@ -97,7 +97,7 @@ Source: [`ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv`](
 | **`Batch` (`PAR-BS, 50%`)** | `9.6079` | `42.56%` | `0.5351x` (`0.5299x`) | `16.29` (`11.49`) | `0.970` | `87,897` (`16,376.7`) | `—` | `1,654,656` (`0.788x`) | `0.934x` (`False`) | `1,268,651` |
 | **`ST-BLC` (`N=64, P=64`)** | **`11.6783`** | **`30.18%`** | **`0.6607x`** (**`0.6570x`**) | `21.09` (`15.57`) | **`0.967`** | **`50,108`** (`11,770.2`) | `61.9` | **`1,659,811`** (`0.790x`) | `0.792x` (`False`) | **`885,541`** |
 | **`AT-BLC` (Adaptive)** | `11.6362` | `30.43%` | `0.6504x` (`0.6448x`) | `20.30` (`16.84`) | `0.973` | `53,342` (`11,713.9`) | `77.1` | `1,909,192` (`0.909x`) | `0.912x` (`False`) | `964,839` |
-| **`E-BLC` (Exploratory†)** | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`) | `0.910x` (`False`) | `962,784` |
+| **`E-BLC`†** | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`) | `0.910x` (`False`) | `962,784` |
 
 ### 2.4 Host-Intensity Tier Mixes (`SPEC CPU2006 Low / Medium / High`, `2.40 GHz`, `2.15x`)
 
@@ -140,7 +140,7 @@ Extracted from [`PIMSimulator/results/step3_matrix/final.txt`](../PIMSimulator/r
 
 ### 3.2 `Ramulator` Exact DRAM Command Accounting (`2.40 GHz` Primary, `SPEC2006` + `SPEC2026`)
 
-> **Exact Issue-Stage Accounting (`#10`):** Every DRAM command issued in `Controller::issue_cmd()` is counted per channel across `ACT`, `PIM-ACT`, `PRE`, `Mode PREA` (Host<->PIM transitions), `PIM-Row PREA` (64-col PIM row switches), `Refresh PREA`, `RD`, `WR`, and `PREA_Stall_Cycles` (cycles where a ready request is blocked solely by `PREA` turnaround).
+> **Exact Issue-Stage Accounting:** Every DRAM command issued in `Controller::issue_cmd()` is counted per channel across `ACT`, `PIM-ACT`, `PRE`, `Mode PREA` (Host<->PIM transitions), `PIM-Row PREA` (64-col PIM row switches), `Refresh PREA`, `RD`, `WR`, and `PREA_Stall_Cycles` (cycles where a ready request is blocked solely by `PREA` turnaround).
 
 #### A. `SPEC CPU2006` Primary (`2.40 GHz`, Aggregate Across Channels `0..3`)
 
@@ -152,7 +152,7 @@ Extracted from [`PIMSimulator/results/step3_matrix/final.txt`](../PIMSimulator/r
 | **`Batch` (`50%`)** | `1,170,297` | `63,674` | `501,247` | `147,985` | `17,743` | `7,547` | `4,394,443` | `593,955` | `12,115,654` |
 | **`ST-BLC`** | `1,104,109` | `30,577` | `494,789` | `87,818` | `53` | `6,573` | `3,616,613` | `575,842` | `7,710,795` |
 | **`AT-BLC`** | `1,056,724` | `30,891` | `590,852` | `86,190` | `837` | `6,527` | `3,607,268` | `560,687` | `7,492,381` |
-| **`E-BLC` (Expl.)** | `1,057,153` | `30,883` | `581,479` | `86,834` | `640` | `6,544` | `3,606,866` | `560,907` | `7,535,750` |
+| **`E-BLC`†** | `1,057,153` | `30,883` | `581,479` | `86,834` | `640` | `6,544` | `3,606,866` | `560,907` | `7,535,750` |
 
 #### B. `SPEC CPU2026` Primary (`2.40 GHz`, 2-Mix Avg Across Channels `0..3`)
 
@@ -163,7 +163,7 @@ Extracted from [`PIMSimulator/results/step3_matrix/final.txt`](../PIMSimulator/r
 | **`Batch` (`50%`)** | `220,464` | `33,536` | `52,502` | `88,078` | `5,450` | `4,495` | `2,835,786` | `445,796` | `6,374,473` |
 | **`ST-BLC`** | `214,949` | `20,314` | `52,996` | `57,886` | `94` | `4,122` | `2,552,724` | `444,010` | `4,970,297` |
 | **`AT-BLC`** | `206,288` | `20,480` | `57,711` | `56,872` | `356` | `4,104` | `2,563,135` | `441,636` | `4,932,964` |
-| **`E-BLC` (Expl.)** | `206,636` | `20,480` | `58,477` | `56,954` | `336` | `4,114` | `2,567,060` | `445,389` | `4,936,136` |
+| **`E-BLC`†** | `206,636` | `20,480` | `58,477` | `56,954` | `336` | `4,114` | `2,567,060` | `445,389` | `4,936,136` |
 
 ---
 
@@ -182,7 +182,7 @@ Every discrepancy against the published ComPASS paper (`Yu et al., MICRO '25`) i
 | Observed Mismatch | Primary Root Cause(s) | Quantitative Mechanism & Evidence |
 | :--- | :--- | :--- |
 | **Whole-run speedups (`+0.45%`–`+1.67%`) far below paper Fig. 7 (`+2.54%`–`+11.53%`)** | **Simulator Implementation** (Measurement Scope) | The test harness includes unaccelerated host data preload and readback (`GEMV` preload = `44,283 / 57,923` = `76.5%` of total cycles; `ADD/MUL/ReLU` compute region = `30.5%–34.4%`). Measured over the PIM compute region alone, `GEMV` w/o AAO (`+3.25%` region, `+2.92%` re-anchored) matches the paper's `+2.54%` within `0.4–0.7 pp`. |
-| **`GEMV` with AAO (`+6.32%` region vs. `+9.65%` paper target)** | **Timing Assumption** (`#5`) | ComPASS §4.5 & §4.7 omit concrete SPD cycle numbers for register-only ops. Default factors (`0.5/0.6/0.6/0.5`) save `378` cycles across `2,048` `[AAO-HIST]` `optype=32` triggers; sweeping factors `[1.0..0.0]` spans `+3.19%..+11.75%` (`+10.83%` at `α=0.40`), proving the `+3.33 pp` shortfall lies inside the assumed AAO timing envelope. |
+| **`GEMV` with AAO (`+6.32%` region vs. `+9.65%` paper target)** | **Timing Assumption** | ComPASS §4.5 & §4.7 omit concrete SPD cycle numbers for register-only ops. Default factors (`0.5/0.6/0.6/0.5`) save `378` cycles across `2,048` `[AAO-HIST]` `optype=32` triggers; sweeping factors `[1.0..0.0]` spans `+3.19%..+11.75%` (`+10.83%` at `α=0.40`), proving the `+3.33 pp` shortfall lies inside the assumed AAO timing envelope. |
 | **`ADD` (`+7.16%`) and `MUL` (`+2.36%`) below paper (`+9.68%` / `+11.38%`), and `0 pp` AAO benefit** | **Architectural Difference** & **Simulator Implementation** | `[AAO-HIST]` confirms `0` register-only ops in `ADD`/`MUL`/`ReLU`: elementwise ops access DRAM arrays directly (`OP_*_GRF_A*`). In addition, `PIM-ACT` pays a `33–37` cycle post-preload all-bank turnaround penalty (`last_preload_wr` -> first `PIM_ACT`) plus rank-wide bank synchronization overhead (`131`–`206` cycles above mode-switch removal). |
 | **`ReLU` regression (`−2.75%` region / `−2.63%` whole-run vs. `+4.51% / +4.65%`)** | **Architectural Difference** & **Simulator Implementation** | `ReLU` opens `25.9%` *fewer* rows in the compute region (`8,256` vs. `11,136`), yet loses `217` region cycles (rank-wide `PIM_ACT` serializes execution across banks where HBM-PIM hardware pipelines even/odd bank pairs) and loses **`428` readback cycles** (`63%` of total slowdown) from **`+896` `#ACT` / `#PRE`** (`14` extra row cycles/ch) at open-row readback boundaries (`#PMPRE = 64` proves only one mode-clearing PREA per channel). |
 

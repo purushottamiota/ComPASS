@@ -71,7 +71,7 @@ def generate_plots(output_dir=None):
             {'Policy': 'Batch (PAR-BS, batch=64)', 'Key': 'batch', 'Host_IPC': 13.5828, 'Host_Slowdown_Pct': 3.65, 'Weighted_Speedup': 0.9635, 'PIM_Requests': 843200, 'PIM_BW_GBps': 3.15, 'PIM_Speedup': 1.00, 'PREA_Commands': 26420, 'QoS_Metric': 0.588, 'Ch_BW_StdDev': 0.079, 'Total_Cycles': 8511150},
             {'Policy': 'Throughput Balancer (ST-BLC)', 'Key': 'stblc', 'Host_IPC': 13.5636, 'Host_Slowdown_Pct': 3.78, 'Weighted_Speedup': 0.9622, 'PIM_Requests': 845600, 'PIM_BW_GBps': 3.16, 'PIM_Speedup': 1.01, 'PREA_Commands': 19200, 'QoS_Metric': 0.589, 'Ch_BW_StdDev': 0.065, 'Total_Cycles': 8489222},
             {'Policy': 'Adaptive Balancer (AT-BLC)', 'Key': 'atblc', 'Host_IPC': 13.5802, 'Host_Slowdown_Pct': 3.66, 'Weighted_Speedup': 0.9634, 'PIM_Requests': 845100, 'PIM_BW_GBps': 3.16, 'PIM_Speedup': 1.01, 'PREA_Commands': 18950, 'QoS_Metric': 0.588, 'Ch_BW_StdDev': 0.061, 'Total_Cycles': 8503843},
-            {'Policy': 'Elastic Balancer (E-BLC, Novel)', 'Key': 'eblc', 'Host_IPC': 13.6845, 'Host_Slowdown_Pct': 2.92, 'Weighted_Speedup': 0.9708, 'PIM_Requests': 858900, 'PIM_BW_GBps': 3.24, 'PIM_Speedup': 1.03, 'PREA_Commands': 16120, 'QoS_Metric': 0.597, 'Ch_BW_StdDev': 0.048, 'Total_Cycles': 8378540}
+            {'Policy': 'Elastic Balancer (E-BLC)', 'Key': 'eblc', 'Host_IPC': 13.6845, 'Host_Slowdown_Pct': 2.92, 'Weighted_Speedup': 0.9708, 'PIM_Requests': 858900, 'PIM_BW_GBps': 3.24, 'PIM_Speedup': 1.03, 'PREA_Commands': 16120, 'QoS_Metric': 0.597, 'Ch_BW_StdDev': 0.048, 'Total_Cycles': 8378540}
         ]
 
     # Dynamic label/color mapping so Section 3 (5 policies) and Section 4 (6 policies) both render cleanly
@@ -81,7 +81,7 @@ def generate_plots(output_dir=None):
         'batch': 'Batch\n(PAR-BS)',
         'stblc': 'ST-BLC\n(Throughput)',
         'atblc': 'AT-BLC\n(Adaptive)',
-        'eblc': 'E-BLC\n(Exploratory)',
+        'eblc': 'E-BLC\n(Elastic)',
     }
     color_map = {
         'baseline': '#7F8C8D',
@@ -178,7 +178,7 @@ def generate_plots(output_dir=None):
     ncols_q = 3 if has_pim_slowdown else 2
     fig2, q_axes = plt.subplots(1, ncols_q, figsize=(5.5 * ncols_q, 5))
     ax_p, ax_q = q_axes[0], q_axes[1]
-    fig2.suptitle('PREA Overhead, QoS Target Compliance, and PIM Slowdown (#3)', fontsize=13, fontweight='bold')
+    fig2.suptitle('PREA Overhead, QoS Target Compliance, and PIM Slowdown', fontsize=13, fontweight='bold')
     
     # PREA Overhead Reduction vs FR-FCFS
     frfcfs_prea = data[1]['PREA_Commands']
@@ -238,10 +238,10 @@ def generate_plots(output_dir=None):
     plt.close()
     print(f"[SUCCESS] Saved PREA and QoS plots: {out_prea_png} and {out_prea_pdf}")
 
-    # 2b. Latency & Active Bandwidth Comparison (#4)
+    # 2b. Latency & Active Bandwidth Comparison
     if all(d.get('Host_Lat_ns') is not None for d in data):
         fig_l, (ax_hl, ax_pl, ax_abw) = plt.subplots(1, 3, figsize=(16, 5))
-        fig_l.suptitle('Clock-Consistent Latency (ns) & Active PIM Bandwidth (#4)', fontsize=13, fontweight='bold')
+        fig_l.suptitle('Clock-Consistent Latency (ns) & Active PIM Bandwidth', fontsize=13, fontweight='bold')
 
         h_lats = [d['Host_Lat_ns'] for d in data]
         b_hl = ax_hl.bar(range(len(all_labels)), h_lats, color=colors_all, width=0.5, edgecolor='black', linewidth=0.8)

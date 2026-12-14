@@ -3,9 +3,9 @@
 > **Implementation Artifact for:**  
 > *"ComPASS: A Compatible PIM Protocol Architecture and Scheduling Solution for Processor-PIM Collaboration"* (MICRO 2025).
 
-This repository contains the complete end-to-end implementation, architectural enhancements, experimental validation, and novel contributions for the **ComPASS** architecture across two production-grade cycle-level simulators:
-1. **Samsung PIMSimulator (Part A)**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) with `#5` parameter sensitivity calibration (`aao_sensitivity.py`).
-2. **Ramulator (Part B)**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with periodic PIM micro-request streams (`pim_duty_cycle = 0.83`) over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default = `8 GiB` + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS` and `Batch (PAR-BS)` over a `64`-entry shared queue (`<= 50%` PIM cap), strict turn `ST-BLC` / `AT-BLC` (fixed `0.90T`, `d=8`), and `E-BLC`, with corrected address mapping (`addr_map_fix`, `64 B` split bursts), uniform ComPASS §4.1/§5.1 `PIM-ACT` + channel-wide `Command::PREA` enforcement (mode-switch `PREA` isolated from row-boundary and refresh `PREA`), `#3` multi-job QoS tracking (`pim_only = 699,394` ticks vs. dynamic `2.15× PIM-Only = 1,503,697`-tick SLA), and `#4` unified `0.3125 ns` clock accounting.
+This repository contains the end-to-end implementation, architectural extensions, experimental validation, and evaluation suite for the **ComPASS** architecture across two cycle-level simulators:
+1. **Samsung PIMSimulator (Part A)**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) timing sensitivity calibration (`aao_sensitivity.py`).
+2. **Ramulator (Part B)**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with periodic PIM micro-request streams (`pim_duty_cycle = 0.83`) over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default = `8 GiB` + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS` and `Batch (PAR-BS)` over a `64`-entry shared queue (`<= 50%` PIM cap), strict turn `ST-BLC` / `AT-BLC` (fixed `0.90T`, `d=8`), and `E-BLC`, with corrected address mapping (`addr_map_fix`, `64 B` split bursts), uniform ComPASS §4.1/§5.1 `PIM-ACT` + channel-wide `Command::PREA` enforcement (mode-switch `PREA` isolated from row-boundary and refresh `PREA`), multi-job QoS tracking (`pim_only = 700,102` ticks vs. dynamic `2.15× PIM-Only = 1,505,219`-tick SLA at `2.40 GHz` / `3:4`), and unified `0.3125 ns` clock accounting.
 
 
 ---
@@ -26,7 +26,7 @@ This repository contains the complete end-to-end implementation, architectural e
 | - 4 KB Channel Data Buffer         |             |  1. FR-FCFS      |
 | - Dedicated 2-entry PIM Queue      +------------>|  2. Batch/PAR-BS |
 |   (Shared for FR-FCFS / Batch)     |             |  3. ST-BLC/AT-BLC|
-+------------------------------------+             |  4. E-BLC (Novel)|
++------------------------------------+             |  4. E-BLC        |
                                                    +--------+---------+
                                                             |
                                    +------------------------v------------------------+
@@ -71,20 +71,20 @@ This repository contains the complete end-to-end implementation, architectural e
 - **Golden Reference & Baseline Invariance**:
   - 100% bitwise FP16 agreement (`[A3-OK]`, 0 mismatches across both `AAO=0` and `AAO=1`) across all paper kernels.
   - Baseline cycle counts strictly preserved (GEMV: 57,923, ADD: 9,626, MUL: 19,280, ReLU: 25,131).
-- **AAO Calibration & Sensitivity (`#5`)**:
+- **AAO Calibration & Sensitivity**:
   - `PIMSimulator/aao_sensitivity.py` separates standard HBM2 timings, empirical mode-switch/region counts, and assumed AAO factors (`0.5 / 0.6 / 0.6 / 0.5`).
   - `[AAO-HIST]` shows `2,048` register-transfer (`optype=32`) triggers in GEMV and `0` in elementwise ADD/MUL/ReLU; uniform AAO scaling ($\alpha \in [1.0, 0.0]$) spans **`+3.19%` to `+11.75%`** on GEMV region speedup, bracketing the paper's `+9.65%` claim (see [docs/aao_calibration_and_sensitivity.md](docs/aao_calibration_and_sensitivity.md)).
 
 ---
 
-### 2. Ramulator (`LPDDR5-6400`, `#1`–`#4` Fixes, Queues, PREA & Policies)
+### 2. Ramulator (`LPDDR5-6400`, Modeling Corrections, Queues, PREA & Policies)
 - **JEDEC & Datasheet `LPDDR5-6400` Model**: 4 channels, 2 ranks, 16 banks/rank (4 bank groups $\times$ 4 banks), 2 KB row size (`64` BL16 bursts $\times$ `32 B`). Active default is `LPDDR5_8Gb_x16` (`1024 MB`/die, `32,768` rows = `8.00 GiB` total), with `LPDDR5_12Gb_x16` (`1536 MB`/die, `49,152` rows, `tRFCab=280 ns`, `tRFCpb=140 ns`, `tXSR=287.5 ns`) and `nPBR2PBR=288` (`90 ns`), `nPBR2ACT=24` (`7.5 ns`) calibrated from Micron Y4BM and Rayson datasheets (see [docs/lpddr5_and_simulation_specs.md](docs/lpddr5_and_simulation_specs.md)).
-- **Unified Clock-Domain Model (`#4`)**: Enforces `tCK_sim = 0.3125 ns` (`WCK = 3200 MHz` / `CK = 800 MHz`, `3:4` CPU:DRAM $\rightarrow$ `2.40 GHz` primary; `1:1` $\rightarrow$ `3.20 GHz` secondary sensitivity), splits host read latency (`HostLat`) from PIM read latency (`PIMLat`), and computes whole-run `PIM BW` + `Active PIM BW` + `WinHostBW` strictly in DRAM time (`51.2 GB/s` peak).
-- **Corrected Address Mapping (`#1`/`#2`)**: Uses `RoBaRaCoCh` with `addr_map_fix = on` and `host_line_bursts = 2` (two `32 B` bursts per `64 B` cache line), verified balanced (`~25.0%` per channel across `Ch 0..3`).
+- **Unified Clock-Domain Model**: Enforces `tCK_sim = 0.3125 ns` (`WCK = 3200 MHz` / `CK = 800 MHz`, `3:4` CPU:DRAM $\rightarrow$ `2.40 GHz` primary; `1:1` $\rightarrow$ `3.20 GHz` secondary sensitivity), splits host read latency (`HostLat`) from PIM read latency (`PIMLat`), and computes whole-run `PIM BW` + `Active PIM BW` + `WinHostBW` strictly in DRAM time (`51.2 GB/s` peak).
+- **Corrected Address Mapping**: Uses `RoBaRaCoCh` with `addr_map_fix = on` and `host_line_bursts = 2` (two `32 B` bursts per `64 B` cache line), verified balanced (`~25.0%` per channel across `Ch 0..3`).
 - **PIM-RD/PIM-WR Types & Realistic Queueing**:
   - **FR-FCFS & Batch**: Host and PIM requests share `readq` (`64` entries, with `<= 50%` / `<= 32` PIM occupancy cap).
   - **ST-BLC, AT-BLC & E-BLC**: PIM requests route to dedicated 2-entry `pim_q`, with mode-switch `PREA` (`ModePRA`), PIM row-boundary `PREA` (`RowPRA`), and refresh `PREA` (`RefPRA`) tracked separately per channel.
-- **Section 3 Frozen Baseline Protocol (`#3`, §4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), deterministic `translation = Random` (`srand(0)`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 540,201` SPEC2006 / `164,495` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,505,219` ticks = `0.4704 ms` vs. `700,102`-tick `PIM-Only` at `2.40 GHz` / `3:4`).
+- **Section 3 Frozen Baseline Protocol (§4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), deterministic `translation = Random` (`srand(0)`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 540,201` SPEC2006 / `164,495` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,505,219` ticks = `0.4704 ms` vs. `700,102`-tick `PIM-Only` at `2.40 GHz` / `3:4`).
 - **Frozen Section 3 Baseline Summary (see [docs/baseline_reproduction.md](docs/baseline_reproduction.md))**:
   - Under **SPEC CPU2006 (`2.15x`, `2.40 GHz / 3:4`)**, `FR-FCFS (50%)` (`40.39%` slowdown, `Stdy/Tgt = 1.207x`, `Max/Tgt = 1.266x`), `Batch (50%)` (`51.68%`, `1.105x`, `1.213x`), and `ST-BLC` (`36.19%`, `1.102x`, `1.114x`) all miss PIM deadlines (`Miss = True`), whereas **`AT-BLC`** meets QoS (`SteadyMn = 1,356,306` = `0.901x`, `Max/Tgt = 0.918x`, `0` misses) with `38.85%` slowdown (`0.5519x` Wt Spd, `11,539.8` PREAs/job) and **`E-BLC`** matches **`38.85%`** slowdown (`0.5522x` Wt Spd, `1,355,049` = `0.900x`, `0` misses).
   - Under **SPEC CPU2026 (`2.15x`, `2.40 GHz / 3:4`, 2-mix avg)**, `FR-FCFS` (`16.18%`, `1.040x` max, `1/2` miss), `Batch` (`19.62%`, `1.082x` max, `1/2` miss), and `ST-BLC` (`13.37%`, `1.033x` max, `2/2` miss) fail QoS, while **`AT-BLC`** (**`12.54%`** slowdown, `0.880x` steady / `0.921x` max, `0/2` miss) and **`E-BLC`** (`12.64%`, `0.873x` steady / `0.912x` max, `0/2` miss) both meet QoS with lower slowdown and fewer PREAs/job.
@@ -132,7 +132,7 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 ### 2. Ramulator Policy Evaluation Results (`2.40 GHz / 3:4` Primary Section 3 Freeze)
 
 > Full breakdowns (`3.0x` target, `Low/Medium/High` intensity mixes, `50% vs 100%` shared queue, `d × λ` grid, and secondary `3.20 GHz / 1:1` sensitivity) are documented in [docs/baseline_reproduction.md](docs/baseline_reproduction.md).  
-> **Timing & QoS Reference (`#3`/`#4`):** `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, primary `3:4` CPU:DRAM @ `2.40 GHz` CPU / `3200 MHz` WCK), `pim_work = 65,536/ch` (`262,144` total/job, `pim_duty_cycle = 0.83`), `PIM-Only = 700,102` ticks (`0.2188 ms`), `Target = 1,505,219` ticks (`2.15 × PIM-Only`, `0.4704 ms`). `Stdy/Tgt` = steady-state (`j >= 1`) mean / Target; `ExecLat` = PIM execution latency excluding queue wait; `ACT/HLine` = Host ACTs per `64 B` line; `PREA/Job = (ModePRA + RowPRA)/Jobs`.
+> **Timing & QoS Reference:** `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, primary `3:4` CPU:DRAM @ `2.40 GHz` CPU / `3200 MHz` WCK), `pim_work = 65,536/ch` (`262,144` total/job, `pim_duty_cycle = 0.83`), `PIM-Only = 700,102` ticks (`0.2188 ms`), `Target = 1,505,219` ticks (`2.15 × PIM-Only`, `0.4704 ms`). `Stdy/Tgt` = steady-state (`j >= 1`) mean / Target; `ExecLat` = PIM execution latency excluding queue wait; `ACT/HLine` = Host ACTs per `64 B` line; `PREA/Job = (ModePRA + RowPRA)/Jobs`.
 
 #### (A) SPEC CPU2006 Suite (`16` Traces in `ramulator/results/spec2006/target2.15/`)
 
@@ -143,7 +143,7 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 | **Batch (`PAR-BS, 50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `12.90` (`11.48`) | `1.009` | `16.14` (`22.74ns`) | `147,985` (`16,281.8`) | `1,662,690` (`1.105x`) | `1.213x` (`True`) | `1,142,735` |
 | **ST-BLC (`N=64, P=64`)** | `10.6735` | `36.19%` | `0.5674x` (`0.5544x`) | `16.99` (`15.64`) | `0.988` | `16.19` (`21.41ns`) | `87,818` (`11,771.7`) | `1,658,377` (`1.102x`) | `1.114x` (`True`) | `896,561` |
 | **AT-BLC (Frozen Baseline)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** | `19.79` (`21.40ns`) | **`86,190`** (**`11,539.8`**) | `1,356,306` (`0.901x`) | `0.918x` (**`False`**) | `882,138` |
-| **E-BLC (Exploratory†)** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` | **`19.81`** (`21.40ns`) | `86,834` (`11,602.0`) | **`1,355,049`** (**`0.900x`**) | **`0.909x`** (**`False`**) | **`879,384`** |
+| **E-BLC†** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` | **`19.81`** (`21.40ns`) | `86,834` (`11,602.0`) | **`1,355,049`** (**`0.900x`**) | **`0.909x`** (**`False`**) | **`879,384`** |
 
 #### (B) SPEC CPU2026 Suite (`26` Rate Benchmarks, 2-Mix Avg in `ramulator/results/spec2026/target2.15/`)
 
@@ -156,9 +156,8 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | **Batch (`PAR-BS, 50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `16.42` (`10.23`) | `0.253` | `20.17` (`22.24ns`) | `88,078` (`15,474.3`) | `1,335,670` (`0.887x`) | `1.082x` (`1/2`) | `1,089,928` |
 | **ST-BLC (`N=64, P=64`)** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | `19.92` (`15.90`) | `0.246` | `18.21` (`21.43ns`) | `57,886` (`11,654.5`) | `1,476,728` (`0.981x`) | `1.033x` (`2/2`) | `936,458` |
 | **AT-BLC (Frozen Baseline)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | `0.237` | `20.29` (`21.42ns`) | **`56,872`** (**`11,407.0`**) | `1,323,888` (`0.880x`) | `0.921x` (**`0/2`**) | **`934,094`** |
-| **E-BLC (Exploratory†)** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | **`0.236`** | **`20.44`** (`21.42ns`) | `56,954` (`11,422.9`) | **`1,314,550`** (**`0.873x`**) | **`0.912x` (`0/2`)** | `936,841` |
-
-*(†Exploratory `E-BLC` has only `eblc_lending=on`, no tuned constants or QoS/PREA-lookahead control logic; all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)*
+| **E-BLC†** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | **`0.236`** | **`20.44`** (`21.42ns`) | `56,954` (`11,422.9`) | **`1,314,550`** (**`0.873x`**) | **`0.912x` (`0/2`)** | `936,841` |
+| *(†In the 6-policy evaluation, `E-BLC` enables only `eblc_lending=on` with `eblc_blp=off`, `eblc_qos=off`, and `eblc_prea_look=off`; all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)* |
 
 ### Parameter Sweeps (Figure 10–11, $N \times P$ & $d \times \lambda$)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,505,219`-tick target; `parameter_sweep.py` supports `--n-limit`, `--p-limit`, and `--grid-dl` using CLI flags on `./ramulator`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
@@ -189,7 +188,7 @@ scons NO_LIBRARY=1 -j$(nproc)
 ./run_step3_matrix.sh 2>&1 | tee results/step3_matrix/final.txt
 python3 evaluate_fig7.py --log results/step3_matrix/final.txt
 
-# 4. Run AAO sensitivity sweep (#5) across GEMV/elementwise timing factors
+# 4. Run AAO sensitivity sweep across GEMV/elementwise timing factors
 python3 aao_sensitivity.py --workers 8
 
 # 5. (Optional) Run legacy naive precharge matrix
@@ -249,8 +248,10 @@ ComPASS/
 ├── docs/                                   # Technical documentation, baselines & calibration reports
 │   ├── baseline_reproduction.md            # Section 3 frozen baselines, command & per-channel tables, mismatch causes
 │   ├── lpddr5_and_simulation_specs.md      # Unified LPDDR5-6400 (8Gb/12Gb), clock-domain & queue specifications
-│   ├── aao_calibration_and_sensitivity.md  # Work plan #5: standard vs assumed AAO timings & sensitivity analysis
+│   ├── aao_calibration_and_sensitivity.md  # Standard vs assumed AAO timings & sensitivity analysis
 │   ├── deviations.md                       # Part A protocol deviations, PREA-aware & phase scope analysis
+│   ├── modeling_design_decisions.md        # Consolidated Ramulator & ComPASS modeling design decisions
+│   ├── modelling_bug_fixes_and_reasons.md  # Simulator & scheduler correction log
 │   └── prior_work_eblc_comparison.md       # E-BLC vs prior-work scheduler comparison
 ├── experiment/                             # Single-command experiment & trace-classification harness
 │   ├── README.md                           # Experiment harness usage guide
@@ -268,7 +269,7 @@ ComPASS/
 │   ├── scripts/                            # Analysis scripts (analyze_mode_switch.py)
 │   ├── run_step3_matrix.sh                 # 12-configuration automated matrix runner
 │   ├── evaluate_fig7.py                    # Fig. 7 speedup CSV/plot parser from final.txt
-│   ├── aao_sensitivity.py                  # Assumed AAO parameter sweep & classification script (#5)
+│   ├── aao_sensitivity.py                  # AAO parameter sensitivity & classification script
 │   └── results/                            # Matrix logs, Fig. 7 CSV/plots, AAO sensitivity CSV/plots & mode switches
 │       ├── step3_matrix/                   # Ground-truth matrix logs (final.txt, README.md)
 │       └── mode_switch/                    # Raw 6-phase mode-switch logs & analysis tables

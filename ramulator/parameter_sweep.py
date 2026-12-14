@@ -184,7 +184,7 @@ def plot_1d_slice(sweep_rows, n_values, p_fixed, policies, results_dir):
 
     markers = {'ST_BLC': 'o-', 'AT_BLC': 's--', 'E_BLC': '^:'}
     colors = {'ST_BLC': '#E67E22', 'AT_BLC': '#2980B9', 'E_BLC': '#27AE60'}
-    labels = {'ST_BLC': 'ST-BLC (Static Turn)', 'AT_BLC': 'AT-BLC (Adaptive)', 'E_BLC': 'E-BLC (Elastic, Novel)'}
+    labels = {'ST_BLC': 'ST-BLC (Static Turn)', 'AT_BLC': 'AT-BLC (Adaptive)', 'E_BLC': 'E-BLC (Elastic)'}
 
     for pol in policies:
         pol_rows = sorted([r for r in sweep_rows if r['Policy'] == pol and int(r['P']) == p_fixed], key=lambda x: int(x['N']))
@@ -226,7 +226,7 @@ def plot_2d_heatmaps(sweep_rows, n_values, p_values, policies, results_dir):
     titles = {
         'ST_BLC': 'ST-BLC (Static Turn)',
         'AT_BLC': 'AT-BLC (Adaptive Turn)',
-        'E_BLC': 'E-BLC (Elastic, Novel)'
+        'E_BLC': 'E-BLC (Elastic)'
     }
 
     ipc_mats = {}

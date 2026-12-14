@@ -30,7 +30,7 @@ Run all 6 policies (`BASELINE`, `FR-FCFS`, `BATCH`, `ST_BLC`, `AT_BLC`, `E_BLC`)
 python3 experiment/run_experiment.py --policy ALL --suite all --log
 ```
 
-Run a single trace alone (e.g., for Day 4 trace classification):
+Run a single trace alone (e.g., for standalone trace classification):
 ```bash
 python3 experiment/run_experiment.py --policy BASELINE --trace-names 706.stockfish_r
 ```

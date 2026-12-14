@@ -111,19 +111,19 @@ Mix,Core,Policy,Key,Time_To_Limit_CPU_Cycles,Baseline_CPU_Cycles,Core_IPC,Core_S
 0,13,Throughput Balancer (AT-BLC),atblc,973127,685530,2.0552,29.55
 0,14,Throughput Balancer (AT-BLC),atblc,1773174,1209082,1.1279,31.81
 0,15,Throughput Balancer (AT-BLC),atblc,8270726,3992567,0.2418,51.73
-0,0,"Elastic Balancer (E-BLC, Exploratory)",eblc,12516697,6268922,0.1598,49.92
-0,1,"Elastic Balancer (E-BLC, Exploratory)",eblc,8772605,4134462,0.2280,52.87
-0,2,"Elastic Balancer (E-BLC, Exploratory)",eblc,14027227,6668221,0.1426,52.46
-0,3,"Elastic Balancer (E-BLC, Exploratory)",eblc,9129977,4687483,0.2191,48.66
-0,4,"Elastic Balancer (E-BLC, Exploratory)",eblc,12368498,6156795,0.1617,50.22
-0,5,"Elastic Balancer (E-BLC, Exploratory)",eblc,5847133,3171335,0.3420,45.76
-0,6,"Elastic Balancer (E-BLC, Exploratory)",eblc,13178600,5994487,0.1518,54.51
-0,7,"Elastic Balancer (E-BLC, Exploratory)",eblc,8956652,4423296,0.2233,50.61
-0,8,"Elastic Balancer (E-BLC, Exploratory)",eblc,2274294,1387086,0.8794,39.01
-0,9,"Elastic Balancer (E-BLC, Exploratory)",eblc,13835448,7002249,0.1446,49.39
-0,10,"Elastic Balancer (E-BLC, Exploratory)",eblc,1964949,1185002,1.0178,39.69
-0,11,"Elastic Balancer (E-BLC, Exploratory)",eblc,8089979,4298519,0.2472,46.87
-0,12,"Elastic Balancer (E-BLC, Exploratory)",eblc,2274286,1436778,0.8794,36.83
-0,13,"Elastic Balancer (E-BLC, Exploratory)",eblc,992583,685530,2.0149,30.93
-0,14,"Elastic Balancer (E-BLC, Exploratory)",eblc,1763018,1209082,1.1344,31.42
-0,15,"Elastic Balancer (E-BLC, Exploratory)",eblc,8163963,3992567,0.2450,51.10
+0,0,Elastic Balancer (E-BLC),eblc,12516697,6268922,0.1598,49.92
+0,1,Elastic Balancer (E-BLC),eblc,8772605,4134462,0.2280,52.87
+0,2,Elastic Balancer (E-BLC),eblc,14027227,6668221,0.1426,52.46
+0,3,Elastic Balancer (E-BLC),eblc,9129977,4687483,0.2191,48.66
+0,4,Elastic Balancer (E-BLC),eblc,12368498,6156795,0.1617,50.22
+0,5,Elastic Balancer (E-BLC),eblc,5847133,3171335,0.3420,45.76
+0,6,Elastic Balancer (E-BLC),eblc,13178600,5994487,0.1518,54.51
+0,7,Elastic Balancer (E-BLC),eblc,8956652,4423296,0.2233,50.61
+0,8,Elastic Balancer (E-BLC),eblc,2274294,1387086,0.8794,39.01
+0,9,Elastic Balancer (E-BLC),eblc,13835448,7002249,0.1446,49.39
+0,10,Elastic Balancer (E-BLC),eblc,1964949,1185002,1.0178,39.69
+0,11,Elastic Balancer (E-BLC),eblc,8089979,4298519,0.2472,46.87
+0,12,Elastic Balancer (E-BLC),eblc,2274286,1436778,0.8794,36.83
+0,13,Elastic Balancer (E-BLC),eblc,992583,685530,2.0149,30.93
+0,14,Elastic Balancer (E-BLC),eblc,1763018,1209082,1.1344,31.42
+0,15,Elastic Balancer (E-BLC),eblc,8163963,3992567,0.2450,51.10
