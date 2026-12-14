@@ -52,12 +52,12 @@ def load_metrics(csv_path):
 
 def generate_plots(output_dir=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    results_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
     if output_dir:
         out_dir = output_dir if os.path.isabs(output_dir) else os.path.join(base_dir, output_dir)
     else:
-        out_dir = results_dir
+        out_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
     os.makedirs(out_dir, exist_ok=True)
+    results_dir = out_dir if os.path.exists(os.path.join(out_dir, 'compass_evaluation_metrics.csv')) else os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
     csv_path = os.path.join(out_dir, 'compass_evaluation_metrics.csv')
     if not os.path.exists(csv_path):
         csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')
@@ -81,7 +81,7 @@ def generate_plots(output_dir=None):
         'batch': 'Batch\n(PAR-BS)',
         'stblc': 'ST-BLC\n(Throughput)',
         'atblc': 'AT-BLC\n(Adaptive)',
-        'eblc': 'E-BLC\n(Novel)',
+        'eblc': 'E-BLC\n(Exploratory)',
     }
     color_map = {
         'baseline': '#7F8C8D',
@@ -296,8 +296,8 @@ def generate_plots(output_dir=None):
         cyc_l, nv_l = [], []
         with open(p, 'r') as f:
             for row in csv.DictReader(f):
-                c_val = int(row.get('Cycle') or row.get('cycle', 0))
-                n_val = int(row.get('N_limit') or row.get('n_limit', 64))
+                c_val = int(float(row.get('Cycle') or row.get('cycle', 0)))
+                n_val = int(float(row.get('base_N') or row.get('effective_N') or row.get('N_limit') or row.get('n_limit', 64)))
                 cyc_l.append(c_val / 1e6)
                 nv_l.append(n_val)
         return cyc_l, nv_l

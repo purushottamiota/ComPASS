@@ -43,9 +43,9 @@ Defined in [`src/Main.cpp`](../ramulator/src/Main.cpp#L123-L152), [`src/LPDDR5.h
 | **Speed Grade (`speed`)** | `LPDDR5_6400` | `6400 Mb/s` per pin |
 | **Physical Clocks (Rayson Datasheet)** | `CK = 800 MHz` (`1.25 ns`), `WCK = 3200 MHz` (`0.3125 ns`) | `WCK:CK = 4:1` dual-clock DDR data transfer (`16n` prefetch / BL16) |
 | **Simulator DRAM Tick (`tCK_sim`)** | **`0.3125 ns`** (`3200.0 MHz` effective) | Matches WCK half-rate tick (`1 dram_cycle = 0.3125 ns`); `BL16 = 8 ticks = 2.5 ns` |
-| **CPU / DRAM Tick Ratio (`cpu_tick : mem_tick`)** | **`1 : 1`** | `Main.cpp`: CPU steps `cpu_tick` times per `mem_tick` DRAM steps |
-| **Effective CPU Clock (`cpu_freq_ghz`)** | **`3.20 GHz`** | `(1.0 / tCK_sim) * (cpu_tick / mem_tick)` when `1:1` (future `3:1` or `4:1` supported cleanly) |
-| **Metric Time-Domain Rule** | IPC uses `cpu_cycles`; BW, latency (ns), and QoS ticks use `dram_cycles` and `tCK_sim` | Read/PIM request latencies in `Controller.h` (`req.depart - req.arrive`) are stamped in `Controller::clk` (DRAM ticks). |
+| **CPU / DRAM Tick Ratio (`cpu_tick : mem_tick`)** | **`3 : 4` (Primary)** / `1 : 1` (Sensitivity) | `Main.cpp`: CPU steps `cpu_tick` times per `mem_tick` DRAM steps (`--cpu-tick` / `--mem-tick` overridable) |
+| **Effective CPU Clock (`cpu_freq_ghz`)** | **`2.40 GHz`** (Primary) / `3.20 GHz` (`1:1`) | `(1.0 / tCK_sim) * (cpu_tick / mem_tick)` (`3.20 × 3/4 = 2.40 GHz`, matching ComPASS CPU frequency) |
+| **Metric Time-Domain Rule** | IPC uses `cpu_cycles`; BW, latency (ns), QoS, and `PerJob_Extra_Cyc` use `dram_cycles` & `tCK_sim` | Request latencies (`req.depart - req.arrive`) and extra per-job cycles are strictly in `Controller::clk` (`0.3125 ns` DRAM ticks) to avoid `3:4` CPU/DRAM unit mixing |
 
 ---
 
@@ -120,16 +120,16 @@ Defined in [`src/Controller.h`](../ramulator/src/Controller.h#L123-L274) and [`s
 
 | Component | Parameter | Value | Description |
 | :--- | :--- | :--- | :--- |
-| **Host Queues** | `readq.max` / `writeq.max` | `64` / `64` | Pure standard `FR-FCFS` (`age_cap = -1L`, `prefer_same_mode = false`, `writeq` rank protection in write mode) with `<= 50%` (`<= 32/64`) shared-queue PIM occupancy cap |
+| **Host Queues** | `readq.max` / `writeq.max` | `64` / `64` | Pure standard `FR-FCFS` (`age_cap = -1L`, `prefer_same_mode = false`, `writeq` rank protection in write mode) with configurable `pim_readq_cap = 0.50` (`<= 32/64` default, vs. `1.0` `100%` starvation sensitivity) |
 | **Dedicated PIM Queue** | `pim_q.max` | `2` | Dedicated PIM request queue used by `ST_BLC`, `AT_BLC`, and `E_BLC` |
 | **PIM Protocol (`ComPASS §4.1, §5.1`)** | Row-boundary `PREA` + `PIM-ACT` decode | Uniform across ALL policies | Requires rank-wide `Command::PREA` (`pim_row_prea_count`) before activating each new 64-col PIM row and charges `+4` ticks (`+1 CK = 1.25 ns`) extra `tRCD` on `PIM-ACT`; Substrate 1 keeps `4 BG x 4 banks/rank` mode tracking ready |
 | **PIM Macro Buffer** | `MACRO_BUFFER_SIZE` / `DATA_BUFFER_SIZE` | `32` entries / `4096 B` (`4 KB`) | Sequential row stream, `cols_per_row = 64` |
 | **PIM Workload** | `pim_work` / `pim_streaming` / `pim_duty_cycle` / `pim_scope` | `65,536` reqs/ch, `on`, `0.83`, `channel` | `2,097,152 B/ch` (`8 MiB` total/job) across `4` channels with periodic token release (`period = target_time_T / 0.83`), channel-wide §5.1 mode (`channel_in_pim_mode`, atomic `channel_switch_in_progress`), and unconstrained host execution when `pim_idle` |
-| **Batch (`PAR-BS`)** | `batch_size` | `64` | True arrival-order `64`-entry batching over `readq` (`current_batch_id > 0` guarded) + non-batch `find_safe_no_prea_req` fallback protecting active batch ranks |
-| **Static Balancer (`ST_BLC`)** | `N_limit` / `P_limit` | `64` / `64` | Symmetric `32 B` burst quotas (`1:1` vs `P = 64`), `64 B` `(type, line)` pairing in `turn_started_host_lines`, `actq`-aware drain-only `only_started`, and `altq` fallback on `write_mode` |
-| **Adaptive Balancer (`AT_BLC`)** | `N_limit` (`N_min..N_max`) | `64` (`16..128`), `P_limit = 64` | ComPASS §5.4 Eq. (1)-(2): `current_rate = pim_job_work_completed / elapsed_in_job`, `expected_rate = total_pim_work / (0.90*T)`, fixed `blc_step = 8`, `blc_lambda = 0.01`, `ref_interval = 12,480`, `host_util > 0.50` gate, late-turn switch guard (`rem_host <= 4`); cleanly resets per job |
-| **Elastic Balancer (`E_BLC`)** | `eblc_elastic_quota` + BLP bypass | Enabled by default (`pim_scope = channel`) | `AT-BLC` base + slack-gated elastic host turn lending (`eblc_quota_lends`); ready-rank (`ready_host_rank_mask`) & non-`PREA` `PRE`/`ACT` cross-rank BLP bypasses activate cleanly when `pim_scope = rank`/`eblc_rank` (Section 4 Ablation B) |
-| **QoS SLA Target (`#3`)** | `pim_target_time` | **`2.15 × PIM-Only` = `1,503,697` ticks** (`0.4699 ms`) | Dynamically scaled from **`PIM-Only` reference (`699,394` ticks = `0.2186 ms`, `Active BW = 38.38 GB/s`)**; `LPDDR5-PIM.cfg` fallback = `1,501,700` ticks |
+| **Batch (`PAR-BS`)** | `batch_size` | `64` | True arrival-order `64`-entry FIFO batching over `readq` (`current_batch_id > 0` guarded) + non-batch `find_safe_no_prea_req` fallback protecting active batch ranks |
+| **Static Balancer (`ST_BLC`)** | `N_limit` / `P_limit` | `64` / `64` | Symmetric `32 B` burst quotas (`1:1` vs `P = 64`), `64 B` `(type, line)` pairing in `turn_started_host_lines`, `actq`-aware drain-only `only_started`, `altq` fallback on `write_mode`, and per-channel turn-length counters + 6-bin histograms (`host_turn_len_hist`, `pim_turn_len_hist`) |
+| **Adaptive Balancer (`AT_BLC`)** | `N_limit` (`N_min..N_max`) | `64` (init), `16..128`, `P_limit = 64` | ComPASS §5.4 Eq. (1)-(2): `current_rate = pim_job_work_issued / elapsed_in_job` (`W_cur` issued requests), `expected_rate = total_pim_work / (0.90*T)`, fixed `blc_step = 8`, `blc_lambda = 0.01` (`d × λ` validated), `ref_interval = 12,480`, `host_util > 0.50` gate, `last_epoch_delta = 0.0` reset at every job release, isolated from `eblc_*` lending |
+| **Elastic Balancer (`E_BLC`, Exploratory)** | `eblc_lending`, `eblc_blp`, `eblc_qos`, `eblc_prea_look` | All default `off` (`eblc_lending = on` in 6-policy eval) | Unified BLC core with single `compute_host_turn_quota()` entry point and logged slack inputs (`pim_issued`, `pim_remaining`, `recent_rate`, `slack`); verified **bit-for-bit identical to `AT-BLC`** when all flags are `off` (`PARITY-PASS`). `eblc_qos` and `eblc_prea_look` remain unimplemented Section 4 placeholders. |
+| **QoS SLA Target (`#3`)** | `pim_target_time` | **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms`) at `3:4` (`1,503,697` at `1:1`) | Dynamically scaled from **`PIM-Only` reference (`700,102` ticks at `3:4` / `699,394` ticks at `1:1`)**; `2.15×` (`GPT-3 6.7B`-like tight regime where `ST-BLC` fails) vs. `3.0×` (`GPT-3 XL`-like lighter regime where `ST-BLC` passes) |
 
 > *(All 6 policies — `Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, and `E-BLC` — run by default in `evaluate_policies.py`, writing separate `atblc_N_timeline_ch*.csv` and `eblc_N_timeline_ch*.csv` files. For the complete bug-fix log see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md); for the consolidated audit catalog of modeling decisions see [`docs/modeling_decisions_for_review.md`](./modeling_decisions_for_review.md).)*
 
@@ -139,18 +139,17 @@ Defined in [`src/Controller.h`](../ramulator/src/Controller.h#L123-L274) and [`s
 
 Implemented identically in [`evaluate_policies.py`](../ramulator/evaluate_policies.py), [`parameter_sweep.py`](../ramulator/parameter_sweep.py), and [`experiment/run_experiment.py`](../experiment/run_experiment.py):
 
-- **Host Performance & Row-Hit Accounting:**
-  - `Host_IPC`: sum of frozen per-core IPCs ($\sum_c \text{record\_insts\_core}_c / \text{record\_cycs\_core}_c$) at each core's `2M`-instruction checkpoint
+- **Host Performance, Fairness & Row-Activity Accounting:**
+  - `Host_IPC`: sum of frozen per-core IPCs ($\sum_c \text{record\_insts\_core}_c / \text{record\_cycs\_core}_c$) at each core's `2M`-instruction checkpoint (`per_core_time_to_limit.csv` exports per-core cycles `Time_To_Limit_CPU_Cycles`)
   - `Host_Slowdown_Pct`: $(1 - \text{IPC}_{\text{coexec}} / \text{IPC}_{\text{baseline}}) \times 100$ (whole-run)
-  - `Weighted_Speedup`: $\frac{1}{N_{\text{cores}}} \sum_c (\text{IPC}_c / \text{IPC}_{c,\text{baseline}})$
-  - **Row-Hit Rates (`1 - ACT / CAS`):** Computed separately for Host and PIM per channel and policy:
-    - `Host_Line_Hit_Rate_Pct`: $(1 - \text{ACT} / (\text{Host\_CAS} / \text{host\_line\_bursts})) \times 100$ (**per `64 B` cache line**, `host_line_bursts = 2`)
-    - `Host_Burst_Hit_Rate_Pct`: $(1 - \text{ACT} / \text{Host\_CAS}) \times 100$ (**per `32 B` burst**, where $\text{Host\_CAS} = \text{RD} + \text{WR} - \text{PIM\_CAS}$)
-    - `PIM_Hit_Rate_Pct`: $(1 - \text{PIM\_ACT} / \text{PIM\_CAS}) \times 100$ (**per `32 B` PIM request**)
-- **QoS & Command Accounting (`#3`):**
-  - `PIM_Start_Ticks`: $\min_{ch > 0} (\text{pim\_start\_ticks}_{ch})$ (identical across policies via warmup `FR-FCFS` isolation)
-  - `PIM_Steady_Ticks` / `PIM_Max_Job_Ticks` / `PIM_Reqs_Per_MInst` / `Completion_Over_Target`: steady-state (`j >= 1`) mean ticks, worst job latency across all streamed jobs, PIM throughput normalized per million host instructions (`capped_host_instructions`), and worst-job target ratio (`Max/Tgt` $= \text{PIM\_Max\_Job\_Ticks} / \text{PIM\_Target\_Ticks} \le 1.0$)
-  - `Mode_PREAs_Per_Job` / `Total_PREAs_Per_Job`: $(\text{Mode\_PREA} / \text{Jobs})$ and $((\text{Mode\_PREA} + \text{PIM\_Row\_PREA}) / \text{Jobs})$ normalized by exact fractional PIM jobs completed (`PIM_Requests / (pim_work * num_channels)`)
+  - `Weighted_Speedup` / `Harmonic_Speedup` / `Worst_Core_Slowdown_Pct`: arithmetic mean, harmonic mean ($\frac{N}{\sum_c \text{IPC}_{\text{base},c}/\text{IPC}_c}$), and max slowdown across all 16 cores
+  - `ACTs_Per_Host_Line` (`ACT / HostLines_64B`) & `Wasted_ACTs_Per_Switch` (`max(0, ACT - ACT_per_line_base * HostLines) / Mode_PREAs`): replaces negative per-line row-hit percentages (`HLineHit%` retained in CSV for reference)
+- **QoS, Turn-Length & Command Accounting (`#3`):**
+  - `PIM_Start_Ticks`: $\min_{ch} (\text{pim\_start\_ticks}_{ch})$ (identical across policies via warmup `FR-FCFS` isolation)
+  - `PIM_Steady_Ticks` (`SteadyMn`) & `Steady_Over_Target` (`Stdy/Tgt`, `j >= 1` mean): primary QoS latency metric for steady-state streamed jobs (`MaxJob` / `Max/Tgt` also tracked), plus `Ch_PIM_Comp_StdDev_Ticks` (Fig. 9-style cross-channel steady completion std dev)
+  - `Mean_Host_Turn_Bursts` (`MeanH_T`), `Mean_PIM_Turn_Reqs` (`MeanP_T`), and 6-bin histograms (`host_turn_len_hist`, `pim_turn_len_hist`)
+  - `PerJob_Extra_Cyc`: $(\text{dram\_cycles}_{\text{coexec}} - \text{dram\_cycles}_{\text{baseline}}) / \text{Jobs}$, kept strictly in DRAM ticks (`0.3125 ns`) to compare directly against `PIM_Only_Ticks`
+  - `PIM_Exec_Lat_ns`: $(\sum_{ch} \text{pim\_exec\_latency\_sum}_{ch} / \sum_{ch} \text{pim\_read\_lat\_count}_{ch}) \times t_{CK,\text{sim}}$ (DRAM execution latency excluding shared/dedicated queue wait; used in headline tables instead of queue-inflated `PIM_Lat_ns`)
 - **Clock-Consistent Bandwidth & Latency (`#4`):** (`freq_ghz = 1.0 / tCK_sim = 3.20 GHz`)
   - `PIM_BW_GBps` (whole-run): $(\sum_{ch} \text{pim\_transaction\_bytes}_{ch} / \text{dram\_cycles}) \times \text{freq\_ghz}$
   - `Active_PIM_BW_GBps`: $(\min(\sum_{ch}\text{pim\_transaction\_bytes}_{ch}, \text{pim\_work}\times 32\times N_{ch}) / \text{PIM\_Steady\_Ticks}) \times \text{freq\_ghz}$ (falls back to `PIM_Completion` if single-job)

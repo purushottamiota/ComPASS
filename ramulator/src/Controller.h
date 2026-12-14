@@ -314,6 +314,10 @@ public:
     ScalarStat pim_start_ticks, pim_done_ticks, pim_completed, pim_jobs_done;
     ScalarStat pim_max_job_ticks, pim_steady_mean_ticks, pim_missed_jobs;
     ScalarStat eblc_blp_bypasses, eblc_quota_lends;
+    ScalarStat eblc_lent_granted_bursts, eblc_lent_consumed_bursts;
+    ScalarStat host_turns_count, pim_turns_count;
+    ScalarStat host_turn_bursts_sum, host_turn_lines_sum, pim_turn_reqs_sum;
+    VectorStat host_turn_len_hist, pim_turn_len_hist;
     vector<bool> rank_in_pim_mode;
     vector<bool> bg_in_pim_mode; // Substrate 1: 4 BGs/rank mode-tracking interface (ComPASS Sec 4.5)
     vector<long> rank_active_pim_row;
@@ -337,15 +341,39 @@ public:
     double pim_duty_cycle = 0.83;
     long pim_job_work_completed = 0;
     long pim_job_work_generated = 0;
+    long pim_job_work_issued = 0;
     long pim_job_start_clk = -1;
+    long prev_epoch_clk = -1;
+    long prev_epoch_pim_issued = 0;
     long next_pim_job_release_clk = 0;
     bool pim_job_paused = false;
     bool pim_resume_pending = false;
     vector<pair<int, long>> turn_started_host_lines;
     double last_epoch_delta = 0.0;
     double blc_lambda = 0.01;
-    vector<pair<long, int>> N_timeline;
+    double pim_readq_cap = 0.50;
+    bool eblc_lending = false;
+    bool eblc_blp = false;
+    bool eblc_qos = false;
+    bool eblc_prea_look = false;
+    struct TimelineSample {
+        long cycle;
+        int base_N;
+        int lent_quota;
+        int effective_N;
+        double delta;
+        double host_util;
+        long pim_issued;
+        long pim_remaining;
+        long elapsed;
+        double recent_rate;
+        double slack;
+    };
+    vector<TimelineSample> N_timeline;
     int eblc_elastic_quota = 0;
+    int cur_host_turn_bursts = 0;
+    int cur_host_turn_lines = 0;
+    int cur_pim_turn_reqs = 0;
 
     bool tb_pim_turn = true;
     int consecutive_pim = 0;
@@ -364,6 +392,49 @@ public:
     long pim_t0 = -1;
 
 
+
+    int turn_hist_bin(int len) const {
+        if (len <= 16) return 0;
+        if (len <= 32) return 1;
+        if (len <= 64) return 2;
+        if (len <= 96) return 3;
+        if (len <= 128) return 4;
+        return 5;
+    }
+
+    void record_host_turn_end() {
+        if (cur_host_turn_bursts > 0) {
+            ++host_turns_count;
+            host_turn_bursts_sum += cur_host_turn_bursts;
+            host_turn_lines_sum += cur_host_turn_lines;
+            ++host_turn_len_hist[turn_hist_bin(cur_host_turn_bursts)];
+            cur_host_turn_bursts = 0;
+            cur_host_turn_lines = 0;
+        }
+    }
+
+    void record_pim_turn_end() {
+        if (cur_pim_turn_reqs > 0) {
+            ++pim_turns_count;
+            pim_turn_reqs_sum += cur_pim_turn_reqs;
+            ++pim_turn_len_hist[turn_hist_bin(cur_pim_turn_reqs)];
+            cur_pim_turn_reqs = 0;
+        }
+    }
+
+    // Single host-quota decision entry point (E-BLC QoS plugs in here later)
+    int compute_host_turn_quota() const {
+        int lent = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
+        return N_limit + lent;
+    }
+
+    int compute_turn_boundary_lend() const {
+        if (policy_type != PolicyType::E_BLC || !eblc_lending) return 0;
+        if (last_epoch_delta > blc_lambda && N_limit < N_max) {
+            return min(N_max - N_limit, max(2, min(blc_step, (int)(last_epoch_delta * 100))));
+        }
+        return 0;
+    }
 
     int bg_index(int rank_id, int bank_id) const {
         int banks = channel->spec->org_entry.count[int(T::Level::Bank)];
@@ -1044,7 +1115,54 @@ public:
             ;
         eblc_quota_lends
             .name("eblc_quota_lends_" + to_string(channel->id))
-            .desc("E-BLC row-conflict turn yields with elastic quota lending")
+            .desc("E-BLC turn yields or extensions with elastic quota lending")
+            .precision(0)
+            ;
+        eblc_lent_granted_bursts
+            .name("eblc_lent_granted_bursts_" + to_string(channel->id))
+            .desc("Total E-BLC lent host bursts granted per channel")
+            .precision(0)
+            ;
+        eblc_lent_consumed_bursts
+            .name("eblc_lent_consumed_bursts_" + to_string(channel->id))
+            .desc("Total E-BLC lent host bursts consumed past base N_limit per channel")
+            .precision(0)
+            ;
+        host_turns_count
+            .name("host_turns_count_" + to_string(channel->id))
+            .desc("Completed BLC host turns per channel")
+            .precision(0)
+            ;
+        pim_turns_count
+            .name("pim_turns_count_" + to_string(channel->id))
+            .desc("Completed BLC PIM turns per channel")
+            .precision(0)
+            ;
+        host_turn_bursts_sum
+            .name("host_turn_bursts_sum_" + to_string(channel->id))
+            .desc("Sum of 32B host bursts served across completed BLC host turns per channel")
+            .precision(0)
+            ;
+        host_turn_lines_sum
+            .name("host_turn_lines_sum_" + to_string(channel->id))
+            .desc("Sum of 64B host lines served across completed BLC host turns per channel")
+            .precision(0)
+            ;
+        pim_turn_reqs_sum
+            .name("pim_turn_reqs_sum_" + to_string(channel->id))
+            .desc("Sum of PIM requests served across completed BLC PIM turns per channel")
+            .precision(0)
+            ;
+        host_turn_len_hist
+            .init(6)
+            .name("host_turn_len_hist_" + to_string(channel->id))
+            .desc("BLC host turn length histogram in 32B bursts [<=16,17-32,33-64,65-96,97-128,>128]")
+            .precision(0)
+            ;
+        pim_turn_len_hist
+            .init(6)
+            .name("pim_turn_len_hist_" + to_string(channel->id))
+            .desc("BLC PIM turn length histogram in 32B reqs [<=16,17-32,33-64,65-96,97-128,>128]")
             .precision(0)
             ;
         pim_win_host_requests
@@ -1174,6 +1292,19 @@ public:
         if (configs["pim_duty_cycle"] != "") {
             pim_duty_cycle = max(0.01, min(1.0, stod(configs["pim_duty_cycle"])));
         }
+        if (configs["pim_readq_cap"] != "") {
+            pim_readq_cap = max(0.0, min(1.0, stod(configs["pim_readq_cap"])));
+        }
+        auto parse_flag = [&](const string& k) {
+            const string v = configs[k];
+            return (v == "on" || v == "true" || v == "1");
+        };
+        if (policy_type == PolicyType::E_BLC) {
+            eblc_lending = parse_flag("eblc_lending");
+            eblc_blp = parse_flag("eblc_blp");
+            eblc_qos = parse_flag("eblc_qos");
+            eblc_prea_look = parse_flag("eblc_prea_look");
+        }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
         string scope_str = configs["pim_scope"];
@@ -1185,10 +1316,11 @@ public:
             pim_scope_per_rank = false;
         }
         // Gate 1 evidence: print the quota parameters actually in force for this channel
-        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g\n",
+        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g rq_cap=%g eblc_flags=%d,%d,%d,%d\n",
                (int)channel->id, pol_str.c_str(), pim_scope_per_rank ? "rank" : "channel",
                (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
-               (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle);
+               (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle,
+               (double)pim_readq_cap, (int)eblc_lending, (int)eblc_blp, (int)eblc_qos, (int)eblc_prea_look);
 
         int init_ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
         int init_banks = channel->spec->org_entry.count[int(T::Level::Bank)];
@@ -1239,14 +1371,21 @@ public:
       req_queue_length_avg = req_queue_length_sum.value() / dram_cycles;
       read_req_queue_length_avg = read_req_queue_length_sum.value() / dram_cycles;
       write_req_queue_length_avg = write_req_queue_length_sum.value() / dram_cycles;
+      if (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC) {
+          record_host_turn_end();
+          record_pim_turn_end();
+      }
       if (!N_timeline.empty()) {
           string pol_tag = (policy_type == PolicyType::E_BLC) ? "eblc" : "atblc";
           string fname = "results/" + pol_tag + "_N_timeline_ch" + to_string(channel->id) + ".csv";
           ofstream n_out(fname);
           if (n_out.is_open()) {
-              n_out << "cycle,N_limit\n";
-              for (auto& p : N_timeline) {
-                  n_out << p.first << "," << p.second << "\n";
+              n_out << "cycle,base_N,lent_quota,effective_N,last_epoch_delta,host_util,pim_issued,pim_remaining,elapsed,recent_rate,slack\n";
+              for (const auto& s : N_timeline) {
+                  n_out << s.cycle << "," << s.base_N << "," << s.lent_quota << ","
+                        << s.effective_N << "," << s.delta << "," << s.host_util << ","
+                        << s.pim_issued << "," << s.pim_remaining << "," << s.elapsed << ","
+                        << s.recent_rate << "," << s.slack << "\n";
               }
               n_out.close();
           }
@@ -1349,6 +1488,7 @@ public:
             }
             ++pim_jobs_done;
             pim_job_work_completed = 0;
+            pim_job_work_issued = 0;
             if (pim_streaming) {
                 long period = (pim_duty_cycle > 0.0 && target_time_T > 0)
                     ? (long)llround((double)target_time_T / pim_duty_cycle)
@@ -1356,18 +1496,23 @@ public:
                 next_pim_job_release_clk = (period > 0) ? max(clk, job_start + period) : clk;
                 if (next_pim_job_release_clk > clk) {
                     pim_job_paused = true;
+                    if (tb_pim_turn) record_pim_turn_end();
                     tb_pim_turn = false;
                 } else {
                     pim_job_paused = false;
                     pim_job_work_generated = 0;
                     pim_job_start_clk = clk;
                     last_ref_epoch = clk;
+                    prev_epoch_clk = clk;
+                    prev_epoch_pim_issued = 0;
+                    last_epoch_delta = 0.0;
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
                 }
             } else {
                 pim_job_paused = true;
+                if (tb_pim_turn) record_pim_turn_end();
                 tb_pim_turn = false;
             }
         }
@@ -1396,8 +1541,14 @@ public:
             epoch_pim_served = 0;
             pim_job_work_completed = 0;
             pim_job_work_generated = 0;
+            pim_job_work_issued = 0;
             pim_job_start_clk = clk;
             last_ref_epoch = clk;
+            prev_epoch_clk = clk;
+            prev_epoch_pim_issued = 0;
+            cur_host_turn_bursts = 0;
+            cur_host_turn_lines = 0;
+            cur_pim_turn_reqs = 0;
             next_pim_job_release_clk = 0;
             pim_job_paused = false;
             pim_resume_pending = false;
@@ -1420,8 +1571,12 @@ public:
             if (pim_job_paused && pim_streaming && clk >= next_pim_job_release_clk) {
                 pim_job_paused = false;
                 pim_job_work_generated = 0;
+                pim_job_work_issued = 0;
                 pim_job_start_clk = clk;
                 last_ref_epoch = clk;
+                prev_epoch_clk = clk;
+                prev_epoch_pim_issued = 0;
+                last_epoch_delta = 0.0;
                 epoch_host_served = 0;
                 epoch_host_budget = 0;
                 epoch_pim_served = 0;
@@ -1440,6 +1595,7 @@ public:
                         for (const auto& r : writeq.q) if (!r.is_pim_req() && (!r.is_first_command || r.first_cmd_clk >= 0)) { any_host_started = true; break; }
                     }
                     if (!any_host_started) {
+                        record_host_turn_end();
                         tb_pim_turn = true;
                         pim_resume_pending = false;
                         turn_started_host_lines.clear();
@@ -1449,7 +1605,7 @@ public:
                 }
             }
             if (!pim_job_paused && pim_job_work_generated < total_pim_work && pim_gen.can_issue_micro()) {
-                // Shared queue (readq) for FR-FCFS/BATCH (capped <= 50% so host never starves); dedicated pim_q for Balancers
+                // Shared queue (readq) for FR-FCFS/BATCH (configurable PIM share cap, default 50%); dedicated pim_q for Balancers
                 bool is_shared_q = (policy_type == PolicyType::FR_FCFS || policy_type == PolicyType::BATCH);
                 Queue& target_q = is_shared_q ? readq : pim_q;
                 bool can_push = (target_q.size() < target_q.max);
@@ -1458,7 +1614,8 @@ public:
                     for (const auto& qr : readq.q) {
                         if (qr.is_pim_req()) pim_in_readq++;
                     }
-                    can_push = (pim_in_readq < (int)(readq.max / 2));
+                    int max_pim_in_readq = (int)llround((double)readq.max * pim_readq_cap);
+                    can_push = (pim_in_readq < max_pim_in_readq);
                 }
                 if (can_push) {
                     if (pim_t0 < 0) {
@@ -1466,6 +1623,8 @@ public:
                         pim_start_ticks += clk;
                         pim_job_start_clk = clk;
                         last_ref_epoch = clk;
+                        prev_epoch_clk = clk;
+                        prev_epoch_pim_issued = 0;
                     }
                     Request preq = pim_gen.generate_micro_request(clk);
                     preq.type = Request::Type::PIM_READ;
@@ -1529,11 +1688,13 @@ public:
                 last_ref_epoch = clk;
             }
             if (clk - last_ref_epoch >= ref_interval) {
+                long prev_t = (prev_epoch_clk >= 0) ? prev_epoch_clk : pim_job_start_clk;
+                long epoch_dt = max(1L, clk - prev_t);
                 last_ref_epoch = clk;
                 long elapsed_in_job = max(1L, clk - pim_job_start_clk);
                 if (effective_target_T > 0 && total_pim_work > 0) {
-                    // ComPASS Sec 5.4 Eq. (1)-(2): current job progress rate vs target rate (0.90*T)
-                    double current_rate = (double)pim_job_work_completed / (double)elapsed_in_job;
+                    // ComPASS Sec 5.4 Eq. (1)-(2): current job issued progress rate vs target rate (0.90*T)
+                    double current_rate = (double)pim_job_work_issued / (double)elapsed_in_job;
                     double expected_rate = (double)total_pim_work / (double)effective_target_T;
                     double delta = (expected_rate > 0.0) ? ((current_rate - expected_rate) / expected_rate) : 1.0;
                     last_epoch_delta = delta;
@@ -1549,7 +1710,25 @@ public:
                     } else if (delta < -blc_lambda) {
                         N_limit = max(N_min, N_limit - blc_step);
                     }
-                    N_timeline.push_back(make_pair(clk, N_limit));
+
+                    // Log hardware-simple slack inputs for Section 4 analysis (unused in Section 3 control)
+                    long pim_rem = max(0L, total_pim_work - pim_job_work_issued);
+                    long d_issued = max(0L, pim_job_work_issued - prev_epoch_pim_issued);
+                    double recent_rate = (double)d_issued / (double)epoch_dt;
+                    double fallback_ticks_per_req = (effective_target_T > 0 && total_pim_work > 0)
+                        ? ((double)effective_target_T / (double)total_pim_work)
+                        : 10.68;
+                    double predicted_rem = (recent_rate > 1e-9) ? ((double)pim_rem / recent_rate) : ((double)pim_rem * fallback_ticks_per_req);
+                    double predicted_comp = (double)elapsed_in_job + predicted_rem;
+                    double slack = (target_time_T > 0) ? ((double)target_time_T - predicted_comp) : 0.0;
+                    prev_epoch_clk = clk;
+                    prev_epoch_pim_issued = pim_job_work_issued;
+
+                    int lent_now = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
+                    N_timeline.push_back(TimelineSample{
+                        clk, N_limit, lent_now, N_limit + lent_now,
+                        delta, host_util, pim_job_work_issued, pim_rem, elapsed_in_job, recent_rate, slack
+                    });
                 }
             }
         }
@@ -1770,51 +1949,74 @@ public:
                     }
                 }
             }
-            else if (policy_type == PolicyType::E_BLC) {
-                // Elastic PREA-Aware Balancer (E-BLC) with CAS-level quotas, 64B line pairing, and drain-only actq guards
+            else { // ST_BLC, AT_BLC, and E_BLC (unified BLC core; E_BLC with all flags off is identical to AT_BLC)
+                bool enable_lending = (policy_type == PolicyType::E_BLC && eblc_lending);
+                bool enable_blp = (policy_type == PolicyType::E_BLC && eblc_blp);
                 bool host_started = has_started_host_any();
                 bool pim_started = has_started_pim_any();
                 bool pim_idle = pim_job_paused || (!pim_streaming && pim_gen.pim_work_completed >= total_pim_work && !pim_started);
                 bool all_host_empty = (readq.q.empty() && writeq.q.empty() && !host_started);
+
                 if (pim_idle) {
+                    if (tb_pim_turn) record_pim_turn_end();
+                    else record_host_turn_end();
                     tb_pim_turn = false;
                     consecutive_host = 0;
                     eblc_elastic_quota = 0;
                     turn_started_host_lines.clear();
-                } else if (tb_pim_turn && ((consecutive_pim >= P_limit && !pim_started) || (pim_q.q.empty() && !pim_started))) {
-                    tb_pim_turn = false;
-                    consecutive_host = 0;
-                    turn_started_host_lines.clear();
-                    if (last_epoch_delta > blc_lambda && N_limit < N_max) {
-                        eblc_elastic_quota = min(N_max - N_limit, max(2, min(blc_step, (int)(last_epoch_delta * 100))));
-                        eblc_quota_lends++;
-                    } else {
-                        eblc_elastic_quota = 0;
+                } else if (tb_pim_turn) {
+                    bool pim_empty = pim_q.q.empty() && !pim_started;
+                    bool pim_limit_reached = (consecutive_pim >= P_limit && !pim_started);
+                    bool pim_row_conflict = false;
+                    if (!pim_q.q.empty() && !pim_started) {
+                        auto head = pim_q.q.begin();
+                        if (!needs_mode_switch_prea(*head) && !needs_pim_row_switch_prea(*head) && !is_row_hit(head) && is_row_open(head)) {
+                            pim_row_conflict = true;
+                        }
                     }
-                } else if (!tb_pim_turn) {
+                    if (pim_empty || pim_limit_reached || pim_row_conflict) {
+                        record_pim_turn_end();
+                        tb_pim_turn = false;
+                        consecutive_host = 0;
+                        turn_started_host_lines.clear();
+                        if (enable_lending) {
+                            eblc_elastic_quota = compute_turn_boundary_lend();
+                            if (eblc_elastic_quota > 0) {
+                                eblc_quota_lends++;
+                                eblc_lent_granted_bursts += eblc_elastic_quota;
+                            }
+                        } else {
+                            eblc_elastic_quota = 0;
+                        }
+                    }
+                } else {
+                    int host_quota_now = compute_host_turn_quota();
                     if ((pim_resume_pending && !host_started) || all_host_empty) {
+                        record_host_turn_end();
                         tb_pim_turn = true;
                         pim_resume_pending = false;
                         consecutive_pim = 0;
-                        epoch_host_budget += (N_limit + eblc_elastic_quota);
+                        epoch_host_budget += host_quota_now;
                         eblc_elastic_quota = 0;
                         turn_started_host_lines.clear();
-                    } else if (consecutive_host >= (N_limit + eblc_elastic_quota) && !host_started) {
-                        if (last_epoch_delta >= 0.0 && (N_limit + eblc_elastic_quota) < N_max && has_ready_same_mode_hit(hostq)) {
+                    } else if (consecutive_host >= host_quota_now && !host_started) {
+                        if (enable_lending && last_epoch_delta > blc_lambda && host_quota_now < N_max && has_ready_same_mode_hit(hostq)) {
                             eblc_elastic_quota++;
                             eblc_quota_lends++;
+                            eblc_lent_granted_bursts++;
                         } else {
+                            record_host_turn_end();
                             tb_pim_turn = true;
                             pim_resume_pending = false;
                             consecutive_pim = 0;
-                            epoch_host_budget += (N_limit + eblc_elastic_quota);
+                            epoch_host_budget += host_quota_now;
                             eblc_elastic_quota = 0;
                             turn_started_host_lines.clear();
                         }
                     }
                 }
 
-                int host_quota = N_limit + eblc_elastic_quota;
+                int host_quota = compute_host_turn_quota();
                 int in_flight_host = count_host_in_flight();
                 int in_flight_pim = count_pim_in_flight();
                 bool draining_host = (!pim_idle && !tb_pim_turn && host_started &&
@@ -1824,17 +2026,14 @@ public:
                 typename T::Command host_cmd, pim_cmd;
 
                 if (tb_pim_turn) {
-                    bool have_pim = pim_enabled && find_best_req(&pim_q, pim_req, pim_cmd, true, -1, 0, draining_pim);
-                    if (have_pim && !draining_pim) {
-                        bool pim_hit = (pim_cmd != get_prea_cmd<T>()) && !needs_mode_switch_prea(*pim_req) &&
-                                       !needs_pim_row_switch_prea(*pim_req) && is_row_hit(pim_req);
-                        if (!pim_hit && has_same_mode_hit_in_q(&pim_q)) {
-                            have_pim = false;
+                    if (pim_enabled && find_best_req(&pim_q, pim_req, pim_cmd, true, -1, 0, draining_pim)) {
+                        bool p_hit = (pim_cmd != get_prea_cmd<T>()) && !needs_mode_switch_prea(*pim_req) &&
+                                     !needs_pim_row_switch_prea(*pim_req) && is_row_hit(pim_req);
+                        if (draining_pim || p_hit || !has_same_mode_hit_in_q(&pim_q)) {
+                            queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
                         }
                     }
-                    if (have_pim) {
-                        queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                    } else if (!draining_pim) {
+                    if (!is_valid_req && enable_blp && !draining_pim) {
                         unsigned int pim_mask = queue_rank_mask(&pim_q);
                         if (find_safe_no_prea_req(hostq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask)) {
                             queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
@@ -1856,82 +2055,13 @@ public:
                         queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
                     } else if (hostq->q.empty() && find_best_req(altq, host_req, host_cmd, pref_same, -1, 0, false, allow_sw_altq)) {
                         queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                    } else if (pim_enabled && !pim_idle) {
+                    } else if (enable_blp && pim_enabled && !pim_idle) {
                         unsigned int avoid_mask = ready_host_rank_mask(hostq, allow_sw_hostq);
                         if (hostq->q.empty()) avoid_mask |= ready_host_rank_mask(altq, allow_sw_altq);
                         if (find_safe_no_prea_req(&pim_q, pim_req, pim_cmd, true, -1, avoid_mask)) {
                             queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
                             is_blp_bypass_cmd = true;
                         }
-                    }
-                }
-            }
-            else { // ST_BLC or AT_BLC (Strict Turn-Based Throughput Balancer, ComPASS Sec 5.3-5.4)
-                bool host_started = has_started_host_any();
-                bool pim_started = has_started_pim_any();
-                bool pim_idle = pim_job_paused || (!pim_streaming && pim_gen.pim_work_completed >= total_pim_work && !pim_started);
-                bool all_host_empty = (readq.q.empty() && writeq.q.empty() && !host_started);
-                if (pim_idle) {
-                    tb_pim_turn = false;
-                    consecutive_host = 0;
-                    turn_started_host_lines.clear();
-                } else if (tb_pim_turn) {
-                    bool pim_empty = pim_q.q.empty() && !pim_started;
-                    bool pim_limit_reached = (consecutive_pim >= P_limit && !pim_started);
-                    bool pim_row_conflict = false;
-                    if (!pim_q.q.empty() && !pim_started) {
-                        auto head = pim_q.q.begin();
-                        if (!needs_mode_switch_prea(*head) && !needs_pim_row_switch_prea(*head) && !is_row_hit(head) && is_row_open(head)) {
-                            pim_row_conflict = true;
-                        }
-                    }
-                    if (pim_empty || pim_limit_reached || pim_row_conflict) {
-                        tb_pim_turn = false;
-                        consecutive_host = 0;
-                        turn_started_host_lines.clear();
-                    }
-                } else {
-                    bool host_limit_reached = (consecutive_host >= N_limit && !host_started);
-                    if ((pim_resume_pending && !host_started) || all_host_empty || host_limit_reached) {
-                        tb_pim_turn = true;
-                        pim_resume_pending = false;
-                        consecutive_pim = 0;
-                        epoch_host_budget += N_limit;
-                        turn_started_host_lines.clear();
-                    }
-                }
-
-                int in_flight_host = count_host_in_flight();
-                int in_flight_pim = count_pim_in_flight();
-                bool draining_host = (!pim_idle && !tb_pim_turn && host_started &&
-                                      (pim_resume_pending || (consecutive_host + in_flight_host >= N_limit) || all_host_empty));
-                bool draining_pim = (tb_pim_turn && pim_started && (consecutive_pim + in_flight_pim >= P_limit));
-                list<Request>::iterator host_req, pim_req;
-                typename T::Command host_cmd, pim_cmd;
-
-                if (tb_pim_turn) {
-                    if (pim_enabled && find_best_req(&pim_q, pim_req, pim_cmd, true, -1, 0, draining_pim)) {
-                        bool p_hit = (pim_cmd != get_prea_cmd<T>()) && !needs_mode_switch_prea(*pim_req) &&
-                                     !needs_pim_row_switch_prea(*pim_req) && is_row_hit(pim_req);
-                        if (draining_pim || p_hit || !has_same_mode_hit_in_q(&pim_q)) {
-                            queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                        }
-                    }
-                } else {
-                    int rem_host = N_limit - (consecutive_host + in_flight_host);
-                    bool pref_same = (!pim_idle && rem_host <= 4);
-                    bool allow_sw_hostq = pim_idle || !(pref_same && has_pending_same_mode_host(hostq));
-                    bool allow_sw_altq = pim_idle || !(pref_same && has_pending_same_mode_host(altq));
-                    if (draining_host) {
-                        if (find_best_req(hostq, host_req, host_cmd, true, -1, 0, true)) {
-                            queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        } else if (find_best_req(altq, host_req, host_cmd, true, -1, 0, true)) {
-                            queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        }
-                    } else if (find_best_req(hostq, host_req, host_cmd, pref_same, -1, 0, false, allow_sw_hostq)) {
-                        queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                    } else if (hostq->q.empty() && find_best_req(altq, host_req, host_cmd, pref_same, -1, 0, false, allow_sw_altq)) {
-                        queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
                     }
                 }
             }
@@ -2149,11 +2279,18 @@ public:
         // CAS turn-quota & epoch accounting (symmetric 32B burst granularity: N_limit vs P_limit)
         if (warmup_complete && queue != &otherq) {
             if (req->is_pim_req()) {
-                if (tb_pim_turn && !req->is_blp_bypass) consecutive_pim++;
+                pim_job_work_issued++;
+                if (tb_pim_turn && !req->is_blp_bypass) {
+                    consecutive_pim++;
+                    cur_pim_turn_reqs++;
+                }
             } else if (!req->is_blp_bypass) {
                 if (!tb_pim_turn && !pim_job_paused) {
                     consecutive_host++;
                     epoch_host_served++;
+                    cur_host_turn_bursts++;
+                    if (!req->is_line_first_half) cur_host_turn_lines++;
+                    if (policy_type == PolicyType::E_BLC && eblc_lending && consecutive_host > N_limit) eblc_lent_consumed_bursts++;
                 }
             }
         }

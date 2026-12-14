@@ -113,7 +113,7 @@ def plot_baseline(data, out_dir, suite_label='16 SPEC Cores'):
 
 def plot_contribution(data, out_dir, suite_label='16 SPEC Cores'):
     keys = [k for k in ['frfcfs', 'stblc', 'atblc', 'eblc'] if k in data]
-    lbl_map = {'frfcfs': 'FR-FCFS\n(Shared Base)', 'stblc': 'ST-BLC\n(Static)', 'atblc': 'AT-BLC\n(Adaptive)', 'eblc': 'E-BLC\n(Novel)'}
+    lbl_map = {'frfcfs': 'FR-FCFS\n(Shared Base)', 'stblc': 'ST-BLC\n(Static)', 'atblc': 'AT-BLC\n(Adaptive)', 'eblc': 'E-BLC\n(Exploratory)'}
     clr_map = {'frfcfs': '#7F8C8D', 'stblc': '#F39C12', 'atblc': '#2980B9', 'eblc': '#27AE60'}
     labels = [lbl_map[k] for k in keys]
     colors = [clr_map[k] for k in keys]

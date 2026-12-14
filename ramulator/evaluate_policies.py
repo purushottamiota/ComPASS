@@ -130,7 +130,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -166,6 +166,27 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif blc_step is not None and (sline.startswith('blc_step =') or sline.startswith('blc_step=')):
             new_lines.append(f" blc_step = {blc_step}")
             seen.add('blc_step')
+        elif pim_readq_cap is not None and (sline.startswith('pim_readq_cap =') or sline.startswith('pim_readq_cap=')):
+            new_lines.append(f" pim_readq_cap = {pim_readq_cap}")
+            seen.add('pim_readq_cap')
+        elif cpu_tick is not None and (sline.startswith('cpu_tick =') or sline.startswith('cpu_tick=')):
+            new_lines.append(f" cpu_tick = {cpu_tick}")
+            seen.add('cpu_tick')
+        elif mem_tick is not None and (sline.startswith('mem_tick =') or sline.startswith('mem_tick=')):
+            new_lines.append(f" mem_tick = {mem_tick}")
+            seen.add('mem_tick')
+        elif eblc_lending is not None and (sline.startswith('eblc_lending =') or sline.startswith('eblc_lending=')):
+            new_lines.append(f" eblc_lending = {eblc_lending}")
+            seen.add('eblc_lending')
+        elif eblc_blp is not None and (sline.startswith('eblc_blp =') or sline.startswith('eblc_blp=')):
+            new_lines.append(f" eblc_blp = {eblc_blp}")
+            seen.add('eblc_blp')
+        elif eblc_qos is not None and (sline.startswith('eblc_qos =') or sline.startswith('eblc_qos=')):
+            new_lines.append(f" eblc_qos = {eblc_qos}")
+            seen.add('eblc_qos')
+        elif eblc_prea_look is not None and (sline.startswith('eblc_prea_look =') or sline.startswith('eblc_prea_look=')):
+            new_lines.append(f" eblc_prea_look = {eblc_prea_look}")
+            seen.add('eblc_prea_look')
         else:
             new_lines.append(line)
 
@@ -187,6 +208,20 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" p_limit = {p_limit}")
     if blc_step is not None and 'blc_step' not in seen:
         new_lines.append(f" blc_step = {blc_step}")
+    if pim_readq_cap is not None and 'pim_readq_cap' not in seen:
+        new_lines.append(f" pim_readq_cap = {pim_readq_cap}")
+    if cpu_tick is not None and 'cpu_tick' not in seen:
+        new_lines.append(f" cpu_tick = {cpu_tick}")
+    if mem_tick is not None and 'mem_tick' not in seen:
+        new_lines.append(f" mem_tick = {mem_tick}")
+    if eblc_lending is not None and 'eblc_lending' not in seen:
+        new_lines.append(f" eblc_lending = {eblc_lending}")
+    if eblc_blp is not None and 'eblc_blp' not in seen:
+        new_lines.append(f" eblc_blp = {eblc_blp}")
+    if eblc_qos is not None and 'eblc_qos' not in seen:
+        new_lines.append(f" eblc_qos = {eblc_qos}")
+    if eblc_prea_look is not None and 'eblc_prea_look' not in seen:
+        new_lines.append(f" eblc_prea_look = {eblc_prea_look}")
 
     with open(out_cfg_path, 'w') as f:
         f.write('\n'.join(new_lines) + '\n')
@@ -245,6 +280,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     dram_capacity = int(stats.get('ramulator.dram_capacity', 0))
 
     core_insts = []
+    core_cycs = []
     core_ipcs = []
     total_insts = 0
 
@@ -254,6 +290,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         insts = stats.get(f'ramulator.cpu_instructions_core_{c}', 0)
         use_frozen = (rec_insts > 0 and rec_cycs > 0)
         core_insts.append(rec_insts if use_frozen else insts)
+        core_cycs.append(rec_cycs if use_frozen else cpu_cycles)
         total_insts += insts
         ipc = (rec_insts / float(rec_cycs)) if use_frozen else (insts / float(cpu_cycles) if cpu_cycles > 0 else 0.0)
         core_ipcs.append(ipc)
@@ -313,6 +350,15 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_rds = 0
     total_wrs = 0
     total_prea_stalls = 0
+    total_host_turns = 0
+    total_pim_turns = 0
+    total_host_turn_bursts = 0
+    total_host_turn_lines = 0
+    total_pim_turn_reqs = 0
+    total_eblc_quota_lends = 0
+    total_eblc_blp_bypasses = 0
+    total_eblc_lent_granted = 0
+    total_eblc_lent_consumed = 0
 
     ch_pim_reqs = []
     ch_host_reqs = []
@@ -382,6 +428,16 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         c_hlat_sum = stats.get(f'ramulator.read_latency_sum_{ch}', 0)
         c_hlat_cnt = stats.get(f'ramulator.host_read_lat_count_{ch}', 0)
         c_hlat_cyc = (c_hlat_sum / float(c_hlat_cnt)) if c_hlat_cnt > 0 else float(stats.get(f'ramulator.read_latency_avg_{ch}', 0.0))
+
+        total_host_turns += stats.get(f'ramulator.host_turns_count_{ch}', 0)
+        total_pim_turns += stats.get(f'ramulator.pim_turns_count_{ch}', 0)
+        total_host_turn_bursts += stats.get(f'ramulator.host_turn_bursts_sum_{ch}', 0)
+        total_host_turn_lines += stats.get(f'ramulator.host_turn_lines_sum_{ch}', 0)
+        total_pim_turn_reqs += stats.get(f'ramulator.pim_turn_reqs_sum_{ch}', 0)
+        total_eblc_quota_lends += stats.get(f'ramulator.eblc_quota_lends_{ch}', 0)
+        total_eblc_blp_bypasses += stats.get(f'ramulator.eblc_blp_bypasses_{ch}', 0)
+        total_eblc_lent_granted += stats.get(f'ramulator.eblc_lent_granted_bursts_{ch}', 0)
+        total_eblc_lent_consumed += stats.get(f'ramulator.eblc_lent_consumed_bursts_{ch}', 0)
 
         c_plat_sum = stats.get(f'ramulator.pim_latency_sum_{ch}', 0)
         c_plat_cnt = stats.get(f'ramulator.pim_read_lat_count_{ch}', 0)
@@ -492,6 +548,12 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     pim_completion = max(ch_done_ticks) if ch_done_ticks else 0
     pos_steady = [t for t in ch_steady_ticks if t > 0]
     pim_steady_ticks = max(pos_steady) if pos_steady else pim_completion
+    std_vals = pos_steady if len(pos_steady) > 1 else [t for t in ch_done_ticks if t > 0]
+    if len(std_vals) > 1:
+        mean_std_val = sum(std_vals) / float(len(std_vals))
+        ch_pim_std_ticks = math.sqrt(sum((v - mean_std_val) ** 2 for v in std_vals) / float(len(std_vals)))
+    else:
+        ch_pim_std_ticks = 0.0
     pim_max_job_ticks = max(ch_max_job) if ch_max_job else 0
     job0_pim_bytes = min(pim_bytes, int(pim_work) * 32 * num_channels) if pim_bytes > 0 else 0
     eff_bw_ticks = pim_steady_ticks if pim_steady_ticks > 0 else pim_completion
@@ -499,9 +561,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_pim_cas = pim_reqs
     total_host_cas = max(0, total_rds + total_wrs - total_pim_cas)
     total_host_lines = total_host_cas / float(max(1, host_line_bursts))
+    acts_per_host_line = (total_acts / total_host_lines) if total_host_lines > 0 else 0.0
     host_burst_hit_rate = (1.0 - (total_acts / float(total_host_cas))) * 100.0 if total_host_cas > 0 else 0.0
     host_line_hit_rate = (1.0 - (total_acts / total_host_lines)) * 100.0 if total_host_lines > 0 else 0.0
     pim_hit_rate = (1.0 - (total_pim_acts / float(total_pim_cas))) * 100.0 if total_pim_cas > 0 else 0.0
+    mean_host_turn_bursts = (total_host_turn_bursts / float(total_host_turns)) if total_host_turns > 0 else 0.0
+    mean_host_turn_lines = (total_host_turn_lines / float(total_host_turns)) if total_host_turns > 0 else 0.0
+    mean_pim_turn_reqs = (total_pim_turn_reqs / float(total_pim_turns)) if total_pim_turns > 0 else 0.0
 
     pim_jobs_done = (sum(ch_jobs) / float(num_channels)) if ch_jobs else 0.0
     frac_jobs = (float(pim_reqs) / float(pim_work * num_channels)) if (pim_work > 0 and num_channels > 0) else pim_jobs_done
@@ -531,7 +597,18 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'tck_ns': eff_tck_ns,
         'total_insts': total_insts,
         'agg_ipc': agg_ipc,
+        'core_cycs': core_cycs,
         'core_ipcs': core_ipcs,
+        'total_host_lines': total_host_lines,
+        'acts_per_host_line': acts_per_host_line,
+        'ch_pim_std_ticks': ch_pim_std_ticks,
+        'mean_host_turn_bursts': mean_host_turn_bursts,
+        'mean_host_turn_lines': mean_host_turn_lines,
+        'mean_pim_turn_reqs': mean_pim_turn_reqs,
+        'eblc_quota_lends': total_eblc_quota_lends,
+        'eblc_blp_bypasses': total_eblc_blp_bypasses,
+        'eblc_lent_granted': total_eblc_lent_granted,
+        'eblc_lent_consumed': total_eblc_lent_consumed,
         'pim_reqs': pim_reqs,
         'pim_bytes': pim_bytes,
         'host_bytes': host_bytes,
@@ -653,6 +730,9 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
         if key == 'baseline':
             slowdown = 0.0
             wspeedup = 1.0
+            harmonic_speedup = 1.0
+            worst_core_slowdown = 0.0
+            wasted_acts_per_switch = 0.0
             win_host_ipc = 0.0
             base_win_ipc = 0.0
             win_slowdown = 0.0
@@ -674,12 +754,17 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             pim_exec_lat_ns = 0.0
         else:
             slowdown = (1.0 - (host_ipc / base_ipc)) * 100.0 if base_ipc > 0 else 0.0
-            ws = sum(
+            valid_ratios = [
                 (m['core_ipcs'][c] / base_core_ipcs[c])
                 for c in range(eff_cores)
-                if c < len(base_core_ipcs) and c < len(m['core_ipcs']) and base_core_ipcs[c] > 0
-            )
-            wspeedup = ws / float(eff_cores) if eff_cores > 0 else 1.0
+                if c < len(base_core_ipcs) and c < len(m['core_ipcs']) and base_core_ipcs[c] > 0 and m['core_ipcs'][c] > 0
+            ]
+            wspeedup = (sum(valid_ratios) / float(len(valid_ratios))) if valid_ratios else 1.0
+            harm_den = sum((1.0 / r) for r in valid_ratios)
+            harmonic_speedup = (float(len(valid_ratios)) / harm_den) if (valid_ratios and harm_den > 0) else 1.0
+            worst_core_slowdown = max(((1.0 - r) * 100.0 for r in valid_ratios), default=0.0)
+            extra_acts = max(0.0, float(m['total_acts']) - base_m['acts_per_host_line'] * float(m['total_host_lines']))
+            wasted_acts_per_switch = (extra_acts / float(m['total_preas'])) if m['total_preas'] > 0 else 0.0
             # Primary WinSlow: use all-16-core active jobs (t1 <= all_cores_active_dram_cycles), falling back to Job 0
             # (never exhausted 1-3-core tails). Track late-run steady jobs (j >= 1) separately as TailWin.
             jw = m.get('job_wins', {})
@@ -750,6 +835,19 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'host_ipc': host_ipc,
             'slowdown': slowdown,
             'wspeedup': wspeedup,
+            'harmonic_speedup': harmonic_speedup,
+            'worst_core_slowdown': worst_core_slowdown,
+            'acts_per_host_line': m['acts_per_host_line'],
+            'wasted_acts_per_switch': wasted_acts_per_switch,
+            'ch_pim_std_ticks': m['ch_pim_std_ticks'],
+            'mean_host_turn_bursts': m['mean_host_turn_bursts'],
+            'mean_host_turn_lines': m['mean_host_turn_lines'],
+            'mean_pim_turn_reqs': m['mean_pim_turn_reqs'],
+            'eblc_quota_lends': m['eblc_quota_lends'],
+            'eblc_blp_bypasses': m['eblc_blp_bypasses'],
+            'eblc_lent_granted': m['eblc_lent_granted'],
+            'eblc_lent_consumed': m['eblc_lent_consumed'],
+            'core_cycs': m['core_cycs'],
             'win_host_ipc': win_host_ipc,
             'base_win_ipc': base_win_ipc,
             'win_slowdown': win_slowdown,
@@ -835,6 +933,12 @@ def main():
     parser.add_argument('--pim-work', type=int, default=None, help='Override pim_work per channel from base config')
     parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time explicitly (disables dynamic PIM-Only scaling)')
     parser.add_argument('--target-multiplier', type=float, default=2.15, help='Dynamic QoS target = multiplier * PIM-Only completion ticks (default: 2.15)')
+    parser.add_argument('--cpu-tick', type=int, default=None, help='Override cpu_tick (e.g. 1 for 3.2 GHz sensitivity)')
+    parser.add_argument('--mem-tick', type=int, default=None, help='Override mem_tick (e.g. 1 for 3.2 GHz sensitivity)')
+    parser.add_argument('--pim-readq-cap', type=float, default=None, help='Override default FR-FCFS/BATCH PIM readq share cap (default: 0.50)')
+    parser.add_argument('--include-sharedq-100', action='store_true', help='Also run 100%% shared readq variants (frfcfs_100pct, batch_100pct)')
+    parser.add_argument('--eblc-parity-check', action='store_true', help='Run E-BLC (all flags off) on Mix 0 and verify byte-level parity with AT-BLC')
+    parser.add_argument('--mix', choices=['all', 'high', 'medium', 'low'], default='all', help='SPEC2006 host-intensity mix subset (default: all)')
     parser.add_argument('--reparse', action='store_true', help='Regenerate tables/CSVs from existing .stats files in results_dir without running simulations')
     args = parser.parse_args()
 
@@ -842,12 +946,16 @@ def main():
     configs_dir = os.path.join(base_dir, 'configs')
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
+    elif args.mix != 'all' and args.suite == 'spec2006':
+        results_dir = os.path.join(base_dir, 'results', args.suite, f'intensity_{args.mix}')
     else:
         target_tag = f"target{args.target_time}" if args.target_time is not None else f"target{args.target_multiplier:g}"
         if target_tag == "target3":
             target_tag = "target3.0"
         results_dir = os.path.join(base_dir, 'results', args.suite, target_tag)
     os.makedirs(results_dir, exist_ok=True)
+    run_cfgs_dir = os.path.join(results_dir, '_cfgs')
+    os.makedirs(run_cfgs_dir, exist_ok=True)
 
     if args.trace_dir:
         trace_dir = args.trace_dir if os.path.isabs(args.trace_dir) else os.path.join(base_dir, args.trace_dir)
@@ -880,10 +988,35 @@ def main():
         print(f"Error: Expected at least 16 .trace files in '{trace_dir}', found {len(traces)}.")
         sys.exit(1)
 
-    mixes = build_trace_mixes(traces, cores=16)
+    if args.suite == 'spec2006' and args.mix != 'all':
+        intensity_groups = {
+            'high': ['milc', 'lbm', 'zeusmp', 'mcf', 'omnetpp', 'libquantum'],
+            'medium': ['soplex', 'leslie3d', 'cactusadm', 'xalancbmk', 'gemsfdtd'],
+            'low': ['hmmer', 'bzip2', 'gromacs', 'h264ref', 'sjeng'],
+        }
+        wanted = intensity_groups[args.mix]
+        matched = []
+        for w in wanted:
+            for tp in traces:
+                if f"_{w}." in os.path.basename(tp) or os.path.basename(tp).startswith(w):
+                    matched.append(tp)
+                    break
+        if len(matched) < len(wanted):
+            print(f"Error: Could not find all {args.mix}-intensity SPEC2006 traces ({wanted}).")
+            sys.exit(1)
+        mixes = [[matched[i % len(matched)] for i in range(16)]]
+    else:
+        mixes = build_trace_mixes(traces, cores=16)
 
     base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
     base_clk = read_cfg_clock(base_cfg)
+    if args.cpu_tick is not None or args.mem_tick is not None:
+        if args.cpu_tick is not None:
+            base_clk['cpu_tick'] = args.cpu_tick
+        if args.mem_tick is not None:
+            base_clk['mem_tick'] = args.mem_tick
+        if base_clk['mem_tick'] > 0:
+            base_clk['cpu_freq_ghz'] = base_clk['dram_freq_ghz'] * (base_clk['cpu_tick'] / float(base_clk['mem_tick']))
     pim_work = (
         args.pim_work
         if args.pim_work is not None
@@ -894,18 +1027,17 @@ def main():
         if args.target_time is not None
         else int(read_cfg_value(base_cfg, 'pim_target_time', 1150000))
     )
+    # Run inside a staging cwd so Controller.h's relative "results/<pol>_N_timeline_ch*.csv"
+    # writes into results_dir without clobbering concurrent runs.
+    stage_cwd = tempfile.mkdtemp(prefix='ram_eval_')
+    os.makedirs(os.path.join(stage_cwd, 'results'), exist_ok=True)
     ramulator_bin = os.path.join(base_dir, 'ramulator')
     exec_bin = ramulator_bin
     if os.name == 'posix':
-        tmp_bin = os.path.join(tempfile.gettempdir(), 'ramulator_eval_bin')
+        tmp_bin = os.path.join(stage_cwd, 'ramulator_eval_bin')
         shutil.copy2(ramulator_bin, tmp_bin)
         os.chmod(tmp_bin, 0o755)
         exec_bin = tmp_bin
-
-    # Run inside a staging cwd so Controller.h's relative "results/atblc_N_timeline_ch*.csv"
-    # writes into results_dir without clobbering the other suite's timeline CSVs.
-    stage_cwd = tempfile.mkdtemp(prefix='ram_eval_')
-    os.makedirs(os.path.join(stage_cwd, 'results'), exist_ok=True)
     cfg_prefix = 'spec2026_' if args.suite == 'spec2026' else ''
     if args.suite == 'spec2026':
         suite_label = (
@@ -913,6 +1045,8 @@ def main():
             if len(mixes) == 1
             else f"{len(traces)} SPEC CPU2026 Traces ({len(mixes)}x16-Core Mixes Avg)"
         )
+    elif args.mix != 'all':
+        suite_label = f"16 Cores (SPEC2006 {args.mix.upper()} Host-Intensity Mix)"
     else:
         suite_label = '16 SPEC CPU2006 Traces'
 
@@ -925,18 +1059,20 @@ def main():
             'work': 0
         },
         {
-            'name': 'FR-FCFS (Shared Queue)',
+            'name': 'FR-FCFS (Shared Queue 50%)',
             'key': 'frfcfs',
             'pim': True,
             'policy': 'FR-FCFS',
-            'work': pim_work
+            'work': pim_work,
+            'pim_readq_cap': args.pim_readq_cap if args.pim_readq_cap is not None else 0.50,
         },
         {
-            'name': 'Batch (PAR-BS, batch=64)',
+            'name': 'Batch (PAR-BS, 50% Cap)',
             'key': 'batch',
             'pim': True,
             'policy': 'BATCH',
-            'work': pim_work
+            'work': pim_work,
+            'pim_readq_cap': args.pim_readq_cap if args.pim_readq_cap is not None else 0.50,
         },
         {
             'name': 'Throughput Balancer (ST-BLC)',
@@ -953,22 +1089,45 @@ def main():
             'work': pim_work
         },
         {
-            'name': 'Elastic Balancer (E-BLC, Novel)',
+            'name': 'Elastic Balancer (E-BLC, Exploratory)',
             'key': 'eblc',
             'pim': True,
             'policy': 'E_BLC',
-            'work': pim_work
+            'work': pim_work,
+            'eblc_lending': 'on',
+            'eblc_blp': 'off',
+            'eblc_qos': 'off',
+            'eblc_prea_look': 'off',
         },
     ]
+    if args.include_sharedq_100:
+        experiments.insert(2, {
+            'name': 'FR-FCFS (Shared Queue 100%)',
+            'key': 'frfcfs_100',
+            'pim': True,
+            'policy': 'FR-FCFS',
+            'work': pim_work,
+            'pim_readq_cap': 1.0,
+        })
+        experiments.insert(4, {
+            'name': 'Batch (PAR-BS, 100% Cap)',
+            'key': 'batch_100',
+            'pim': True,
+            'policy': 'BATCH',
+            'work': pim_work,
+            'pim_readq_cap': 1.0,
+        })
 
     # PIM-only reference run with near-idle host trace (or load existing stats under --reparse)
-    pim_only_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_pim_only.cfg")
+    pim_only_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_pim_only.cfg")
     pim_only_stats_file = os.path.join(results_dir, "exp_pim_only.stats")
     if args.reparse:
         if not os.path.exists(pim_only_stats_file):
             print(f"Error: --reparse requested but missing '{pim_only_stats_file}'")
             sys.exit(1)
-        pim_only_clk = read_cfg_clock(pim_only_cfg if os.path.exists(pim_only_cfg) else base_cfg)
+        legacy_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_pim_only.cfg")
+        use_cfg = pim_only_cfg if os.path.exists(pim_only_cfg) else (legacy_cfg if os.path.exists(legacy_cfg) else base_cfg)
+        pim_only_clk = read_cfg_clock(use_cfg)
     else:
         print("\n=======================================================")
         print("Running Reference: PIM-Only (near-idle host trace)")
@@ -985,6 +1144,8 @@ def main():
             target_time=target_time,
             blc_lambda=0.01,
             pim_only=True,
+            cpu_tick=args.cpu_tick,
+            mem_tick=args.mem_tick,
         )
         pim_only_clk = read_cfg_clock(pim_only_cfg)
         print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
@@ -1044,16 +1205,25 @@ def main():
             print(f"Running Experiment{f' [Mix {m_idx + 1}/{len(mixes)}]' if len(mixes) > 1 else ''}: {name}")
             print(f"=======================================================")
 
-            cfg_file = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
+            cfg_file = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_{key}.cfg")
             stats_file = os.path.join(results_dir, f"exp_{key}{mix_tag}.stats")
 
             if args.reparse:
                 if not os.path.exists(stats_file):
                     print(f"Error: --reparse requested but missing '{stats_file}'")
                     sys.exit(1)
-                run_clk = read_cfg_clock(cfg_file if os.path.exists(cfg_file) else base_cfg)
+                legacy_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
+                use_cfg = cfg_file if os.path.exists(cfg_file) else (legacy_cfg if os.path.exists(legacy_cfg) else base_cfg)
+                run_clk = read_cfg_clock(use_cfg)
             else:
-                create_config(base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'], pim_work=exp['work'], target_time=target_time, blc_lambda=0.01)
+                create_config(
+                    base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'],
+                    pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
+                    pim_readq_cap=exp.get('pim_readq_cap'),
+                    cpu_tick=args.cpu_tick, mem_tick=args.mem_tick,
+                    eblc_lending=exp.get('eblc_lending'), eblc_blp=exp.get('eblc_blp'),
+                    eblc_qos=exp.get('eblc_qos'), eblc_prea_look=exp.get('eblc_prea_look'),
+                )
                 run_clk = read_cfg_clock(cfg_file)
                 print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={key}")
 
@@ -1151,8 +1321,56 @@ def main():
                     if (k != 'baseline' and r['pim_slowdown'] is not None)
                     else ("0.0000" if k == 'baseline' else "N/A")
                 ),
+                'Harmonic_Speedup': f"{r['harmonic_speedup']:.4f}",
+                'Worst_Core_Slowdown_Pct': f"{r['worst_core_slowdown']:.2f}",
+                'ACTs_Per_Host_Line': f"{r['acts_per_host_line']:.3f}",
+                'Wasted_ACTs_Per_Switch': f"{r['wasted_acts_per_switch']:.2f}",
+                'Ch_PIM_Comp_StdDev_Ticks': f"{r['ch_pim_std_ticks']:.1f}",
+                'Mean_Host_Turn_Bursts': f"{r['mean_host_turn_bursts']:.2f}",
+                'Mean_PIM_Turn_Reqs': f"{r['mean_pim_turn_reqs']:.2f}",
                 'Total_Cycles': r['cpu_cycles'],
+                'Total_DRAM_Cycles': r['dram_cycles'],
             })
+
+    if args.eblc_parity_check and mixes:
+        p_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_eblc_off_parity.cfg")
+        p_stats = os.path.join(results_dir, "exp_eblc_off_parity.stats")
+        if not args.reparse:
+            create_config(
+                base_cfg, p_cfg, pim=True, policy='E_BLC',
+                pim_work=pim_work, target_time=target_time, blc_lambda=0.01,
+                cpu_tick=args.cpu_tick, mem_tick=args.mem_tick,
+                eblc_lending='off', eblc_blp='off', eblc_qos='off', eblc_prea_look='off',
+            )
+            p_ret = subprocess.run([exec_bin, p_cfg, "--mode=cpu", "--stats", p_stats] + mixes[0],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
+            if p_ret.returncode != 0:
+                print("Error running E-BLC (all flags off) parity test:\n" + p_ret.stdout)
+                sys.exit(1)
+        at_m = all_mix_comps[0]['atblc']
+        eb_m = analyze_run(
+            parse_stats(p_stats), target_time=target_time, num_cores=len(mixes[0]),
+            num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns'],
+            pim_only_completion=pim_only_completion, pim_work=pim_work,
+            host_line_bursts=base_clk.get('host_line_bursts', 2),
+        )
+        check_fields = [
+            ('cpu_cycles', at_m['cpu_cycles'], eb_m['cpu_cycles']),
+            ('dram_cycles', at_m['dram_cycles'], eb_m['dram_cycles']),
+            ('acts', at_m['acts'], eb_m['total_acts']),
+            ('pres', at_m['pres'], eb_m['total_pres']),
+            ('preas', at_m['preas'], eb_m['total_preas']),
+            ('rds', at_m['rds'], eb_m['total_rds']),
+            ('wrs', at_m['wrs'], eb_m['total_wrs']),
+            ('pim_steady_ticks', at_m['pim_steady_ticks'], eb_m['pim_steady_ticks']),
+            ('pim_max_job_ticks', at_m['pim_max_job_ticks'], eb_m['pim_max_job_ticks']),
+        ]
+        mismatches = [(f, a, b) for f, a, b in check_fields if a != b]
+        ipc_diff = abs(at_m['host_ipc'] - eb_m['agg_ipc'])
+        if mismatches or ipc_diff > 1e-12:
+            print(f"[PARITY-FAIL] E-BLC (all flags off) diverged from AT-BLC: {mismatches}, ipc_diff={ipc_diff}")
+            sys.exit(1)
+        print(f"[PARITY-PASS] E-BLC (all flags off) == AT-BLC bit-for-bit on Mix 0 (cpu_cyc={at_m['cpu_cycles']}, dram_cyc={at_m['dram_cycles']}, ipc={at_m['host_ipc']:.4f}, Steady={at_m['pim_steady_ticks']})")
 
     shutil.rmtree(stage_cwd, ignore_errors=True)
 
@@ -1179,18 +1397,21 @@ def main():
         f"PIM-Only={pim_only_completion} ticks ({pim_only_completion * tck_ns / 1e6:.4f} ms) | "
         f"PIM-Only Cmds(PIM-ACT={pim_only_metrics['total_pim_acts']}, PIMRowPREA={pim_only_metrics['total_pim_row_preas']}, RefPREA={pim_only_metrics['total_refresh_preas']}, Stall={pim_only_metrics['total_prea_stalls']})"
     )
-    report_lines.append("=" * 290)
+    report_lines.append("=" * 340)
     report_lines.append(
-        f"{'Scheduling Policy':<31} | {'Host IPC':<9} | {'Slowdown':<8} | {'Wt Spd':<8} | {'Host BW':<10} | {'WinHostBW':<10} | "
-        f"{'HostLat':<8} | {'HLineHit%':<9} | {'ActPIM BW':<10} | {'PIMLat':<8} | {'PIMHit%':<7} | "
-        f"{'ModePRA':<7} | {'PREA/Job':<9} | {'RowPRA':<7} | {'RefPRA':<7} | {'StallCyc':<9} | "
-        f"{'PIMStart':<8} | {'SteadyMn':<8} | {'MaxJob':<8} | {'Max/Tgt':<8} | {'Miss':<5} | {'PIMSlow':<8}"
+        f"{'Scheduling Policy':<36} | {'Host IPC':<9} | {'Slowdown':<8} | {'Wt Spd':<8} | {'Hrm Spd':<8} | {'WstCore':<8} | "
+        f"{'Host BW':<10} | {'WinHostBW':<10} | {'HostLat':<8} | {'ACT/HLine':<9} | {'WstACT/Sw':<9} | "
+        f"{'ActPIM BW':<10} | {'ExecLat':<8} | {'PIMHit%':<7} | "
+        f"{'ModePRA':<7} | {'PREA/Job':<9} | {'RowPRA':<7} | {'RefPRA':<7} | {'StallCyc':<9} | {'ChPIMStd':<8} | "
+        f"{'MeanH_T':<7} | {'MeanP_T':<7} | {'PIMStart':<8} | {'SteadyMn':<8} | {'Stdy/Tgt':<8} | {'MaxJob':<8} | {'Max/Tgt':<8} | {'Miss':<5} | {'PIMSlow':<8} | {'PerJobXtra':<10}"
     )
-    report_lines.append("-" * 290)
+    report_lines.append("-" * 340)
 
     summary_csv_rows = []
     channel_csv_rows = []
     base_cpu_cycles = sum(c['baseline']['cpu_cycles'] for c in all_mix_comps) / num_mixes
+    base_dram_cycles = sum(c['baseline']['dram_cycles'] for c in all_mix_comps) / num_mixes
+    eblc_counter_lines = []
 
     for exp in experiments:
         key = exp['key']
@@ -1206,14 +1427,25 @@ def main():
         prea_stalls = int(round(sum(c[key]['prea_stalls'] for c in all_mix_comps) / num_mixes))
         host_line_hit_val = sum(c[key]['host_line_hit_rate'] for c in all_mix_comps) / num_mixes
         host_burst_hit_val = sum(c[key]['host_burst_hit_rate'] for c in all_mix_comps) / num_mixes
+        acts_per_line_val = sum(c[key]['acts_per_host_line'] for c in all_mix_comps) / num_mixes
+        wasted_acts_sw_val = sum(c[key]['wasted_acts_per_switch'] for c in all_mix_comps) / num_mixes
         pim_hit_val = sum(c[key]['pim_hit_rate'] for c in all_mix_comps) / num_mixes
         ch_std = sum(c[key]['ch_std'] for c in all_mix_comps) / num_mixes
+        ch_pim_std = sum(c[key]['ch_pim_std_ticks'] for c in all_mix_comps) / num_mixes
+        mean_h_t = sum(c[key]['mean_host_turn_bursts'] for c in all_mix_comps) / num_mixes
+        mean_h_lines = sum(c[key]['mean_host_turn_lines'] for c in all_mix_comps) / num_mixes
+        mean_p_t = sum(c[key]['mean_pim_turn_reqs'] for c in all_mix_comps) / num_mixes
+        q_lends = int(round(sum(c[key]['eblc_quota_lends'] for c in all_mix_comps) / num_mixes))
+        blp_byp = int(round(sum(c[key]['eblc_blp_bypasses'] for c in all_mix_comps) / num_mixes))
+        lent_grnt = int(round(sum(c[key]['eblc_lent_granted'] for c in all_mix_comps) / num_mixes))
+        lent_cons = int(round(sum(c[key]['eblc_lent_consumed'] for c in all_mix_comps) / num_mixes))
         cpu_cycles = int(round(sum(c[key]['cpu_cycles'] for c in all_mix_comps) / num_mixes))
+        dram_cycles = int(round(sum(c[key]['dram_cycles'] for c in all_mix_comps) / num_mixes))
         pim_reqs = int(round(sum(c[key]['pim_reqs'] for c in all_mix_comps) / num_mixes))
         host_bw_val = sum(c[key]['host_bw_gbps'] for c in all_mix_comps) / num_mixes
         host_lat_val = sum(c[key]['host_lat_ns'] for c in all_mix_comps) / num_mixes
         host_bw_str = f"{host_bw_val:5.2f} GB/s"
-        host_line_hit_str = f"{host_line_hit_val:5.2f}%"
+        acts_line_str = f"{acts_per_line_val:6.3f}"
 
         if key == 'baseline':
             slowdown = 0.0
@@ -1223,12 +1455,17 @@ def main():
             win_host_bw_str = "N/A       "
             wspeedup = 1.0
             wspeedup_str = "1.0000x "
+            hrm_speedup = 1.0
+            hrm_str = "1.0000x "
+            wst_core = 0.0
+            wst_core_str = "0.00%   "
+            wst_sw_str = "0.00     "
             pim_bw_val = 0.0
             active_pim_bw_val = 0.0
             pim_lat_val = 0.0
             pim_exec_lat_val = 0.0
             act_bw_str = "N/A"
-            pim_lat_str = "N/A"
+            exec_lat_str = "N/A"
             pim_hit_str = "N/A    "
             mode_preas_job_val = 0.0
             total_preas_job_val = 0.0
@@ -1245,12 +1482,17 @@ def main():
             comp_tgt_val = 0.0
             comp_tgt_str = "N/A"
             steady_tgt_val = 0.0
+            steady_tgt_str = "N/A"
             miss_count = 0
             miss_val = False
             miss_str = "N/A"
             pim_slow_val = 0.0
             pim_slow_str = "N/A"
             per_job_extra_cyc = 0.0
+            per_job_extra_str = "0.0       "
+            ch_pim_std_str = "N/A"
+            mean_ht_str = "N/A"
+            mean_pt_str = "N/A"
             serial_gain_flag = False
         else:
             slowdown = sum(c[key]['slowdown'] for c in all_mix_comps) / num_mixes
@@ -1260,12 +1502,17 @@ def main():
             win_host_bw_str = f"{win_host_bw_val:5.2f} GB/s"
             wspeedup = sum(c[key]['wspeedup'] for c in all_mix_comps) / num_mixes
             wspeedup_str = f"{wspeedup:6.4f}x"
+            hrm_speedup = sum(c[key]['harmonic_speedup'] for c in all_mix_comps) / num_mixes
+            hrm_str = f"{hrm_speedup:6.4f}x"
+            wst_core = sum(c[key]['worst_core_slowdown'] for c in all_mix_comps) / num_mixes
+            wst_core_str = f"{wst_core:5.2f}% "
+            wst_sw_str = f"{wasted_acts_sw_val:6.2f}  "
             pim_bw_val = sum(c[key]['pim_bw_gbps'] for c in all_mix_comps) / num_mixes
             active_pim_bw_val = sum(c[key]['active_pim_bw_gbps'] for c in all_mix_comps) / num_mixes
             pim_lat_val = sum(c[key]['pim_lat_ns'] for c in all_mix_comps) / num_mixes
             pim_exec_lat_val = sum(c[key]['pim_exec_lat_ns'] for c in all_mix_comps) / num_mixes
             act_bw_str = f"{active_pim_bw_val:5.2f} GB/s"
-            pim_lat_str = f"{pim_lat_val:5.1f}ns"
+            exec_lat_str = f"{pim_exec_lat_val:5.2f}ns"
             pim_hit_str = f"{pim_hit_val:5.2f}%"
             mode_preas_job_val = sum(c[key]['mode_preas_per_job'] for c in all_mix_comps) / num_mixes
             total_preas_job_val = sum(c[key]['total_preas_per_job'] for c in all_mix_comps) / num_mixes
@@ -1282,9 +1529,12 @@ def main():
             comp_tgt_val = max(c[key]['completion_over_target'] for c in all_mix_comps)
             comp_tgt_str = f"{comp_tgt_val:6.3f}x"
             steady_tgt_val = sum(c[key]['steady_over_target'] for c in all_mix_comps) / num_mixes
+            steady_tgt_str = f"{steady_tgt_val:6.3f}x"
             pim_jobs_val = sum(c[key]['pim_jobs_done'] for c in all_mix_comps) / num_mixes
             frac_jobs = (float(pim_reqs) / float(pim_work * num_channels)) if (pim_work > 0 and num_channels > 0) else pim_jobs_val
-            per_job_extra_cyc = ((cpu_cycles - base_cpu_cycles) / frac_jobs) if frac_jobs > 0 else 0.0
+            # Unit-consistent DRAM-tick comparison vs PIM-Only (fixes 3:4 cpu_cycles vs dram_cycles mixing)
+            per_job_extra_cyc = ((dram_cycles - base_dram_cycles) / frac_jobs) if frac_jobs > 0 else 0.0
+            per_job_extra_str = f"{per_job_extra_cyc:9.1f}"
             serial_gain_flag = (per_job_extra_cyc < float(pim_only_completion)) if (frac_jobs > 0 and pim_only_completion) else False
             miss_count = sum(1 for c in all_mix_comps if c[key]['deadline_miss'])
             miss_val = miss_count > 0
@@ -1292,12 +1542,23 @@ def main():
             slowdowns = [c[key]['pim_slowdown'] for c in all_mix_comps if c[key]['pim_slowdown'] is not None]
             pim_slow_val = (sum(slowdowns) / len(slowdowns)) if slowdowns else None
             pim_slow_str = f"{pim_slow_val:6.3f}x" if pim_slow_val is not None else "N/A"
+            ch_pim_std_str = f"{ch_pim_std:6.1f}"
+            is_blc_pol = key in ('stblc', 'atblc', 'eblc')
+            mean_ht_str = f"{mean_h_t:5.1f}" if (is_blc_pol and mean_h_t > 0) else "N/A"
+            mean_pt_str = f"{mean_p_t:5.1f}" if (is_blc_pol and mean_p_t > 0) else "N/A"
+            if key == 'eblc':
+                eblc_counter_lines.append(
+                    f"  [E-BLC Counters] quota_lends={q_lends}, blp_bypasses={blp_byp}, "
+                    f"lent_granted_bursts={lent_grnt}, lent_consumed_bursts={lent_cons}"
+                )
 
         report_lines.append(
-            f"{exp['name']:<31} | {host_ipc:9.4f} | {slowdown_str:<8} | {wspeedup_str:<8} | {host_bw_str:<10} | {win_host_bw_str:<10} | "
-            f"{host_lat_val:5.1f}ns  | {host_line_hit_str:<9} | {act_bw_str:<10} | {pim_lat_str:<8} | {pim_hit_str:<7} | "
-            f"{preas:<7} | {prea_job_str:<9} | {pim_row_preas:<7} | {refresh_preas:<7} | {prea_stalls:<9} | "
-            f"{pim_start_str:<8} | {pim_steady_str:<8} | {pim_max_job_str:<8} | {comp_tgt_str:<8} | {miss_str:<5} | {pim_slow_str:<8}"
+            f"{exp['name']:<36} | {host_ipc:9.4f} | {slowdown_str:<8} | {wspeedup_str:<8} | {hrm_str:<8} | {wst_core_str:<8} | "
+            f"{host_bw_str:<10} | {win_host_bw_str:<10} | {host_lat_val:5.1f}ns  | {acts_line_str:<9} | {wst_sw_str:<9} | "
+            f"{act_bw_str:<10} | {exec_lat_str:<8} | {pim_hit_str:<7} | "
+            f"{preas:<7} | {prea_job_str:<9} | {pim_row_preas:<7} | {refresh_preas:<7} | {prea_stalls:<9} | {ch_pim_std_str:<8} | "
+            f"{mean_ht_str:<7} | {mean_pt_str:<7} | {pim_start_str:<8} | {pim_steady_str:<8} | {steady_tgt_str:<8} | "
+            f"{pim_max_job_str:<8} | {comp_tgt_str:<8} | {miss_str:<5} | {pim_slow_str:<8} | {per_job_extra_str:<10}"
         )
 
         summary_csv_rows.append({
@@ -1306,6 +1567,8 @@ def main():
             'Host_IPC': f"{host_ipc:.4f}",
             'Host_Slowdown_Pct': f"{slowdown:.2f}",
             'Weighted_Speedup': f"{wspeedup:.4f}",
+            'Harmonic_Speedup': f"{hrm_speedup:.4f}",
+            'Worst_Core_Slowdown_Pct': f"{wst_core:.2f}",
             'Host_BW_GBps': f"{host_bw_val:.3f}",
             'Win_Host_BW_GBps': f"{win_host_bw_val:.3f}" if key != 'baseline' else "0.000",
             'PIM_Requests': pim_reqs,
@@ -1315,6 +1578,8 @@ def main():
             'Host_Lat_ns': f"{host_lat_val:.2f}",
             'PIM_Lat_ns': f"{pim_lat_val:.2f}" if key != 'baseline' else "0.00",
             'PIM_Exec_Lat_ns': f"{pim_exec_lat_val:.2f}" if key != 'baseline' else "0.00",
+            'ACTs_Per_Host_Line': f"{acts_per_line_val:.3f}",
+            'Wasted_ACTs_Per_Switch': f"{wasted_acts_sw_val:.2f}",
             'Host_Line_Hit_Rate_Pct': f"{host_line_hit_val:.2f}",
             'Host_Burst_Hit_Rate_Pct': f"{host_burst_hit_val:.2f}",
             'PIM_Hit_Rate_Pct': f"{pim_hit_val:.2f}" if key != 'baseline' else "0.00",
@@ -1330,6 +1595,9 @@ def main():
             'RD_Commands': rds,
             'WR_Commands': wrs,
             'PREA_Stall_Cycles': prea_stalls,
+            'Mean_Host_Turn_Bursts': f"{mean_h_t:.2f}",
+            'Mean_Host_Turn_Lines': f"{mean_h_lines:.2f}",
+            'Mean_PIM_Turn_Reqs': f"{mean_p_t:.2f}",
             'PIM_Start_Ticks': pim_start_val,
             'PIM_Completion': pim_comp_val,
             'PIM_Steady_Ticks': pim_steady_val,
@@ -1343,8 +1611,14 @@ def main():
             'PIM_Slowdown': f"{pim_slow_val:.4f}" if (key != 'baseline' and pim_slow_val is not None) else ("0.0000" if key == 'baseline' else "N/A"),
             'PerJob_Extra_Cyc': f"{per_job_extra_cyc:.1f}",
             'Beats_Serial_Bound': serial_gain_flag if key != 'baseline' else False,
+            'Ch_PIM_Comp_StdDev_Ticks': f"{ch_pim_std:.2f}",
             'Ch_BW_StdDev': f"{ch_std:.4f}",
-            'Total_Cycles': cpu_cycles
+            'EBLC_Quota_Lends': q_lends,
+            'EBLC_BLP_Bypasses': blp_byp,
+            'EBLC_Lent_Granted_Bursts': lent_grnt,
+            'EBLC_Lent_Consumed_Bursts': lent_cons,
+            'Total_Cycles': cpu_cycles,
+            'Total_DRAM_Cycles': dram_cycles,
         })
 
         for ch in range(num_channels):
@@ -1376,12 +1650,13 @@ def main():
                 'PIM_Hit_Rate_Pct': f"{(sum(c[key]['ch_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}" if key != 'baseline' else "0.00"
             })
 
-    report_lines.append("=" * 290)
+    report_lines.append("=" * 340)
     report_lines.append(
-        "  Row-Hit Units: HLineHit% = 1 - ACT/(HostCAS/2) [per 64B cache line, host_line_bursts=2]; "
-        "HostBurstHit% = 1 - ACT/HostCAS [per 32B burst]; PIMHit% = 1 - PIM_ACT/PIM_CAS [per 32B req]; "
-        "PREA/Job = (ModePRA + RowPRA) / Jobs."
+        "  Metrics: Stdy/Tgt = steady-state (jobs >= 1) mean / Target; ExecLat = PIM DRAM execution latency (excludes queue wait); "
+        "ACT/HLine = Host ACTs per 64B line; WstACT/Sw = extra host ACTs per Mode PREA; "
+        "PerJobXtra = extra DRAM ticks vs Host-Only per PIM job (same clock domain as PIM-Only)."
     )
+    report_lines.extend(eblc_counter_lines)
 
     summary_txt = '\n'.join(report_lines)
     print("\n" + summary_txt)
@@ -1395,19 +1670,53 @@ def main():
     summary_csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')
     with open(summary_csv_path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
-            'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct', 'Weighted_Speedup',
+            'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct', 'Weighted_Speedup', 'Harmonic_Speedup', 'Worst_Core_Slowdown_Pct',
             'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_Requests', 'PIM_Max_Job_Ticks', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
             'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns',
+            'ACTs_Per_Host_Line', 'Wasted_ACTs_Per_Switch',
             'Host_Line_Hit_Rate_Pct', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct', 'PIM_Speedup',
             'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
             'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
+            'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs',
             'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Target_Ticks',
             'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'Deadline_Miss_Count', 'PIM_Reqs_Per_MInst',
-            'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_BW_StdDev', 'Total_Cycles'
+            'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
+            'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
+            'Total_Cycles', 'Total_DRAM_Cycles'
         ])
         writer.writeheader()
         writer.writerows(summary_csv_rows)
     print(f"[OUTPUT] Saved summary CSV: {summary_csv_path}")
+
+    # Write per-core time-to-N-instructions CSV
+    per_core_ttl_path = os.path.join(results_dir, 'per_core_time_to_limit.csv')
+    ttl_rows = []
+    for m_idx, comp in enumerate(all_mix_comps):
+        base_cc = comp['baseline']['core_cycs']
+        for exp in experiments:
+            k = exp['key']
+            c_cycs = comp[k]['core_cycs']
+            c_ipcs = comp[k]['core_ipcs']
+            b_ipcs = comp['baseline']['core_ipcs']
+            for c_id in range(len(c_cycs)):
+                sd = ((1.0 - (c_ipcs[c_id] / b_ipcs[c_id])) * 100.0) if (k != 'baseline' and b_ipcs[c_id] > 0) else 0.0
+                ttl_rows.append({
+                    'Mix': m_idx,
+                    'Core': c_id,
+                    'Policy': exp['name'],
+                    'Key': k,
+                    'Time_To_Limit_CPU_Cycles': int(c_cycs[c_id]),
+                    'Baseline_CPU_Cycles': int(base_cc[c_id]) if c_id < len(base_cc) else 0,
+                    'Core_IPC': f"{c_ipcs[c_id]:.4f}",
+                    'Core_Slowdown_Pct': f"{sd:.2f}",
+                })
+    with open(per_core_ttl_path, 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=[
+            'Mix', 'Core', 'Policy', 'Key', 'Time_To_Limit_CPU_Cycles', 'Baseline_CPU_Cycles', 'Core_IPC', 'Core_Slowdown_Pct'
+        ])
+        writer.writeheader()
+        writer.writerows(ttl_rows)
+    print(f"[OUTPUT] Saved per-core time-to-limit CSV: {per_core_ttl_path}")
 
     # Write per-channel breakdown CSV
     channel_csv_path = os.path.join(results_dir, 'per_channel_breakdown.csv')
@@ -1428,14 +1737,17 @@ def main():
         with open(per_mix_csv_path, 'w', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=[
                 'Mix', 'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct',
-                'Weighted_Speedup', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+                'Weighted_Speedup', 'Harmonic_Speedup', 'Worst_Core_Slowdown_Pct',
+                'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
                 'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns',
+                'ACTs_Per_Host_Line', 'Wasted_ACTs_Per_Switch',
                 'Host_Line_Hit_Rate_Pct', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct', 'PIM_Speedup',
                 'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
                 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
+                'Mean_Host_Turn_Bursts', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
                 'PIM_Start_Ticks', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
                 'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Reqs_Per_MInst',
-                'PIM_Only_Ticks', 'PIM_Slowdown', 'Total_Cycles'
+                'PIM_Only_Ticks', 'PIM_Slowdown', 'Total_Cycles', 'Total_DRAM_Cycles'
             ])
             writer.writeheader()
             writer.writerows(per_mix_csv_rows)

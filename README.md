@@ -129,45 +129,41 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 
 ---
 
-### 2. Ramulator Policy Evaluation Results (Frozen Section 3 Baseline)
+### 2. Ramulator Policy Evaluation Results (`2.40 GHz / 3:4` Primary Section 3 Freeze)
 
-> Full per-channel (`Ch 0..3`), command-accounting, and paper-mismatch explanations are documented in [docs/baseline_reproduction.md](docs/baseline_reproduction.md).  
-> **Timing & QoS Reference (`#3`/`#4`):** `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, `1:1` CPU:DRAM @ `3.20 GHz`), `pim_work = 65,536/ch` (`262,144` total/job, `pim_duty_cycle = 0.83`), `PIM-Only = 699,394` ticks (`0.2186 ms`), `Target = 1,503,697` ticks (`2.15 × PIM-Only`, `0.4699 ms`). `HLineHit% = 1 - ACT/(HostCAS/2)` (`64 B` line); `PIMHit% = 1 - PIM_ACT/PIM_CAS` (`32 B` req); `PREA/Job = (ModePRA + RowPRA)/Jobs`.
+> Full breakdowns (`3.0x` target, `Low/Medium/High` intensity mixes, `50% vs 100%` shared queue, `d × λ` grid, and secondary `3.20 GHz / 1:1` sensitivity) are documented in [docs/baseline_reproduction.md](docs/baseline_reproduction.md).  
+> **Timing & QoS Reference (`#3`/`#4`):** `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, primary `3:4` CPU:DRAM @ `2.40 GHz` CPU / `3200 MHz` WCK), `pim_work = 65,536/ch` (`262,144` total/job, `pim_duty_cycle = 0.83`), `PIM-Only = 700,102` ticks (`0.2188 ms`), `Target = 1,505,219` ticks (`2.15 × PIM-Only`, `0.4704 ms`). `Stdy/Tgt` = steady-state (`j >= 1`) mean / Target; `ExecLat` = PIM execution latency excluding queue wait; `ACT/HLine` = Host ACTs per `64 B` line; `PREA/Job = (ModePRA + RowPRA)/Jobs`.
 
 #### (A) SPEC CPU2006 Suite (`16` Traces in `ramulator/results/spec2006/target2.15/`)
 
-| Scheduling Policy | Host IPC | Slowdown | Wt Spd | Host BW (`WinHostBW`) | `HLineHit%` | ActPIM BW | Mode PREAs (`PREA/Job`) | Max Job (ticks) | Max / Tgt (`Miss`) | PIM Slow |
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `SteadyMn` (`Stdy/Tgt`) | Max / Tgt (`Miss`) | `PerJobXtra` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline (Host Standalone)** | `13.5963` | `0.00%` | `1.0000x` | `31.04` (`—`) | `11.25%` | `—` | `0` (`—`) | `—` | `—` | `—` |
-| **FR-FCFS (Shared Queue)** | `7.9803` | `41.31%` | `0.5171x` | `15.19` (`14.48`) | `-0.10%` | `15.06 GB/s` | `113,290` (`15,066.0`) | `1,928,704` | `1.283x` (`True`) | `2.549x` |
-| **Batch (PAR-BS, size 64)** | `6.2385` | `54.12%` | `0.4051x` | `12.13` (`11.32`) | `0.48%` | `16.06 GB/s` | `164,165` (`16,519.3`) | `1,855,394` | `1.234x` (`True`) | `2.390x` |
-| **ST-BLC (`N=64, P=64`)** | `8.4767` | `37.65%` | `0.5547x` | `16.42` (`15.39`) | `3.43%` | `15.87 GB/s` | `94,193` (`11,779.8`) | `1,704,206` | `1.133x` (`True`) | `2.418x` |
-| **AT-BLC (Frozen Baseline)** | `8.0086` | `41.10%` | `0.5301x` | `15.96` (`11.16`) | `6.31%` | `19.79 GB/s` | `90,373` (**`11,436.1`**) | **`1,370,058`** | **`0.911x` (`False`)** | `1.939x` |
-| **E-BLC (Section 3 Ref.)** | **`8.1762`** | **`39.86%`** | **`0.5430x`** | `16.15` (`11.50`) | **`6.58%`** | `19.80 GB/s` | `92,024` (`11,587.2`) | **`1,368,970`** | **`0.910x` (`False`)** | `1.938x` |
+| **Baseline (Host Standalone)** | `16.6496` | `0.00%` | `1.0000x` (`1.0000x`) | `30.81` (`—`) | `0.880` | `—` | `0` (`—`) | `—` | `—` | `0` |
+| **FR-FCFS (`50%` SharedQ)** | `9.9372` | `40.32%` | `0.5262x` (`0.5117x`) | `15.01` (`14.23`) | `0.996` | `15.14` (`23.92ns`) | `113,245` (`15,192.3`) | `1,773,460` (`1.178x`) | `1.251x` (`True`) | `978,507` |
+| **Batch (`PAR-BS, 50%`)** | `7.9788` | `52.08%` | `0.4192x` (`0.4034x`) | `12.07` (`11.09`) | `0.994` | `15.82` (`22.74ns`) | `161,894` (`16,391.8`) | `1,696,349` (`1.127x`) | `1.221x` (`True`) | `1,160,948` |
+| **ST-BLC (`N=64, P=64`)** | `10.4255` | `37.38%` | `0.5602x` (`0.5482x`) | `16.31` (`15.30`) | `0.963` | `15.81` (`21.41ns`) | `90,645` (`11,776.1`) | `1,697,931` (`1.128x`) | `1.136x` (`True`) | `905,834` |
+| **AT-BLC (Frozen Baseline)** | `10.1340` | `39.13%` | `0.5455x` (`0.5341x`) | `15.81` (`11.13`) | **`0.932`** | **`19.84`** (`21.40ns`) | **`90,597`** (**`11,461.6`**) | **`1,352,967`** (**`0.899x`**) | `0.911x` (**`False`**) | `911,024` |
+| **E-BLC (Exploratory†)** | `10.0876` | `39.41%` | `0.5464x` (`0.5361x`) | `15.87` (`11.37`) | `0.935` | `19.76` (`21.40ns`) | `91,952` (`11,579.4`) | `1,358,468` (`0.903x`) | `0.911x` (**`False`**) | **`903,441`** |
 
 #### (B) SPEC CPU2026 Suite (`26` Rate Benchmarks, 2-Mix Avg in `ramulator/results/spec2026/target2.15/`)
 
-Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `fprate`, L3-filtered via Intel Pin 3.30) using 2 balanced 16-core mixes (`per_mix_summary.csv`, `per_benchmark_ipc.csv`), with all SPEC CPU2026 outputs isolated in `ramulator/results/spec2026/target2.15/`:
+Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `fprate`, L3-filtered via Intel Pin 3.30) using 2 balanced 16-core mixes (`per_mix_summary.csv`, `per_benchmark_ipc.csv`), with `[PARITY-PASS]` verified for `E-BLC (all flags off) == AT-BLC` on both suites:
 
-| Scheduling Policy | Host IPC | Slowdown | Wt Spd | Host BW (`WinHostBW`) | `HLineHit%` | ActPIM BW | Mode PREAs (`PREA/Job`) | Max Job (ticks) | Max / Tgt (`Miss`) | PIM Slow |
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `SteadyMn` (`Stdy/Tgt`) | Max / Tgt (`Miss`) | `PerJobXtra` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline (Host Standalone)** | `41.7103` | `0.00%` | `1.0000x` | `34.91` (`—`) | `85.79%` | `—` | `0` (`—`) | `—` | `—` | `—` |
-| **FR-FCFS (Shared Queue)** | `34.5301` | `17.34%` | `0.7566x` | `16.06` (`10.42`) | `72.50%` | `20.10 GB/s` | `95,576` (`15,593.9`) | `1,636,313` | `1.088x` (`1/2`) | `1.921x` |
-| **Batch (PAR-BS, size 64)** | `33.1573` | `20.72%` | `0.7210x` | `15.61` (`10.43`) | `74.41%` | `19.76 GB/s` | `97,181` (`15,798.2`) | `1,538,175` | `1.023x` (`1/2`) | `1.948x` |
-| **ST-BLC (`N=64, P=64`)** | `35.9055` | `14.02%` | `0.7975x` | `17.37` (`14.93`) | `73.29%` | `16.70 GB/s` | `68,904` (`11,668.4`) | `1,771,690` | `1.178x` (`2/2`) | `2.300x` |
-| **AT-BLC (Frozen Baseline)** | `36.1293` | `13.46%` | `0.8023x` | `17.24` (`11.03`) | `74.33%` | `20.38 GB/s` | `67,366` (**`11,306.8`**) | **`1,377,776`** | **`0.916x` (`0/2`)** | `1.885x` |
-| **E-BLC (Section 3 Ref.)** | **`36.2050`** | **`13.26%`** | **`0.8037x`** | `17.35` (`11.35`) | **`74.52%`** | `20.44 GB/s` | `68,427` (`11,427.2`) | **`1,373,996`** | **`0.914x` (`0/2`)** | `1.880x` |
+| **Baseline (Host Standalone)** | `44.7104` | `0.00%` | `1.0000x` (`1.0000x`) | `34.68` (`—`) | `0.136` | `—` | `0` (`—`) | `—` | `—` | `0` |
+| **FR-FCFS (`50%` SharedQ)** | `38.1222` | `14.77%` | `0.7907x` (`0.7462x`) | `16.01` (`9.80`) | `0.259` | `20.54` (`22.82ns`) | `91,492` (`15,230.7`) | `1,315,746` (`0.874x`) | `1.040x` (`1/2`) | `1,014,810` |
+| **Batch (`PAR-BS, 50%`)** | `36.7712` | `17.86%` | `0.7573x` (`0.7114x`) | `15.67` (`10.17`) | `0.244` | `20.00` (`22.25ns`) | `94,692` (`15,644.2`) | `1,348,142` (`0.896x`) | `1.031x` (`1/2`) | `1,040,515` |
+| **ST-BLC (`N=64, P=64`)** | `39.5025` | `11.68%` | `0.8295x` (`0.7941x`) | `17.20` (`14.71`) | `0.253` | `16.71` (`21.45ns`) | `67,385` (`11,574.8`) | `1,608,112` (`1.068x`) | `1.188x` (`2/2`) | `960,654` |
+| **AT-BLC (Frozen Baseline)** | **`39.7582`** | **`11.08%`** | **`0.8348x`** (**`0.7975x`**) | `16.97` (`10.81`) | `0.245` | **`20.56`** (`21.40ns`) | **`67,255`** (**`11,261.4`**) | **`1,307,414`** (**`0.869x`**) | **`0.908x` (`0/2`)** | `955,675` |
+| **E-BLC (Exploratory†)** | `39.6728` | `11.27%` | `0.8322x` (`0.7949x`) | `16.97` (`10.82`) | `0.245` | `20.49` (`21.41ns`) | `67,435` (`11,287.9`) | `1,311,715` (`0.871x`) | `0.911x` (`0/2`) | **`954,447`** |
 
-### Parameter Sweeps (Figure 10–11 & 2D $N \times P$ Sweep)
-- **1D & 2D $N \times P$ Sweep**: Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations per suite against the frozen `1,503,697`-tick target; `parameter_sweep.py` supports `--suite spec2006` and `--suite spec2026` using `pim_only = 699,394` ticks and `0.3125 ns` DRAM timings).
-- **Results Saved** (in `ramulator/results/spec2006/target2.15/` + `parameter_sweep/` for SPEC CPU2006, and `ramulator/results/spec2026/target2.15/` + `parameter_sweep/` for SPEC CPU2026):
-  - `baseline_results.png` & `.pdf` (Separated Baseline 4-panel evaluation)
-  - `contribution_results.png` & `.pdf` (Separated Contribution 4-panel evaluation)
-  - `latency_and_bandwidth_comparison.png` & `.pdf` (Split Host/PIM latency & bandwidth)
-  - `parameter_sweep_np_ratio.csv` & `parameter_sweep_2d_np.csv`
-  - `fig10_parameter_sweep.png` & `.pdf`, `parameter_sweep_2d_heatmap.png` & `.pdf`
-  - `compass_evaluation_metrics.png` & `.pdf`, `prea_and_qos_comparison.png` & `.pdf`, `atblc_N_adaptation.png` & `.pdf`
-  - `per_mix_summary.csv` & `per_benchmark_ipc.csv` (SPEC CPU2026 multi-mix & per-benchmark breakdown)
+*(†Exploratory `E-BLC` has only `eblc_lending=on`, no tuned constants or QoS/PREA-lookahead control logic; all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)*
+
+### Parameter Sweeps (Figure 10–11, $N \times P$ & $d \times \lambda$)
+- **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,505,219`-tick target; `parameter_sweep.py` supports `--n-limit`, `--p-limit`, and `--grid-dl` using CLI flags on `./ramulator`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
+- **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.1340` IPC, `Stdy/Tgt = 0.8989x`, `Max/Tgt = 0.9107x`).
+- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/` and `ramulator/results/spec2026/target2.15/`.
 
 ---
 
@@ -294,10 +290,14 @@ ComPASS/
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
     └── results/                            # Categorized outputs by benchmark suite & QoS target
         ├── spec2006/
-        │   ├── target2.15/                 # SPEC2006 (2.15x target) summary, CSVs, stats & plots
-        │   ├── target3.0/                  # SPEC2006 (3.0x target) summary, CSVs & stats
-        │   └── parameter_sweep/            # SPEC2006 1D & 2D (N x P) sweep stats, CSVs & heatmaps
+        │   ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2006 (2.15x) summary, CSVs, stats & plots
+        │   ├── target3.0/                  # Primary 2.4 GHz (3:4) SPEC2006 (3.0x) summary, CSVs, stats & plots
+        │   ├── parameter_sweep/            # Primary 2.4 GHz (3:4) 1D & 2D (N x P) sweep stats, CSVs & heatmaps
+        │   ├── sensitivity_3.2ghz/         # Secondary 3.2 GHz (1:1) sensitivity & 1:1 regression + 50% vs 100%
+        │   ├── sharedq_100pct/             # 50% vs 100% shared readq occupancy comparison @ 2.4 GHz
+        │   ├── grid_dl/                    # AT-BLC d x lambda sensitivity grid CSV @ 2.4 GHz
+        │   └── intensity_{low,medium,high}/# Host-intensity tier mixes @ 2.4 GHz
         └── spec2026/
-            ├── target2.15/                 # SPEC2026 (2.15x target) summary, multi-mix CSVs, stats & plots
+            ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2026 (2.15x) summary, multi-mix CSVs, stats & plots
             └── parameter_sweep/            # SPEC2026 1D & 2D (N x P) sweep stats, CSVs & heatmaps
 ```

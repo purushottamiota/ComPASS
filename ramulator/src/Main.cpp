@@ -408,11 +408,49 @@ int main(int argc, const char *argv[])
       stats_out = standard + string(".stats");
     }
 
-    // A separate file defines mapping for easy config.
-    if (strcmp(argv[trace_start], "--mapping") == 0) {
-      configs.add("mapping", argv[trace_start+1]);
+    // Optional overrides and mapping before trace paths.
+    bool has_mapping = false;
+    while (trace_start + 1 < argc && strncmp(argv[trace_start], "--", 2) == 0) {
+      const char* flag = argv[trace_start];
+      const char* val = argv[trace_start + 1];
+      if (strcmp(flag, "--mapping") == 0) {
+        configs.set("mapping", val);
+        has_mapping = true;
+      } else if (strcmp(flag, "--n-limit") == 0) {
+        configs.set("n_limit", val);
+      } else if (strcmp(flag, "--p-limit") == 0) {
+        configs.set("p_limit", val);
+      } else if (strcmp(flag, "--n-min") == 0) {
+        configs.set("n_min", val);
+      } else if (strcmp(flag, "--n-max") == 0) {
+        configs.set("n_max", val);
+      } else if (strcmp(flag, "--blc-step") == 0) {
+        configs.set("blc_step", val);
+      } else if (strcmp(flag, "--blc-lambda") == 0) {
+        configs.set("blc_lambda", val);
+      } else if (strcmp(flag, "--pim-readq-cap") == 0) {
+        configs.set("pim_readq_cap", val);
+      } else if (strcmp(flag, "--target-time") == 0) {
+        configs.set("pim_target_time", val);
+      } else if (strcmp(flag, "--cpu-tick") == 0) {
+        configs.set("cpu_tick", val);
+      } else if (strcmp(flag, "--mem-tick") == 0) {
+        configs.set("mem_tick", val);
+      } else if (strcmp(flag, "--eblc-lending") == 0) {
+        configs.set("eblc_lending", val);
+      } else if (strcmp(flag, "--eblc-blp") == 0) {
+        configs.set("eblc_blp", val);
+      } else if (strcmp(flag, "--eblc-qos") == 0) {
+        configs.set("eblc_qos", val);
+      } else if (strcmp(flag, "--eblc-prea-look") == 0) {
+        configs.set("eblc_prea_look", val);
+      } else {
+        fprintf(stderr, "Unknown CLI option: %s\n", flag);
+        return -1;
+      }
       trace_start += 2;
-    } else {
+    }
+    if (!has_mapping) {
       configs.add("mapping", "defaultmapping");
     }
 
