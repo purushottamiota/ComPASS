@@ -32,6 +32,7 @@ DEFAULT_BASE_CFG = os.path.join(RAMULATOR_DIR, "configs", "LPDDR5-PIM.cfg")
 DEFAULT_BIN = os.path.join(RAMULATOR_DIR, "ramulator")
 DEFAULT_LOG_CSV = os.path.join(SCRIPT_DIR, "results_log.csv")
 DEFAULT_RUNS_ROOT = os.path.join(SCRIPT_DIR, "runs")
+DEFAULT_MIXES_DIR = os.path.join(SCRIPT_DIR, "mixes")
 
 SPEC2006_TRACES = [
     "core0_mcf.trace",
@@ -224,9 +225,48 @@ def resolve_trace_by_name(query, catalog):
     raise FileNotFoundError(f"Trace '{query}' not found in spec2006 or spec2026 catalogs.")
 
 
+def discover_mixes():
+    if not os.path.isdir(DEFAULT_MIXES_DIR):
+        return {}
+    mixes = {}
+    for p in sorted(glob.glob(os.path.join(DEFAULT_MIXES_DIR, "*.cfg"))):
+        mix_id = read_cfg_value(p, "mix_id", os.path.splitext(os.path.basename(p))[0])
+        mixes[mix_id.upper()] = (mix_id, p)
+    return mixes
+
+
+def load_mix_cfg(mix_spec, catalog):
+    mix_catalog = discover_mixes()
+    if os.path.exists(mix_spec):
+        cfg_path = os.path.abspath(mix_spec)
+        mix_id = read_cfg_value(cfg_path, "mix_id", os.path.splitext(os.path.basename(cfg_path))[0])
+    elif mix_spec.upper() in mix_catalog:
+        mix_id, cfg_path = mix_catalog[mix_spec.upper()]
+    else:
+        raise FileNotFoundError(
+            f"Host mix '{mix_spec}' not found. Available: {[v[0] for v in mix_catalog.values()]}"
+        )
+
+    traces = []
+    for c in range(16):
+        val = read_cfg_value(cfg_path, f"core_{c}")
+        if val is not None:
+            traces.append(resolve_trace_by_name(val, catalog))
+    if not traces:
+        raise ValueError(f"Mix config '{cfg_path}' defines no core_0..core_15 entries.")
+    return mix_id, traces
+
+
 def resolve_suite_jobs(args):
     """Return list of (suite_label, trace_list) jobs to run."""
     catalog = discover_all_traces()
+
+    if args.mix:
+        mix_catalog = discover_mixes()
+        specs = [v[0] for v in mix_catalog.values()] if (len(args.mix) == 1 and args.mix[0].upper() == "ALL") else args.mix
+        if not specs:
+            raise FileNotFoundError(f"No mix .cfg files found in {DEFAULT_MIXES_DIR}")
+        return [load_mix_cfg(sp, catalog) for sp in specs]
 
     if args.traces:
         return [("custom", [os.path.abspath(t) for t in args.traces])]
@@ -488,6 +528,9 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None,
         else None
     )
     addr_overflows = stats.get("ramulator.addr_overflow_requests", 0)
+    avg_q_len = float(stats.get("ramulator.in_queue_req_num_avg", 0.0))
+    queue_capacity = 128 * max(1, num_channels)
+    queue_util_pct = (avg_q_len / float(queue_capacity)) * 100.0
 
     return {
         "cpu_cycles": cpu_cycles,
@@ -513,6 +556,8 @@ def analyze_stats(stats, target_time, num_cores=16, num_channels=4, tck_ns=None,
         "deadline_miss": deadline_miss,
         "pim_slowdown": pim_slowdown,
         "addr_overflows": addr_overflows,
+        "avg_queue_len": avg_q_len,
+        "queue_util_pct": queue_util_pct,
         "channels": channels,
     }
 
@@ -860,6 +905,7 @@ def run_single(
     print(
         f"[OK] suite={suite_label} policy={policy} cores={num_cores} IPC={row['host_ipc']} "
         f"slowdown={row['slowdown_pct']} WS={row['weighted_speedup']} "
+        f"Host_BW={row['host_bw_gbps']} Q_util={m['queue_util_pct']:.2f}% "
         f"PIM_BW={row['pim_bw_gbps']} PREA={row['prea_commands']} "
         f"PIM_comp={row['pim_completion']} Comp/T={row['completion_over_target']} "
         f"Miss={row['deadline_miss']} PIM_slow={row['pim_slowdown']} "
@@ -885,11 +931,23 @@ def print_trace_inventory():
         print(f"  {os.path.basename(p)} -> {p}")
 
 
+def print_mix_inventory():
+    mix_cat = discover_mixes()
+    print(f"Defined host mixes ({len(mix_cat)} in {DEFAULT_MIXES_DIR}):")
+    for _, (mix_id, cfg_path) in mix_cat.items():
+        intensity = read_cfg_value(cfg_path, "intensity", "?")
+        scope = read_cfg_value(cfg_path, "suite_scope", "?")
+        cores = [read_cfg_value(cfg_path, f"core_{c}", "") for c in range(16)]
+        cores = [x for x in cores if x]
+        print(f"  {mix_id:<8} [{intensity:<6}, {scope:<8}, {len(cores)} cores] -> {os.path.relpath(cfg_path, COMPASS_DIR)}")
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="ComPASS one-command experiment runner across SPEC2006, SPEC2026, and custom traces."
+        description="ComPASS one-command experiment runner across SPEC2006, SPEC2026, host mixes, and custom traces."
     )
     parser.add_argument("--list-traces", action="store_true", help="List all available traces and mixes, then exit")
+    parser.add_argument("--list-mixes", action="store_true", help="List defined mixes/*.cfg host mixes, then exit")
     parser.add_argument(
         "--policy",
         default="AT_BLC",
@@ -905,6 +963,12 @@ def main():
         "--mix-idx",
         default="all",
         help="For spec2026: 0, 1, or 'all' (default: all, covering all 26 traces)",
+    )
+    parser.add_argument(
+        "--mix",
+        nargs="+",
+        default=None,
+        help="Host mix ID(s) in experiment/mixes/ (e.g. LOW-1, MED-1, HI-1, ALL) or .cfg path",
     )
     parser.add_argument("--trace-dir", default=None, help="Custom directory of *.trace files")
     parser.add_argument("--trace-names", nargs="+", default=None, help="Trace name/substring lookup across all suites")
@@ -935,6 +999,9 @@ def main():
     if args.list_traces:
         print_trace_inventory()
         return
+    if args.list_mixes:
+        print_mix_inventory()
+        return
 
     if not os.path.exists(args.binary) and not args.dry_run:
         print(f"Error: Ramulator binary not found at {args.binary}. Build it first.", file=sys.stderr)
@@ -947,10 +1014,15 @@ def main():
     policies = ALL_POLICIES if norm_pol == "ALL" else [norm_pol]
     jobs = resolve_suite_jobs(args)
 
+    run_scope = (
+        "mixes"
+        if args.mix
+        else args.suite
+    )
     ts_tag = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     batch_dir = os.path.abspath(
         args.out_dir
-        or os.path.join(DEFAULT_RUNS_ROOT, f"{ts_tag}_{args.suite}_{norm_pol.lower()}")
+        or os.path.join(DEFAULT_RUNS_ROOT, f"{ts_tag}_{run_scope}_{norm_pol.lower()}")
     )
     log_file = os.path.abspath(args.log_file)
     all_rows = []
