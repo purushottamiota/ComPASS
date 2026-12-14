@@ -9,7 +9,7 @@
 
 Ref: `PIM_Only = 699,394` ticks (`0.2186 ms`, `Active BW = 38.38 GB/s`), `2.15x Target = 1,503,697` ticks (`0.4699 ms`), `3.0x Target = 2,098,182` ticks (`0.6557 ms`).
 
-### 1.1 `SPEC CPU2006` (`2.15x` Default Target) — [`compass_evaluation_metrics.csv`](../ramulator/results/compass_evaluation_metrics.csv)
+### 1.1 `SPEC CPU2006` (`2.15x` Default Target) — [`spec2006/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv)
 
 | Policy | Host IPC | Slowdown | WinSlow (`Job 0`) | TailWin | Wt Spd | Combined BW (`Host+PIM`) | Mode PREAs | Stall Cycles | Jobs / Missed | MaxJob (`Max/Tgt`) | Total Cycles |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -20,7 +20,7 @@ Ref: `PIM_Only = 699,394` ticks (`0.2186 ms`, `Active BW = 38.38 GB/s`), `2.15x 
 | **`AT-BLC`** | `8.0086` | `41.10%` | `43.37%` | `30.45%` | `0.5301x` | `15.96 + 14.99 = 30.95` | `90,373` | `7,876,943` | **`8.00 / 0`** (`False`) | **`1,370,058`** (`0.911x`) | `14,329,353` |
 | **`E-BLC`** | **`8.1762`** | **`39.86%`** | `42.19%` | `26.86%` | **`0.5430x`** | `16.15 + 15.07 = 31.22` | `92,024` | `7,997,760` | **`8.00 / 0`** (`False`) | **`1,368,970`** (`0.910x`) | `14,248,303` |
 
-### 1.2 `SPEC CPU2026` (`2.15x` Target, 2-Mix Avg) — [`spec2026/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/compass_evaluation_metrics.csv)
+### 1.2 `SPEC CPU2026` (`2.15x` Target, 2-Mix Avg) — [`spec2026/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv)
 
 | Policy | Host IPC | Slowdown | WinSlow (`Job 0`) | TailWin | Wt Spd | Combined BW (`Host+PIM`) | Mode PREAs | Stall Cycles | Jobs / Missed | MaxJob (`Max/Tgt`) | Total Cycles |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -31,7 +31,7 @@ Ref: `PIM_Only = 699,394` ticks (`0.2186 ms`, `Active BW = 38.38 GB/s`), `2.15x 
 | **`AT-BLC`** | `36.1293` | `13.46%` | `10.19%` | `56.72%` | `0.8023x` | `17.24 + 15.53 = 32.78` | `67,366` | `5,802,674` | **`6.00 / 0`** (`0/2`) | **`1,377,776`** (`0.916x`) | `10,431,186` |
 | **`E-BLC`** | **`36.2050`** | **`13.26%`** | **`10.07%`** | `51.61%` | **`0.8037x`** | **`17.35 + 15.64 = 32.98`** | `68,427` | `5,925,928` | **`6.00 / 0`** (`0/2`) | **`1,373,996`** (`0.914x`) | `10,351,489` |
 
-### 1.3 `SPEC CPU2006` (`3.0x` Lighter QoS Regime, `Target = 2,098,182` ticks) — [`spec2006_tgt3x/compass_evaluation_metrics.csv`](../ramulator/results/spec2006_tgt3x/compass_evaluation_metrics.csv)
+### 1.3 `SPEC CPU2006` (`3.0x` Lighter QoS Regime, `Target = 2,098,182` ticks) — [`spec2006/target3.0/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv)
 
 | Policy | Host IPC | Slowdown | WinSlow (`Job 0`) | Wt Spd | Combined BW (`Host+PIM`) | Mode PREAs | Jobs / Missed | MaxJob (`Max/Tgt`) | Total Cycles |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -77,4 +77,4 @@ Ref: `PIM_Only = 699,394` ticks (`0.2186 ms`, `Active BW = 38.38 GB/s`), `2.15x 
 1. [`ramulator/configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg)
 2. [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) (`383–482`, `624–670`, `1525–1555`, `1687–2180`, `2365–2385`)
 3. [`ramulator/src/Main.cpp`](../ramulator/src/Main.cpp) & [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py)
-4. [`ramulator/results/summary_table.txt`](../ramulator/results/summary_table.txt), [`ramulator/results/spec2026/summary_table.txt`](../ramulator/results/spec2026/summary_table.txt), & [`ramulator/results/spec2006_tgt3x/summary_table.txt`](../ramulator/results/spec2006_tgt3x/summary_table.txt)
+4. [`ramulator/results/spec2006/target2.15/summary_table.txt`](../ramulator/results/spec2006/target2.15/summary_table.txt), [`ramulator/results/spec2026/target2.15/summary_table.txt`](../ramulator/results/spec2026/target2.15/summary_table.txt), & [`ramulator/results/spec2006/target3.0/summary_table.txt`](../ramulator/results/spec2006/target3.0/summary_table.txt)

@@ -57,7 +57,7 @@ Metrics below are extracted directly from the rebuilt 6-policy simulation runs (
 
 ### 2.1 SPEC CPU2006 (`16`-Core Mix, `2.15x` Target)
 
-Source: [`ramulator/results/compass_evaluation_metrics.csv`](../ramulator/results/compass_evaluation_metrics.csv) and [`ramulator/results/summary_table.txt`](../ramulator/results/summary_table.txt). Traces: `core0_mcf` through `core15_xalancbmk`.
+Source: [`ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv) and [`ramulator/results/spec2006/target2.15/summary_table.txt`](../ramulator/results/spec2006/target2.15/summary_table.txt). Traces: `core0_mcf` through `core15_xalancbmk`.
 
 | Scheduling Policy | Host IPC | Host Slowdown | Win Slow (`Job 0`) | Tail Win | Iso Slow | Wt Spd | HostLat (ns) | PIMLat (ns) | ActPIM BW (GB/s) | Mode PREAs | PIM Start (ticks) | Job0 Comp (ticks) | Steady Mean (ticks) | Max Job (ticks) | Jobs / Missed | Max / Tgt |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -70,7 +70,7 @@ Source: [`ramulator/results/compass_evaluation_metrics.csv`](../ramulator/result
 
 ### 2.2 `SPEC CPU2026` (`26` Traces Averaged Across `2 × 16`-Core Mixes, `2.15x` Target)
 
-Source: [`ramulator/results/spec2026/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/compass_evaluation_metrics.csv) and [`ramulator/results/spec2026/per_mix_summary.csv`](../ramulator/results/spec2026/per_mix_summary.csv) (`Mix 0`: `706.stockfish_r..737.gmsh_r`; `Mix 1`: `748.flightdm_r..782.lbm_r` + 6 evenly sampled padding traces from `Mix 0`).
+Source: [`ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv) and [`ramulator/results/spec2026/target2.15/per_mix_summary.csv`](../ramulator/results/spec2026/target2.15/per_mix_summary.csv) (`Mix 0`: `706.stockfish_r..737.gmsh_r`; `Mix 1`: `748.flightdm_r..782.lbm_r` + 6 evenly sampled padding traces from `Mix 0`).
 
 | Scheduling Policy | Host IPC (Avg) | Host Slowdown | Win Slow (`Job 0`) | Tail Win | Iso Slow | Wt Spd | HostLat (ns) | PIMLat (ns) | ActPIM BW (GB/s) | Mode PREAs | PIM Start (ticks) | Job0 Comp (ticks) | Steady Mean (ticks) | Max Job (ticks) | Jobs / Missed | Max / Tgt |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -87,7 +87,7 @@ Source: [`ramulator/results/spec2026/compass_evaluation_metrics.csv`](../ramulat
 
 ### 2.3 `SPEC CPU2006` Lighter QoS Regime (`3.0x` Target = `2,098,182` ticks)
 
-Source: [`ramulator/results/spec2006_tgt3x/compass_evaluation_metrics.csv`](../ramulator/results/spec2006_tgt3x/compass_evaluation_metrics.csv) and [`ramulator/results/spec2006_tgt3x/summary_table.txt`](../ramulator/results/spec2006_tgt3x/summary_table.txt).
+Source: [`ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv) and [`ramulator/results/spec2006/target3.0/summary_table.txt`](../ramulator/results/spec2006/target3.0/summary_table.txt).
 
 | Scheduling Policy | Host IPC | Host Slowdown | Win Slow (`Job 0`) | Tail Win | Wt Spd | Mode PREAs | Jobs / Missed | Max Job (ticks) | Max / Tgt |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -158,7 +158,7 @@ All host and PIM traffic is balanced across channels (~`25.0%` per channel) unde
 
 ### 4.1 `SPEC CPU2006` Per-Channel Breakdown (`Ch 0..Ch 3`)
 
-Source: [`ramulator/results/per_channel_breakdown.csv`](../ramulator/results/per_channel_breakdown.csv).
+Source: [`ramulator/results/spec2006/target2.15/per_channel_breakdown.csv`](../ramulator/results/spec2006/target2.15/per_channel_breakdown.csv).
 
 | Policy | Ch | Host Reqs (`Win Host`) | PIM Reqs | `ACT` / `PIM-ACT` | `PRE` | `Mode / Row / Ref PREA` | `RD` / `WR` | `PREA Stall Cycles` | PIM Hit % | HostLat / PIMLat (ns) | Host / Win / PIM BW (GB/s) |
 | :--- | :-: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -189,7 +189,7 @@ Source: [`ramulator/results/per_channel_breakdown.csv`](../ramulator/results/per
 
 ### 4.2 `SPEC CPU2026` Per-Channel Breakdown (`Ch 0..Ch 3`, Mix-Averaged CSV)
 
-Source: [`ramulator/results/spec2026/per_channel_breakdown.csv`](../ramulator/results/spec2026/per_channel_breakdown.csv).
+Source: [`ramulator/results/spec2026/target2.15/per_channel_breakdown.csv`](../ramulator/results/spec2026/target2.15/per_channel_breakdown.csv).
 
 | Policy | Ch | Host Reqs (`Win Host`) | PIM Reqs | `ACT` / `PIM-ACT` | `PRE` | `Mode / Row / Ref PREA` | `RD` / `WR` | `PREA Stall Cycles` | PIM Hit % | HostLat / PIMLat (ns) | Host / Win / PIM BW (GB/s) |
 | :--- | :-: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

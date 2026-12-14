@@ -52,7 +52,7 @@ def load_metrics(csv_path):
 
 def generate_plots(output_dir=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    results_dir = os.path.join(base_dir, 'results')
+    results_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
     if output_dir:
         out_dir = output_dir if os.path.isabs(output_dir) else os.path.join(base_dir, output_dir)
     else:
@@ -326,5 +326,5 @@ def generate_plots(output_dir=None):
         print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
 
 if __name__ == '__main__':
-    target_dir = sys.argv[1] if len(sys.argv) > 1 else 'results'
+    target_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join('results', 'spec2006', 'target2.15')
     generate_plots(output_dir=target_dir)

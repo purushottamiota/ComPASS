@@ -293,10 +293,8 @@ def run_parameter_sweeps():
     configs_dir = os.path.join(base_dir, 'configs')
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
-    elif args.suite == 'spec2026':
-        results_dir = os.path.join(base_dir, 'results', 'spec2026')
     else:
-        results_dir = os.path.join(base_dir, 'results')
+        results_dir = os.path.join(base_dir, 'results', args.suite, 'parameter_sweep')
     os.makedirs(results_dir, exist_ok=True)
 
     base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')

@@ -200,7 +200,7 @@ def main():
     if chosen:
         results_dir = chosen if os.path.isabs(chosen) else os.path.join(base_dir, chosen)
     else:
-        results_dir = os.path.join(base_dir, 'results')
+        results_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
 
     suite_label = args.label or ('SPEC CPU2026' if 'spec2026' in results_dir.lower() else '16 SPEC Cores')
     csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')

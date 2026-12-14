@@ -791,10 +791,11 @@ def main():
     configs_dir = os.path.join(base_dir, 'configs')
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
-    elif args.suite == 'spec2026':
-        results_dir = os.path.join(base_dir, 'results', 'spec2026')
     else:
-        results_dir = os.path.join(base_dir, 'results')
+        target_tag = f"target{args.target_time}" if args.target_time is not None else f"target{args.target_multiplier:g}"
+        if target_tag == "target3":
+            target_tag = "target3.0"
+        results_dir = os.path.join(base_dir, 'results', args.suite, target_tag)
     os.makedirs(results_dir, exist_ok=True)
 
     if args.trace_dir:
