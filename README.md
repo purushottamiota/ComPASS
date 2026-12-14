@@ -79,15 +79,15 @@ This repository contains the complete end-to-end implementation, architectural e
 
 ### 2. Ramulator (`LPDDR5-6400`, `#1`–`#4` Fixes, Queues, PREA & Policies)
 - **JEDEC & Datasheet `LPDDR5-6400` Model**: 4 channels, 2 ranks, 16 banks/rank (4 bank groups $\times$ 4 banks), 2 KB row size (`64` BL16 bursts $\times$ `32 B`). Active default is `LPDDR5_8Gb_x16` (`1024 MB`/die, `32,768` rows = `8.00 GiB` total), with `LPDDR5_12Gb_x16` (`1536 MB`/die, `49,152` rows, `tRFCab=280 ns`, `tRFCpb=140 ns`, `tXSR=287.5 ns`) and `nPBR2PBR=288` (`90 ns`), `nPBR2ACT=24` (`7.5 ns`) calibrated from Micron Y4BM and Rayson datasheets (see [docs/lpddr5_and_simulation_specs.md](docs/lpddr5_and_simulation_specs.md)).
-- **Unified Clock-Domain Model (`#4`)**: Enforces `tCK_sim = 0.3125 ns` (`WCK = 3200 MHz` / `CK = 800 MHz`, `1:1` CPU:DRAM $\rightarrow$ `3.20 GHz`), splits host read latency (`HostLat`) from PIM read latency (`PIMLat`), and computes whole-run `PIM BW` + `Active PIM BW` + `WinHostBW` strictly in DRAM time (`51.2 GB/s` peak).
+- **Unified Clock-Domain Model (`#4`)**: Enforces `tCK_sim = 0.3125 ns` (`WCK = 3200 MHz` / `CK = 800 MHz`, `3:4` CPU:DRAM $\rightarrow$ `2.40 GHz` primary; `1:1` $\rightarrow$ `3.20 GHz` secondary sensitivity), splits host read latency (`HostLat`) from PIM read latency (`PIMLat`), and computes whole-run `PIM BW` + `Active PIM BW` + `WinHostBW` strictly in DRAM time (`51.2 GB/s` peak).
 - **Corrected Address Mapping (`#1`/`#2`)**: Uses `RoBaRaCoCh` with `addr_map_fix = on` and `host_line_bursts = 2` (two `32 B` bursts per `64 B` cache line), verified balanced (`~25.0%` per channel across `Ch 0..3`).
 - **PIM-RD/PIM-WR Types & Realistic Queueing**:
   - **FR-FCFS & Batch**: Host and PIM requests share `readq` (`64` entries, with `<= 50%` / `<= 32` PIM occupancy cap).
   - **ST-BLC, AT-BLC & E-BLC**: PIM requests route to dedicated 2-entry `pim_q`, with mode-switch `PREA` (`ModePRA`), PIM row-boundary `PREA` (`RowPRA`), and refresh `PREA` (`RefPRA`) tracked separately per channel.
-- **Section 3 Frozen Baseline Protocol (`#3`, §4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 548,117` SPEC2006 / `127,482`–`167,245` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,503,697` ticks = `0.4699 ms` vs. `699,394`-tick `PIM-Only`).
+- **Section 3 Frozen Baseline Protocol (`#3`, §4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), deterministic `translation = Random` (`srand(0)`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 540,201` SPEC2006 / `164,495` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,505,219` ticks = `0.4704 ms` vs. `700,102`-tick `PIM-Only` at `2.40 GHz` / `3:4`).
 - **Frozen Section 3 Baseline Summary (see [docs/baseline_reproduction.md](docs/baseline_reproduction.md))**:
-  - Under **SPEC CPU2006 (`2.15x`)**, `FR-FCFS` (`41.31%` slowdown, `Max/Tgt = 1.283x`), `Batch` (`54.12%`, `1.234x`), and `ST-BLC` (`37.65%`, `1.133x`) all miss PIM deadlines (`Miss = True`), whereas **`AT-BLC`** meets QoS (`MaxJob = 1,370,058` = `0.911x`, `0` misses) with `41.10%` slowdown (`0.5301x` Wt Spd, `11,436.1` PREAs/job) and **`E-BLC`** reaches **`39.86%`** slowdown (`0.5430x` Wt Spd, `1,368,970` = `0.910x`, `0` misses).
-  - Under **SPEC CPU2026 (`2.15x`, 2-mix avg)**, `FR-FCFS` (`17.34%`, `1.088x`, `1/2` miss), `Batch` (`20.72%`, `1.023x`, `1/2` miss), and `ST-BLC` (`14.02%`, `1.178x`, `2/2` miss) fail QoS, while **`AT-BLC`** (`13.46%` slowdown, `0.916x`, `0/2` miss) and **`E-BLC`** (**`13.26%`**, `0.914x`, `0/2` miss) both meet QoS with lower slowdown and fewer PREAs/job.
+  - Under **SPEC CPU2006 (`2.15x`, `2.40 GHz / 3:4`)**, `FR-FCFS (50%)` (`40.39%` slowdown, `Stdy/Tgt = 1.207x`, `Max/Tgt = 1.266x`), `Batch (50%)` (`51.68%`, `1.105x`, `1.213x`), and `ST-BLC` (`36.19%`, `1.102x`, `1.114x`) all miss PIM deadlines (`Miss = True`), whereas **`AT-BLC`** meets QoS (`SteadyMn = 1,356,306` = `0.901x`, `Max/Tgt = 0.918x`, `0` misses) with `38.85%` slowdown (`0.5519x` Wt Spd, `11,539.8` PREAs/job) and **`E-BLC`** matches **`38.85%`** slowdown (`0.5522x` Wt Spd, `1,355,049` = `0.900x`, `0` misses).
+  - Under **SPEC CPU2026 (`2.15x`, `2.40 GHz / 3:4`, 2-mix avg)**, `FR-FCFS` (`16.18%`, `1.040x` max, `1/2` miss), `Batch` (`19.62%`, `1.082x` max, `1/2` miss), and `ST-BLC` (`13.37%`, `1.033x` max, `2/2` miss) fail QoS, while **`AT-BLC`** (**`12.54%`** slowdown, `0.880x` steady / `0.921x` max, `0/2` miss) and **`E-BLC`** (`12.64%`, `0.873x` steady / `0.912x` max, `0/2` miss) both meet QoS with lower slowdown and fewer PREAs/job.
 
 ---
 
@@ -138,12 +138,12 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 
 | Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `SteadyMn` (`Stdy/Tgt`) | Max / Tgt (`Miss`) | `PerJobXtra` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline (Host Standalone)** | `16.6496` | `0.00%` | `1.0000x` (`1.0000x`) | `30.81` (`—`) | `0.880` | `—` | `0` (`—`) | `—` | `—` | `0` |
-| **FR-FCFS (`50%` SharedQ)** | `9.9372` | `40.32%` | `0.5262x` (`0.5117x`) | `15.01` (`14.23`) | `0.996` | `15.14` (`23.92ns`) | `113,245` (`15,192.3`) | `1,773,460` (`1.178x`) | `1.251x` (`True`) | `978,507` |
-| **Batch (`PAR-BS, 50%`)** | `7.9788` | `52.08%` | `0.4192x` (`0.4034x`) | `12.07` (`11.09`) | `0.994` | `15.82` (`22.74ns`) | `161,894` (`16,391.8`) | `1,696,349` (`1.127x`) | `1.221x` (`True`) | `1,160,948` |
-| **ST-BLC (`N=64, P=64`)** | `10.4255` | `37.38%` | `0.5602x` (`0.5482x`) | `16.31` (`15.30`) | `0.963` | `15.81` (`21.41ns`) | `90,645` (`11,776.1`) | `1,697,931` (`1.128x`) | `1.136x` (`True`) | `905,834` |
-| **AT-BLC (Frozen Baseline)** | `10.1340` | `39.13%` | `0.5455x` (`0.5341x`) | `15.81` (`11.13`) | **`0.932`** | **`19.84`** (`21.40ns`) | **`90,597`** (**`11,461.6`**) | **`1,352,967`** (**`0.899x`**) | `0.911x` (**`False`**) | `911,024` |
-| **E-BLC (Exploratory†)** | `10.0876` | `39.41%` | `0.5464x` (`0.5361x`) | `15.87` (`11.37`) | `0.935` | `19.76` (`21.40ns`) | `91,952` (`11,579.4`) | `1,358,468` (`0.903x`) | `0.911x` (**`False`**) | **`903,441`** |
+| **Baseline (Host Standalone)** | `16.7262` | `0.00%` | `1.0000x` (`1.0000x`) | `32.09` (`—`) | `0.928` | `—` | `0` (`—`) | `—` | `—` | `0` |
+| **FR-FCFS (`50%` SharedQ)** | `9.9712` | `40.39%` | `0.5316x` (`0.5191x`) | `15.67` (`14.98`) | `1.026` | `14.77` (`23.89ns`) | `106,931` (`14,823.1`) | `1,817,249` (`1.207x`) | `1.266x` (`True`) | `988,057` |
+| **Batch (`PAR-BS, 50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `12.90` (`11.48`) | `1.009` | `16.14` (`22.74ns`) | `147,985` (`16,281.8`) | `1,662,690` (`1.105x`) | `1.213x` (`True`) | `1,142,735` |
+| **ST-BLC (`N=64, P=64`)** | `10.6735` | `36.19%` | `0.5674x` (`0.5544x`) | `16.99` (`15.64`) | `0.988` | `16.19` (`21.41ns`) | `87,818` (`11,771.7`) | `1,658,377` (`1.102x`) | `1.114x` (`True`) | `896,561` |
+| **AT-BLC (Frozen Baseline)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** | `19.79` (`21.40ns`) | **`86,190`** (**`11,539.8`**) | `1,356,306` (`0.901x`) | `0.918x` (**`False`**) | `882,138` |
+| **E-BLC (Exploratory†)** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` | **`19.81`** (`21.40ns`) | `86,834` (`11,602.0`) | **`1,355,049`** (**`0.900x`**) | **`0.909x`** (**`False`**) | **`879,384`** |
 
 #### (B) SPEC CPU2026 Suite (`26` Rate Benchmarks, 2-Mix Avg in `ramulator/results/spec2026/target2.15/`)
 
@@ -151,12 +151,12 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 
 | Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `SteadyMn` (`Stdy/Tgt`) | Max / Tgt (`Miss`) | `PerJobXtra` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline (Host Standalone)** | `44.7104` | `0.00%` | `1.0000x` (`1.0000x`) | `34.68` (`—`) | `0.136` | `—` | `0` (`—`) | `—` | `—` | `0` |
-| **FR-FCFS (`50%` SharedQ)** | `38.1222` | `14.77%` | `0.7907x` (`0.7462x`) | `16.01` (`9.80`) | `0.259` | `20.54` (`22.82ns`) | `91,492` (`15,230.7`) | `1,315,746` (`0.874x`) | `1.040x` (`1/2`) | `1,014,810` |
-| **Batch (`PAR-BS, 50%`)** | `36.7712` | `17.86%` | `0.7573x` (`0.7114x`) | `15.67` (`10.17`) | `0.244` | `20.00` (`22.25ns`) | `94,692` (`15,644.2`) | `1,348,142` (`0.896x`) | `1.031x` (`1/2`) | `1,040,515` |
-| **ST-BLC (`N=64, P=64`)** | `39.5025` | `11.68%` | `0.8295x` (`0.7941x`) | `17.20` (`14.71`) | `0.253` | `16.71` (`21.45ns`) | `67,385` (`11,574.8`) | `1,608,112` (`1.068x`) | `1.188x` (`2/2`) | `960,654` |
-| **AT-BLC (Frozen Baseline)** | **`39.7582`** | **`11.08%`** | **`0.8348x`** (**`0.7975x`**) | `16.97` (`10.81`) | `0.245` | **`20.56`** (`21.40ns`) | **`67,255`** (**`11,261.4`**) | **`1,307,414`** (**`0.869x`**) | **`0.908x` (`0/2`)** | `955,675` |
-| **E-BLC (Exploratory†)** | `39.6728` | `11.27%` | `0.8322x` (`0.7949x`) | `16.97` (`10.82`) | `0.245` | `20.49` (`21.41ns`) | `67,435` (`11,287.9`) | `1,311,715` (`0.871x`) | `0.911x` (`0/2`) | **`954,447`** |
+| **Baseline (Host Standalone)** | `45.5088` | `0.00%` | `1.0000x` (`1.0000x`) | `39.35` (`—`) | `0.133` | `—` | `0` (`—`) | `—` | `—` | `0` |
+| **FR-FCFS (`50%` SharedQ)** | `38.1648` | `16.18%` | `0.7808x` (`0.7354x`) | `17.80` (`10.62`) | `0.258` | `20.14` (`22.84ns`) | `79,742` (`15,277.3`) | `1,336,297` (`0.888x`) | `1.040x` (`1/2`) | `1,058,574` |
+| **Batch (`PAR-BS, 50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `16.42` (`10.23`) | `0.253` | `20.17` (`22.24ns`) | `88,078` (`15,474.3`) | `1,335,670` (`0.887x`) | `1.082x` (`1/2`) | `1,089,928` |
+| **ST-BLC (`N=64, P=64`)** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | `19.92` (`15.90`) | `0.246` | `18.21` (`21.43ns`) | `57,886` (`11,654.5`) | `1,476,728` (`0.981x`) | `1.033x` (`2/2`) | `936,458` |
+| **AT-BLC (Frozen Baseline)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | `0.237` | `20.29` (`21.42ns`) | **`56,872`** (**`11,407.0`**) | `1,323,888` (`0.880x`) | `0.921x` (**`0/2`**) | **`934,094`** |
+| **E-BLC (Exploratory†)** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | **`0.236`** | **`20.44`** (`21.42ns`) | `56,954` (`11,422.9`) | **`1,314,550`** (**`0.873x`**) | **`0.912x` (`0/2`)** | `936,841` |
 
 *(†Exploratory `E-BLC` has only `eblc_lending=on`, no tuned constants or QoS/PREA-lookahead control logic; all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)*
 

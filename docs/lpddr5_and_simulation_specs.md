@@ -13,7 +13,7 @@ All values below reflect the verified configuration in [`configs/LPDDR5-PIM.cfg`
 | **Intel Alder Lake Datasheet Vol. 1** (`Doc ID: 655258`, `lpddr5-dc-specification`) | DC electrical specifications ($V_{IL}$, $V_{IH}$, etc.) | Referenced for platform DC context; contains no DRAM AC timings. |
 | **Micron Y4BM LPDDR5/LPDDR5X Addendum** (`Rev. D 08/2022`) | 12Gb die geometry (Table 3) and 12Gb refresh AC parameters (Table 4); defers row/CAS AC tables to *General LPDDR5 Specs 1/2/3* (p. 2) | Used for `LPDDR5_12Gb_x16` geometry and `tRFCab`, `tRFCpb`, `tPBR2PBR`, `tPBR2ACT`. |
 | **Rayson LPDDR5 Datasheet** (`RS768M32LG5D2FDB-31BT` / `RS1536M32LG5D4FDB-31BT`, `Rev. 1.1 2024-07-18`) | `6400 Mb/s/pin`, `800 MHz CK / 3200 MHz WCK` (`4:1`), `12.8 GB/s` per x16 channel, 12Gb addressing (Sec. 3.3), 12Gb refresh AC parameters (Table 2) | Used for clock/bandwidth mapping (`6400` rate, `12.8 GB/s/ch`), `LPDDR5_12Gb_x16` geometry, and refresh parameters. |
-| **Existing Ramulator `LPDDR5-6400` (`8Gb`) Preset + JEDEC 8Gb `tRFCab`/`tREFI`** | Core row/CAS timings (`nCL` through `nFAW`) and 8Gb baseline config | Preserved for active default `LPDDR5_8Gb_x16` (starting with `8Gb` per TA guidance). |
+| **Existing Ramulator `LPDDR5-6400` (`8Gb`) Preset + JEDEC 8Gb `tRFCab`/`tREFI`** | Core row/CAS timings (`nCL` through `nFAW`) and 8Gb baseline config | Preserved for active default `LPDDR5_8Gb_x16` |
 
 ---
 
@@ -26,11 +26,11 @@ Configured via [`src/Processor.h`](../ramulator/src/Processor.h#L38-L98), [`src/
 | **CPU Cores** | `16` OOO cores | Multi-core trace mixes (`Core` + `Window`) |
 | **Core Pipeline** | Issue/Retire width (`ipc`) = `4`, ROB (`depth`) = `128` | Defined in `Window` (`Processor.h`) |
 | **On-Chip Caches (`cache`)** | `no` (filtered memory traces) | L1 (`32 KB`, `8`-way, `16` MSHRs) / L2 (`256 KB`, `8`-way, `16` MSHRs) bypassed; per-`Trace` writeback state (`has_write`, `write_addr`, `line_num`) |
-| **Virtual-to-Physical (`translation`)** | `None` | Trace physical/mapped addresses used directly |
+| **Virtual-to-Physical (`translation`)** | `Random` (`srand(0)`) | Deterministic `4 KB` random page mapping seeded with `srand(0)` in `Memory` constructor (`addr_overflow_requests == 0` across all 16 cores) |
 | **Warmup Limit (`warmup_insts`)** | `200,000` instructions | Runs forced host-only `FR-FCFS`; stats & QoS timers start after warmup completes (`Stats::reset_stats()`, `last_ref_epoch = clk`) |
-| **Simulation Limit (`expected_limit_insts`)** | `2,000,000` instructions | `early_exit = on`; per-core `IPC` frozen at `record_insts_core_c / record_cycs_core_c` at 2M limit (`parameter_sweep.py` also uses `2,000,000`) |
+| **Simulation Limit (`expected_limit_insts`)** | `2,000,000` instructions | `early_exit = on`; in `Core::tick()`, `cpu_inst++` counts one instruction per L3-filtered trace line / writeback request, and per-core `IPC` freezes at `record_insts_core_c / record_cycs_core_c` at the 2M limit |
 | **Address Mapping (`Memory::Type`)** | `RoBaRaCoCh` | Row-Bank-Rank-Column-Channel |
-| **Fixed Line Burst Mapping (`addr_map_fix`)** | `on` (`host_line_bursts = 2`) | Splits each `64 B` host cache line into `(b0, b1)` (`b0.is_line_first_half = true`); ROB wakes only after BOTH `32 B` bursts complete, and turn quotas count once per `64 B` line |
+| **Fixed Line Burst Mapping (`addr_map_fix`)** | `on` (`host_line_bursts = 2`) | Splits each `64 B` host cache line into `(b0, b1)` (`b0.is_line_first_half = true`); ROB wakes only after BOTH `32 B` bursts complete (`Core::receive` filters by `req.coreid == id`), and turn quotas count symmetric `32 B` bursts (matching `P = 64` `32 B` PIM bursts) while keeping `64 B` `(type, line)` pairs together |
 
 ---
 
@@ -68,7 +68,7 @@ Defined in [`src/LPDDR5.h`](../ramulator/src/LPDDR5.h#L140-L177) and [`configs/L
 | **Peak Bandwidth / Channel** | **`12.8 GB/s`** (`6400e6 * 16 / 8`) | **`12.8 GB/s`** |
 | **Peak System Bandwidth (`maximum_bandwidth`)** | **`51.2 GB/s`** (`4` channels $\times$ `12.8 GB/s`) | **`51.2 GB/s`** |
 
-> **Active Default:** `LPDDR5-PIM.cfg` sets `org = LPDDR5_8Gb_x16` as the active default per TA instructions (*"start with the 8Gb first"*). Switching `org = LPDDR5_12Gb_x16` selects the Micron/Rayson 12Gb die geometry and refresh parameters automatically.
+> **Active Default:** `LPDDR5-PIM.cfg` sets `org = LPDDR5_8Gb_x16`. Switching `org = LPDDR5_12Gb_x16` selects the Micron/Rayson 12Gb die geometry and refresh parameters automatically.
 
 ---
 
@@ -143,7 +143,7 @@ Implemented identically in [`evaluate_policies.py`](../ramulator/evaluate_polici
   - `Host_IPC`: sum of frozen per-core IPCs ($\sum_c \text{record\_insts\_core}_c / \text{record\_cycs\_core}_c$) at each core's `2M`-instruction checkpoint (`per_core_time_to_limit.csv` exports per-core cycles `Time_To_Limit_CPU_Cycles`)
   - `Host_Slowdown_Pct`: $(1 - \text{IPC}_{\text{coexec}} / \text{IPC}_{\text{baseline}}) \times 100$ (whole-run)
   - `Weighted_Speedup` / `Harmonic_Speedup` / `Worst_Core_Slowdown_Pct`: arithmetic mean, harmonic mean ($\frac{N}{\sum_c \text{IPC}_{\text{base},c}/\text{IPC}_c}$), and max slowdown across all 16 cores
-  - `ACTs_Per_Host_Line` (`ACT / HostLines_64B`) & `Wasted_ACTs_Per_Switch` (`max(0, ACT - ACT_per_line_base * HostLines) / Mode_PREAs`): replaces negative per-line row-hit percentages (`HLineHit%` retained in CSV for reference)
+  - `ACTs_Per_Host_Line` (`ACT / HostLines_64B`), `Wasted_ACTs_Per_Switch` (`max(0, ACT - ACT_per_line_base * HostLines) / Mode_PREAs`), & `Host_Burst_Hit_Rate_Pct` (`(read_row_hits + write_row_hits) / total_host_accesses`, guaranteed non-negative; negative-prone `Host_Line_Hit_Rate_Pct` removed)
 - **QoS, Turn-Length & Command Accounting (`#3`):**
   - `PIM_Start_Ticks`: $\min_{ch} (\text{pim\_start\_ticks}_{ch})$ (identical across policies via warmup `FR-FCFS` isolation)
   - `PIM_Steady_Ticks` (`SteadyMn`) & `Steady_Over_Target` (`Stdy/Tgt`, `j >= 1` mean): primary QoS latency metric for steady-state streamed jobs (`MaxJob` / `Max/Tgt` also tracked), plus `Ch_PIM_Comp_StdDev_Ticks` (Fig. 9-style cross-channel steady completion std dev)

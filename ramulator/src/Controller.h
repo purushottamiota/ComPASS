@@ -371,6 +371,7 @@ public:
     };
     vector<TimelineSample> N_timeline;
     int eblc_elastic_quota = 0;
+    int turn_base_N = 64;
     int cur_host_turn_bursts = 0;
     int cur_host_turn_lines = 0;
     int cur_pim_turn_reqs = 0;
@@ -402,7 +403,16 @@ public:
         return 5;
     }
 
+    bool is_blc_policy() const {
+        return policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC;
+    }
+
     void record_host_turn_end() {
+        if (!is_blc_policy()) {
+            cur_host_turn_bursts = 0;
+            cur_host_turn_lines = 0;
+            return;
+        }
         if (cur_host_turn_bursts > 0) {
             ++host_turns_count;
             host_turn_bursts_sum += cur_host_turn_bursts;
@@ -414,6 +424,10 @@ public:
     }
 
     void record_pim_turn_end() {
+        if (!is_blc_policy()) {
+            cur_pim_turn_reqs = 0;
+            return;
+        }
         if (cur_pim_turn_reqs > 0) {
             ++pim_turns_count;
             pim_turn_reqs_sum += cur_pim_turn_reqs;
@@ -1307,6 +1321,7 @@ public:
         }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
+        turn_base_N = N_limit;
         string scope_str = configs["pim_scope"];
         if (scope_str == "rank") {
             pim_scope_per_rank = true;
@@ -1437,7 +1452,7 @@ public:
         // shortcut for read requests, if a write to same addr exists
         // necessary for coherence
         if (req.type == Request::Type::READ && find_if(writeq.q.begin(), writeq.q.end(),
-                [req](Request& wreq){ return req.addr == wreq.addr;}) != writeq.q.end()){
+                [req](Request& wreq){ return req.addr == wreq.addr && req.coreid == wreq.coreid;}) != writeq.q.end()){
             req.depart = clk + 1;
             pending.push_back(req);
             readq.q.pop_back();
@@ -1536,6 +1551,7 @@ public:
             consecutive_pim = 0;
             consecutive_host = 0;
             eblc_elastic_quota = 0;
+            turn_base_N = N_limit;
             epoch_host_served = 0;
             epoch_host_budget = 0;
             epoch_pim_served = 0;
@@ -1963,6 +1979,7 @@ public:
                     tb_pim_turn = false;
                     consecutive_host = 0;
                     eblc_elastic_quota = 0;
+                    turn_base_N = N_limit;
                     turn_started_host_lines.clear();
                 } else if (tb_pim_turn) {
                     bool pim_empty = pim_q.q.empty() && !pim_started;
@@ -1978,6 +1995,7 @@ public:
                         record_pim_turn_end();
                         tb_pim_turn = false;
                         consecutive_host = 0;
+                        turn_base_N = N_limit;
                         turn_started_host_lines.clear();
                         if (enable_lending) {
                             eblc_elastic_quota = compute_turn_boundary_lend();
@@ -2280,17 +2298,20 @@ public:
         if (warmup_complete && queue != &otherq) {
             if (req->is_pim_req()) {
                 pim_job_work_issued++;
-                if (tb_pim_turn && !req->is_blp_bypass) {
+                if (is_blc_policy() && tb_pim_turn && !req->is_blp_bypass) {
                     consecutive_pim++;
                     cur_pim_turn_reqs++;
                 }
             } else if (!req->is_blp_bypass) {
-                if (!tb_pim_turn && !pim_job_paused) {
+                if (is_blc_policy() && !tb_pim_turn && !pim_job_paused) {
                     consecutive_host++;
                     epoch_host_served++;
                     cur_host_turn_bursts++;
                     if (!req->is_line_first_half) cur_host_turn_lines++;
-                    if (policy_type == PolicyType::E_BLC && eblc_lending && consecutive_host > N_limit) eblc_lent_consumed_bursts++;
+                    if (policy_type == PolicyType::E_BLC && eblc_lending &&
+                        eblc_elastic_quota > 0 && consecutive_host > turn_base_N) {
+                        eblc_lent_consumed_bursts++;
+                    }
                 }
             }
         }

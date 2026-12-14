@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <cmath>
+#include <cstdlib>
 #include <cassert>
 #include <tuple>
 
@@ -182,6 +183,8 @@ public:
           translation = name_to_translation[configs["translation"]];
         }
         if (translation != Translation::None) {
+          // Deterministic seed so page assignment is identical across policies and runs
+          srand(0);
           // construct a list of available pages
           // TODO: this should not assume a 4KB page!
           free_physical_pages_remaining = max_address >> 12;

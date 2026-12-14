@@ -148,7 +148,7 @@ def run_single_point(task):
         'PIM_Lat_ns': f"{m['pim_lat_ns']:.2f}",
         'PIM_Exec_Lat_ns': f"{m['pim_exec_lat_ns']:.2f}",
         'ACTs_Per_Host_Line': f"{m['acts_per_host_line']:.3f}",
-        'Host_Line_Hit_Rate_Pct': f"{m['host_line_hit_rate']:.2f}",
+        'Host_Burst_Hit_Rate_Pct': f"{m['host_burst_hit_rate']:.2f}",
         'PIM_Hit_Rate_Pct': f"{m['pim_hit_rate']:.2f}",
         'PREA_Count': m['total_preas'],
         'PIM_Row_PREAs': m['total_pim_row_preas'],
@@ -460,7 +460,7 @@ def run_parameter_sweeps():
 
     fields_2d = [
         'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line', 'Host_Line_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
         'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
         'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
         'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
@@ -478,7 +478,7 @@ def run_parameter_sweeps():
     p_fixed = 64
     fields_1d = [
         'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line', 'Host_Line_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
         'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
         'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
         'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',

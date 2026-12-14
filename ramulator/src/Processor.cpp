@@ -304,6 +304,7 @@ long Core::get_insts() {
 
 void Core::receive(Request& req)
 {
+    if (req.coreid != id) return;
     window.set_ready(req.addr, ~(l1_blocksz - 1l));
     if (req.arrive != -1 && req.depart > last) {
       memory_access_cycles += (req.depart - max(last, req.arrive));
