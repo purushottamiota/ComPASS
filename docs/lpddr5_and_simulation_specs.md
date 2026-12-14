@@ -139,14 +139,18 @@ Defined in [`src/Controller.h`](../ramulator/src/Controller.h#L123-L274) and [`s
 
 Implemented identically in [`evaluate_policies.py`](../ramulator/evaluate_policies.py), [`parameter_sweep.py`](../ramulator/parameter_sweep.py), and [`experiment/run_experiment.py`](../experiment/run_experiment.py):
 
-- **Host Performance & Fairness:**
+- **Host Performance & Row-Hit Accounting:**
   - `Host_IPC`: sum of frozen per-core IPCs ($\sum_c \text{record\_insts\_core}_c / \text{record\_cycs\_core}_c$) at each core's `2M`-instruction checkpoint
-  - `Host_Slowdown_Pct`: $(1 - \text{IPC}_{\text{coexec}} / \text{IPC}_{\text{baseline}}) \times 100$
+  - `Host_Slowdown_Pct`: $(1 - \text{IPC}_{\text{coexec}} / \text{IPC}_{\text{baseline}}) \times 100$ (whole-run)
   - `Weighted_Speedup`: $\frac{1}{N_{\text{cores}}} \sum_c (\text{IPC}_c / \text{IPC}_{c,\text{baseline}})$
-  - `Win_Slowdown_Pct` / `Tail_Win_Slowdown_Pct` / `IsoTgt_Slowdown_Pct`: primary co-execution window IPC across all-16-core active jobs ($t_{\text{end}} \le \text{all\_cores\_active\_dram\_cycles}$, fallback `Job 0` so core exhaustion never masks co-execution interference), separated late-run steady-state `TailWin` ($j \ge 1$), and iso-target $[0, T]$, using instruction counts capped at `expected_limit_insts`
+  - **Row-Hit Rates (`1 - ACT / CAS`):** Computed separately for Host and PIM per channel and policy:
+    - `Host_Line_Hit_Rate_Pct`: $(1 - \text{ACT} / (\text{Host\_CAS} / \text{host\_line\_bursts})) \times 100$ (**per `64 B` cache line**, `host_line_bursts = 2`)
+    - `Host_Burst_Hit_Rate_Pct`: $(1 - \text{ACT} / \text{Host\_CAS}) \times 100$ (**per `32 B` burst**, where $\text{Host\_CAS} = \text{RD} + \text{WR} - \text{PIM\_CAS}$)
+    - `PIM_Hit_Rate_Pct`: $(1 - \text{PIM\_ACT} / \text{PIM\_CAS}) \times 100$ (**per `32 B` PIM request**)
 - **QoS & Command Accounting (`#3`):**
   - `PIM_Start_Ticks`: $\min_{ch > 0} (\text{pim\_start\_ticks}_{ch})$ (identical across policies via warmup `FR-FCFS` isolation)
-  - `PIM_Completion` / `PIM_Steady_Ticks` / `PIM_Max_Job_Ticks` / `PIM_Jobs_Done` / `PIM_Reqs_Per_MInst` / `Missed_Jobs`: `Job 0` completion, steady-state (`j >= 1`) mean ticks, worst job latency across all streamed jobs, completed job count, PIM throughput normalized per million host instructions (`capped_host_instructions`), and per-job misses vs. `PIM_Target_Ticks` (`Completion_Over_Target` $= \text{PIM\_Max\_Job\_Ticks} / \text{PIM\_Target\_Ticks} \le 1.0$)
+  - `PIM_Steady_Ticks` / `PIM_Max_Job_Ticks` / `PIM_Reqs_Per_MInst` / `Completion_Over_Target`: steady-state (`j >= 1`) mean ticks, worst job latency across all streamed jobs, PIM throughput normalized per million host instructions (`capped_host_instructions`), and worst-job target ratio (`Max/Tgt` $= \text{PIM\_Max\_Job\_Ticks} / \text{PIM\_Target\_Ticks} \le 1.0$)
+  - `Mode_PREAs_Per_Job` / `Total_PREAs_Per_Job`: $(\text{Mode\_PREA} / \text{Jobs})$ and $((\text{Mode\_PREA} + \text{PIM\_Row\_PREA}) / \text{Jobs})$ normalized by exact fractional PIM jobs completed (`PIM_Requests / (pim_work * num_channels)`)
 - **Clock-Consistent Bandwidth & Latency (`#4`):** (`freq_ghz = 1.0 / tCK_sim = 3.20 GHz`)
   - `PIM_BW_GBps` (whole-run): $(\sum_{ch} \text{pim\_transaction\_bytes}_{ch} / \text{dram\_cycles}) \times \text{freq\_ghz}$
   - `Active_PIM_BW_GBps`: $(\min(\sum_{ch}\text{pim\_transaction\_bytes}_{ch}, \text{pim\_work}\times 32\times N_{ch}) / \text{PIM\_Steady\_Ticks}) \times \text{freq\_ghz}$ (falls back to `PIM_Completion` if single-job)

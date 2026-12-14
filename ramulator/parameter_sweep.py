@@ -125,6 +125,8 @@ def run_single_point(task):
         num_channels=run_clk['channels'],
         tck_ns=run_clk['tck_ns'],
         pim_only_completion=pim_only_completion,
+        pim_work=pim_work,
+        host_line_bursts=run_clk.get('host_line_bursts', 2),
     )
 
     row = {
@@ -134,15 +136,23 @@ def run_single_point(task):
         'NP_Ratio': f"{n_val}:{p_val}",
         'Host_IPC': f"{m['agg_ipc']:.4f}",
         'Host_BW_GBps': f"{m['host_bw_gbps']:.3f}",
+        'Win_Host_BW_GBps': f"{m['win_host_bw_gbps']:.3f}",
         'PIM_BW_GBps': f"{m['pim_bw_gbps']:.3f}",
         'Active_PIM_BW_GBps': f"{m['active_pim_bw_gbps']:.3f}",
         'Host_Lat_ns': f"{m['host_lat_ns']:.2f}",
         'PIM_Lat_ns': f"{m['pim_lat_ns']:.2f}",
         'PIM_Exec_Lat_ns': f"{m['pim_exec_lat_ns']:.2f}",
+        'Host_Line_Hit_Rate_Pct': f"{m['host_line_hit_rate']:.2f}",
+        'PIM_Hit_Rate_Pct': f"{m['pim_hit_rate']:.2f}",
         'PREA_Count': m['total_preas'],
+        'PIM_Row_PREAs': m['total_pim_row_preas'],
         'Refresh_PREAs': m['total_refresh_preas'],
+        'Mode_PREAs_Per_Job': f"{m['mode_preas_per_job']:.1f}",
+        'Total_PREAs_Per_Job': f"{m['total_preas_per_job']:.1f}",
+        'PREA_Stall_Cycles': m['total_prea_stalls'],
         'PIM_Start_Ticks': m['pim_start'],
         'PIM_Completion': m['pim_completion'],
+        'PIM_Max_Job_Ticks': m['pim_max_job_ticks'],
         'PIM_Target_Ticks': target_time,
         'Completion_Over_Target': f"{m['completion_over_target']:.4f}",
         'Deadline_Miss': m['deadline_miss'],
@@ -355,7 +365,9 @@ def run_parameter_sweeps():
         sys.exit(1)
     ref_m = analyze_run(
         parse_stats(pim_only_stats),
-        target_time=target_time, num_cores=1, num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns']
+        target_time=target_time, num_cores=1, num_channels=base_clk['channels'],
+        tck_ns=base_clk['tck_ns'], pim_work=pim_work,
+        host_line_bursts=base_clk.get('host_line_bursts', 2),
     )
     pim_only_completion = ref_m['pim_completion']
     if args.target_time is None and pim_only_completion > 0:
@@ -397,8 +409,10 @@ def run_parameter_sweeps():
     sweep_results.sort(key=lambda r: (pol_order.get(r['Policy'], 99), int(r['P']), int(r['N'])))
 
     fields_2d = [
-        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PREA_Count', 'Refresh_PREAs', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
+        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'Host_Line_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
+        'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
+        'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
         'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'Host_Reqs', 'PIM_Reqs'
     ]
     # Save full 2D sweep CSV
@@ -412,8 +426,10 @@ def run_parameter_sweeps():
     # Extract and save P=64 1D slice CSV
     p_fixed = 64
     fields_1d = [
-        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PREA_Count', 'Refresh_PREAs', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
+        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'Host_Line_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
+        'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
+        'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
         'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles'
     ]
     slice_1d = [{k: r[k] for k in fields_1d} for r in sweep_results if int(r['P']) == p_fixed]

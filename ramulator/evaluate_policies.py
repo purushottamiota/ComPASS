@@ -60,6 +60,7 @@ def read_cfg_clock(cfg_path):
     org = 'LPDDR5_8Gb_x16'
     channels = 4
     ranks = 2
+    host_line_bursts = 2
     if os.path.exists(cfg_path):
         with open(cfg_path, 'r') as f:
             for line in f:
@@ -80,6 +81,8 @@ def read_cfg_clock(cfg_path):
                     channels = int(v)
                 elif k == 'ranks':
                     ranks = int(v)
+                elif k == 'host_line_bursts':
+                    host_line_bursts = max(1, int(v))
     sp = SPEED_SPECS.get(speed, SPEED_SPECS['LPDDR5_6400'])
     og = ORG_SPECS.get(org, ORG_SPECS['LPDDR5_8Gb_x16'])
     tck_ns = sp['tck_ns']
@@ -100,6 +103,7 @@ def read_cfg_clock(cfg_path):
         'ck_mhz': sp['ck_mhz'],
         'wck_mhz': sp['wck_mhz'],
         'peak_bw_gbps': peak_bw_gbps,
+        'host_line_bursts': host_line_bursts,
     }
 
 
@@ -235,7 +239,7 @@ def _interp_checkpoint_val(chk_map, target_cyc):
     return None
 
 
-def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns=None, pim_only_completion=None, pim_work=65536):
+def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns=None, pim_only_completion=None, pim_work=65536, host_line_bursts=2):
     cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
     dram_cycles = stats.get('ramulator.dram_cycles', 1)
     dram_capacity = int(stats.get('ramulator.dram_capacity', 0))
@@ -325,6 +329,11 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     ch_bws = []
     ch_host_bws = []
     ch_win_host_bws = []
+    ch_pim_cas = []
+    ch_host_cas = []
+    ch_host_lines = []
+    ch_host_burst_hit_rates = []
+    ch_host_line_hit_rates = []
     ch_hit_rates = []
     ch_host_lat_avgs = []
     ch_host_lat_sums = []
@@ -406,7 +415,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         eff_win_cyc = c_win_hcyc if c_win_hcyc > 0 else pim_win_dram_cycles
         ch_win_hbw = (c_win_hbytes / float(eff_win_cyc)) * freq_ghz if eff_win_cyc > 0 else 0.0
         tot_acc = c_hits + c_misses + c_conflicts
-        hit_rt = (c_hits / float(tot_acc) * 100.0) if tot_acc > 0 else 0.0
+        # Exact row-hit rate via 1 - ACT / CAS, separately for Host (per 64B line & per 32B burst) and PIM (per 32B req)
+        c_p_cas = c_req
+        c_h_cas = max(0, c_rd + c_wr - c_p_cas)
+        c_h_lines = c_h_cas / float(max(1, host_line_bursts))
+        host_burst_hit_rt = (1.0 - (c_act / float(c_h_cas))) * 100.0 if c_h_cas > 0 else 0.0
+        host_line_hit_rt = (1.0 - (c_act / c_h_lines)) * 100.0 if c_h_lines > 0 else 0.0
+        pim_hit_rt = (1.0 - (c_pim_act / float(c_p_cas))) * 100.0 if c_p_cas > 0 else 0.0
 
         ch_pim_reqs.append(c_req)
         ch_host_reqs.append(c_host)
@@ -423,7 +438,12 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         ch_bws.append(ch_bw)
         ch_host_bws.append(ch_hbw)
         ch_win_host_bws.append(ch_win_hbw)
-        ch_hit_rates.append(hit_rt)
+        ch_pim_cas.append(c_p_cas)
+        ch_host_cas.append(c_h_cas)
+        ch_host_lines.append(c_h_lines)
+        ch_host_burst_hit_rates.append(host_burst_hit_rt)
+        ch_host_line_hit_rates.append(host_line_hit_rt)
+        ch_hit_rates.append(pim_hit_rt)
         ch_host_lat_avgs.append(c_hlat_cyc)
         ch_host_lat_sums.append(c_hlat_sum)
         ch_host_lat_cnts.append(c_hlat_cnt)
@@ -476,7 +496,17 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     job0_pim_bytes = min(pim_bytes, int(pim_work) * 32 * num_channels) if pim_bytes > 0 else 0
     eff_bw_ticks = pim_steady_ticks if pim_steady_ticks > 0 else pim_completion
     active_pim_bw_gbps = (job0_pim_bytes / float(eff_bw_ticks)) * freq_ghz if eff_bw_ticks > 0 else 0.0
+    total_pim_cas = pim_reqs
+    total_host_cas = max(0, total_rds + total_wrs - total_pim_cas)
+    total_host_lines = total_host_cas / float(max(1, host_line_bursts))
+    host_burst_hit_rate = (1.0 - (total_acts / float(total_host_cas))) * 100.0 if total_host_cas > 0 else 0.0
+    host_line_hit_rate = (1.0 - (total_acts / total_host_lines)) * 100.0 if total_host_lines > 0 else 0.0
+    pim_hit_rate = (1.0 - (total_pim_acts / float(total_pim_cas))) * 100.0 if total_pim_cas > 0 else 0.0
+
     pim_jobs_done = (sum(ch_jobs) / float(num_channels)) if ch_jobs else 0.0
+    frac_jobs = (float(pim_reqs) / float(pim_work * num_channels)) if (pim_work > 0 and num_channels > 0) else pim_jobs_done
+    mode_preas_per_job = (total_preas / frac_jobs) if frac_jobs > 0 else 0.0
+    total_preas_per_job = ((total_preas + total_pim_row_preas) / frac_jobs) if frac_jobs > 0 else 0.0
     pim_missed_jobs = max(ch_missed_jobs) if ch_missed_jobs else 0
     all_pim_completed = bool(ch_completed) and all(c == 1 for c in ch_completed)
     eff_target_num = pim_max_job_ticks if pim_max_job_ticks > 0 else pim_completion
@@ -518,6 +548,11 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'total_rds': total_rds,
         'total_wrs': total_wrs,
         'total_prea_stalls': total_prea_stalls,
+        'host_burst_hit_rate': host_burst_hit_rate,
+        'host_line_hit_rate': host_line_hit_rate,
+        'pim_hit_rate': pim_hit_rate,
+        'mode_preas_per_job': mode_preas_per_job,
+        'total_preas_per_job': total_preas_per_job,
         'pim_rpc': pim_throughput_rpc,
         'pim_bw_gbps': pim_bandwidth_gbps,
         'active_pim_bw_gbps': active_pim_bw_gbps,
@@ -568,6 +603,11 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'ch_win_host_bws': ch_win_host_bws,
         'ch_host_lat_ns': ch_host_lat_ns,
         'ch_pim_lat_ns': ch_pim_lat_ns,
+        'ch_pim_cas': ch_pim_cas,
+        'ch_host_cas': ch_host_cas,
+        'ch_host_lines': ch_host_lines,
+        'ch_host_burst_hit_rates': ch_host_burst_hit_rates,
+        'ch_host_line_hit_rates': ch_host_line_hit_rates,
         'ch_hit_rates': ch_hit_rates
     }
 
@@ -737,6 +777,11 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'rds': m['total_rds'],
             'wrs': m['total_wrs'],
             'prea_stalls': m['total_prea_stalls'],
+            'host_burst_hit_rate': m['host_burst_hit_rate'],
+            'host_line_hit_rate': m['host_line_hit_rate'],
+            'pim_hit_rate': m['pim_hit_rate'],
+            'mode_preas_per_job': m['mode_preas_per_job'],
+            'total_preas_per_job': m['total_preas_per_job'],
             'pim_start': pim_start,
             'pim_completion': pim_completion,
             'pim_steady_ticks': pim_steady_ticks,
@@ -771,6 +816,11 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'ch_win_host_bws': m['ch_win_host_bws'],
             'ch_host_lat_ns': m['ch_host_lat_ns'],
             'ch_pim_lat_ns': m['ch_pim_lat_ns'],
+            'ch_pim_cas': m['ch_pim_cas'],
+            'ch_host_cas': m['ch_host_cas'],
+            'ch_host_lines': m['ch_host_lines'],
+            'ch_host_burst_hit_rates': m['ch_host_burst_hit_rates'],
+            'ch_host_line_hit_rates': m['ch_host_line_hit_rates'],
             'ch_hit_rates': m['ch_hit_rates'],
         }
     return rows
@@ -785,6 +835,7 @@ def main():
     parser.add_argument('--pim-work', type=int, default=None, help='Override pim_work per channel from base config')
     parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time explicitly (disables dynamic PIM-Only scaling)')
     parser.add_argument('--target-multiplier', type=float, default=2.15, help='Dynamic QoS target = multiplier * PIM-Only completion ticks (default: 2.15)')
+    parser.add_argument('--reparse', action='store_true', help='Regenerate tables/CSVs from existing .stats files in results_dir without running simulations')
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -910,33 +961,39 @@ def main():
         },
     ]
 
-    # PIM-only reference run with near-idle host trace
-    print("\n=======================================================")
-    print("Running Reference: PIM-Only (near-idle host trace)")
-    print("=======================================================")
-    idle_trace_path = os.path.join(stage_cwd, 'idle_host.trace')
-    with open(idle_trace_path, 'w') as f:
-        f.write("1000000000 0\n")
+    # PIM-only reference run with near-idle host trace (or load existing stats under --reparse)
     pim_only_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_pim_only.cfg")
     pim_only_stats_file = os.path.join(results_dir, "exp_pim_only.stats")
-    create_config(
-        base_cfg,
-        pim_only_cfg,
-        pim=True,
-        policy='FR-FCFS',
-        pim_work=pim_work,
-        target_time=target_time,
-        blc_lambda=0.01,
-        pim_only=True,
-    )
-    pim_only_clk = read_cfg_clock(pim_only_cfg)
-    print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
-    pim_only_cmd = [exec_bin, pim_only_cfg, "--mode=cpu", "--stats", pim_only_stats_file, idle_trace_path]
-    pim_only_ret = subprocess.run(pim_only_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
-    if pim_only_ret.returncode != 0:
-        print("Error running PIM-Only reference:")
-        print(pim_only_ret.stdout)
-        sys.exit(1)
+    if args.reparse:
+        if not os.path.exists(pim_only_stats_file):
+            print(f"Error: --reparse requested but missing '{pim_only_stats_file}'")
+            sys.exit(1)
+        pim_only_clk = read_cfg_clock(pim_only_cfg if os.path.exists(pim_only_cfg) else base_cfg)
+    else:
+        print("\n=======================================================")
+        print("Running Reference: PIM-Only (near-idle host trace)")
+        print("=======================================================")
+        idle_trace_path = os.path.join(stage_cwd, 'idle_host.trace')
+        with open(idle_trace_path, 'w') as f:
+            f.write("1000000000 0\n")
+        create_config(
+            base_cfg,
+            pim_only_cfg,
+            pim=True,
+            policy='FR-FCFS',
+            pim_work=pim_work,
+            target_time=target_time,
+            blc_lambda=0.01,
+            pim_only=True,
+        )
+        pim_only_clk = read_cfg_clock(pim_only_cfg)
+        print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
+        pim_only_cmd = [exec_bin, pim_only_cfg, "--mode=cpu", "--stats", pim_only_stats_file, idle_trace_path]
+        pim_only_ret = subprocess.run(pim_only_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
+        if pim_only_ret.returncode != 0:
+            print("Error running PIM-Only reference:")
+            print(pim_only_ret.stdout)
+            sys.exit(1)
     pim_only_metrics = analyze_run(
         parse_stats(pim_only_stats_file),
         target_time=target_time,
@@ -944,6 +1001,7 @@ def main():
         num_channels=pim_only_clk['channels'],
         tck_ns=pim_only_clk['tck_ns'],
         pim_work=pim_work,
+        host_line_bursts=pim_only_clk.get('host_line_bursts', 2),
     )
     pim_only_completion = pim_only_metrics['pim_completion']
     if args.target_time is None and pim_only_completion > 0:
@@ -989,30 +1047,36 @@ def main():
             cfg_file = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
             stats_file = os.path.join(results_dir, f"exp_{key}{mix_tag}.stats")
 
-            create_config(base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'], pim_work=exp['work'], target_time=target_time, blc_lambda=0.01)
-            run_clk = read_cfg_clock(cfg_file)
-            print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={key}")
-
-            cmd = [exec_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + mix_traces
-            print("Executing:", " ".join(cmd[:5]), f"... [{len(mix_traces)} traces]")
-
-            ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
-            if ret.returncode != 0:
-                print(f"Error running {name}:")
-                print(ret.stdout)
-                sys.exit(1)
+            if args.reparse:
+                if not os.path.exists(stats_file):
+                    print(f"Error: --reparse requested but missing '{stats_file}'")
+                    sys.exit(1)
+                run_clk = read_cfg_clock(cfg_file if os.path.exists(cfg_file) else base_cfg)
             else:
-                print("Run completed successfully.")
-                if m_idx == 0 and len(mixes) > 1:
-                    shutil.copy2(stats_file, os.path.join(results_dir, f"exp_{key}.stats"))
-                if key in ('atblc', 'eblc'):
-                    for ch in range(run_clk['channels']):
-                        tl_src = os.path.join(stage_cwd, 'results', f"{key}_N_timeline_ch{ch}.csv")
-                        if os.path.exists(tl_src):
-                            if m_idx == 0:
-                                shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline_ch{ch}.csv"))
-                            if len(mixes) > 1:
-                                shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline{mix_tag}_ch{ch}.csv"))
+                create_config(base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'], pim_work=exp['work'], target_time=target_time, blc_lambda=0.01)
+                run_clk = read_cfg_clock(cfg_file)
+                print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={key}")
+
+                cmd = [exec_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + mix_traces
+                print("Executing:", " ".join(cmd[:5]), f"... [{len(mix_traces)} traces]")
+
+                ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
+                if ret.returncode != 0:
+                    print(f"Error running {name}:")
+                    print(ret.stdout)
+                    sys.exit(1)
+                else:
+                    print("Run completed successfully.")
+                    if m_idx == 0 and len(mixes) > 1:
+                        shutil.copy2(stats_file, os.path.join(results_dir, f"exp_{key}.stats"))
+                    if key in ('atblc', 'eblc'):
+                        for ch in range(run_clk['channels']):
+                            tl_src = os.path.join(stage_cwd, 'results', f"{key}_N_timeline_ch{ch}.csv")
+                            if os.path.exists(tl_src):
+                                if m_idx == 0:
+                                    shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline_ch{ch}.csv"))
+                                if len(mixes) > 1:
+                                    shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline{mix_tag}_ch{ch}.csv"))
 
             parsed_stats = parse_stats(stats_file)
             metrics = analyze_run(
@@ -1023,6 +1087,7 @@ def main():
                 tck_ns=run_clk['tck_ns'],
                 pim_only_completion=pim_only_completion,
                 pim_work=exp['work'] if exp['work'] > 0 else pim_work,
+                host_line_bursts=run_clk.get('host_line_bursts', 2),
             )
             mix_results[key] = {'info': exp, 'metrics': metrics}
 
@@ -1050,24 +1115,16 @@ def main():
                 'Host_IPC': f"{r['host_ipc']:.4f}",
                 'Host_Slowdown_Pct': f"{r['slowdown']:.2f}",
                 'Weighted_Speedup': f"{r['wspeedup']:.4f}",
-                'Win_Host_IPC': f"{r['win_host_ipc']:.4f}" if k != 'baseline' else "0.0000",
-                'Base_Win_Host_IPC': f"{r['base_win_ipc']:.4f}" if k != 'baseline' else "0.0000",
-                'Win_Slowdown_Pct': (f"{r['win_slowdown']:.2f}" if r['win_slowdown'] is not None else "N/A") if k != 'baseline' else "0.00",
-                'Tail_Win_Slowdown_Pct': (f"{r['tail_win_slowdown']:.2f}" if r['tail_win_slowdown'] is not None else "N/A") if k != 'baseline' else "0.00",
-                'Job0_Win_Slowdown_Pct': (f"{r['job0_win_slowdown']:.2f}" if r['job0_win_slowdown'] is not None else "N/A") if k != 'baseline' else "0.00",
-                'PIM_Reqs_Per_MInst': f"{r['pim_reqs_per_minst']:.1f}" if k != 'baseline' else "0.0",
-                'IsoTgt_Host_IPC': f"{r['iso_tgt_ipc']:.4f}",
-                'IsoTgt_Slowdown_Pct': f"{r['iso_tgt_slowdown']:.2f}",
                 'Host_BW_GBps': f"{r['host_bw_gbps']:.3f}",
                 'Win_Host_BW_GBps': f"{r['win_host_bw_gbps']:.3f}" if k != 'baseline' else "0.000",
-                'PIM_Jobs_Done': f"{r['pim_jobs_done']:.2f}" if k != 'baseline' else "0.00",
-                'PIM_Max_Job_Ticks': int(r['pim_max_job_ticks']) if k != 'baseline' else 0,
-                'Missed_Jobs': int(r['pim_missed_jobs']) if k != 'baseline' else 0,
                 'PIM_BW_GBps': f"{r['pim_bw_gbps']:.3f}",
                 'Active_PIM_BW_GBps': f"{r['active_pim_bw_gbps']:.3f}",
                 'Host_Lat_ns': f"{r['host_lat_ns']:.2f}",
                 'PIM_Lat_ns': f"{r['pim_lat_ns']:.2f}" if k != 'baseline' else "0.00",
                 'PIM_Exec_Lat_ns': f"{r['pim_exec_lat_ns']:.2f}" if k != 'baseline' else "0.00",
+                'Host_Line_Hit_Rate_Pct': f"{r['host_line_hit_rate']:.2f}",
+                'Host_Burst_Hit_Rate_Pct': f"{r['host_burst_hit_rate']:.2f}",
+                'PIM_Hit_Rate_Pct': f"{r['pim_hit_rate']:.2f}" if k != 'baseline' else "0.00",
                 'PIM_Speedup': f"{r['pim_speedup']:.2f}",
                 'ACT_Commands': r['acts'],
                 'PIM_ACT_Commands': r['pim_acts'],
@@ -1075,16 +1132,19 @@ def main():
                 'PREA_Commands': r['preas'],
                 'PIM_Row_PREAs': r['pim_row_preas'],
                 'Refresh_PREAs': r['refresh_preas'],
+                'Mode_PREAs_Per_Job': f"{r['mode_preas_per_job']:.1f}" if k != 'baseline' else "0.0",
+                'Total_PREAs_Per_Job': f"{r['total_preas_per_job']:.1f}" if k != 'baseline' else "0.0",
                 'RD_Commands': r['rds'],
                 'WR_Commands': r['wrs'],
                 'PREA_Stall_Cycles': r['prea_stalls'],
                 'PIM_Start_Ticks': int(r['pim_start']) if k != 'baseline' else 0,
-                'PIM_Completion': int(r['pim_completion']) if k != 'baseline' else 0,
                 'PIM_Steady_Ticks': int(r['pim_steady_ticks']) if k != 'baseline' else 0,
+                'PIM_Max_Job_Ticks': int(r['pim_max_job_ticks']) if k != 'baseline' else 0,
                 'PIM_Target_Ticks': target_time if k != 'baseline' else 0,
                 'Completion_Over_Target': f"{r['completion_over_target']:.4f}" if k != 'baseline' else "0.0000",
                 'Steady_Over_Target': f"{r['steady_over_target']:.4f}" if k != 'baseline' else "0.0000",
                 'Deadline_Miss': r['deadline_miss'] if k != 'baseline' else False,
+                'PIM_Reqs_Per_MInst': f"{r['pim_reqs_per_minst']:.1f}" if k != 'baseline' else "0.0",
                 'PIM_Only_Ticks': int(pim_only_completion) if (k != 'baseline' and pim_only_completion) else 0,
                 'PIM_Slowdown': (
                     f"{r['pim_slowdown']:.4f}"
@@ -1119,14 +1179,14 @@ def main():
         f"PIM-Only={pim_only_completion} ticks ({pim_only_completion * tck_ns / 1e6:.4f} ms) | "
         f"PIM-Only Cmds(PIM-ACT={pim_only_metrics['total_pim_acts']}, PIMRowPREA={pim_only_metrics['total_pim_row_preas']}, RefPREA={pim_only_metrics['total_refresh_preas']}, Stall={pim_only_metrics['total_prea_stalls']})"
     )
-    report_lines.append("=" * 308)
+    report_lines.append("=" * 290)
     report_lines.append(
-        f"{'Scheduling Policy':<31} | {'Host IPC':<9} | {'Slowdown':<8} | {'WinSlow':<8} | {'TailWin':<8} | {'IsoSlow':<8} | {'Wt Spd':<8} | "
-        f"{'HostLat':<8} | {'PIMLat':<8} | {'PIM BW':<10} | {'ActPIM BW':<10} | "
-        f"{'ModePRA':<7} | {'RowPRA':<7} | {'RefPRA':<7} | {'StallCyc':<9} | "
-        f"{'PIMStart':<8} | {'Job0Comp':<8} | {'SteadyMn':<8} | {'MaxJob':<8} | {'Jobs':<5} | {'PIM/M':<7} | {'MJob':<4} | {'Max/Tgt':<8} | {'Miss':<5} | {'PIMSlow':<8}"
+        f"{'Scheduling Policy':<31} | {'Host IPC':<9} | {'Slowdown':<8} | {'Wt Spd':<8} | {'Host BW':<10} | {'WinHostBW':<10} | "
+        f"{'HostLat':<8} | {'HLineHit%':<9} | {'ActPIM BW':<10} | {'PIMLat':<8} | {'PIMHit%':<7} | "
+        f"{'ModePRA':<7} | {'PREA/Job':<9} | {'RowPRA':<7} | {'RefPRA':<7} | {'StallCyc':<9} | "
+        f"{'PIMStart':<8} | {'SteadyMn':<8} | {'MaxJob':<8} | {'Max/Tgt':<8} | {'Miss':<5} | {'PIMSlow':<8}"
     )
-    report_lines.append("-" * 308)
+    report_lines.append("-" * 290)
 
     summary_csv_rows = []
     channel_csv_rows = []
@@ -1135,8 +1195,6 @@ def main():
     for exp in experiments:
         key = exp['key']
         host_ipc = sum(c[key]['host_ipc'] for c in all_mix_comps) / num_mixes
-        iso_tgt_ipc = sum(c[key]['iso_tgt_ipc'] for c in all_mix_comps) / num_mixes
-        iso_tgt_slowdown = sum(c[key]['iso_tgt_slowdown'] for c in all_mix_comps) / num_mixes
         acts = int(round(sum(c[key]['acts'] for c in all_mix_comps) / num_mixes))
         pim_acts = int(round(sum(c[key]['pim_acts'] for c in all_mix_comps) / num_mixes))
         pres = int(round(sum(c[key]['pres'] for c in all_mix_comps) / num_mixes))
@@ -1146,97 +1204,85 @@ def main():
         rds = int(round(sum(c[key]['rds'] for c in all_mix_comps) / num_mixes))
         wrs = int(round(sum(c[key]['wrs'] for c in all_mix_comps) / num_mixes))
         prea_stalls = int(round(sum(c[key]['prea_stalls'] for c in all_mix_comps) / num_mixes))
+        host_line_hit_val = sum(c[key]['host_line_hit_rate'] for c in all_mix_comps) / num_mixes
+        host_burst_hit_val = sum(c[key]['host_burst_hit_rate'] for c in all_mix_comps) / num_mixes
+        pim_hit_val = sum(c[key]['pim_hit_rate'] for c in all_mix_comps) / num_mixes
         ch_std = sum(c[key]['ch_std'] for c in all_mix_comps) / num_mixes
         cpu_cycles = int(round(sum(c[key]['cpu_cycles'] for c in all_mix_comps) / num_mixes))
         pim_reqs = int(round(sum(c[key]['pim_reqs'] for c in all_mix_comps) / num_mixes))
         host_bw_val = sum(c[key]['host_bw_gbps'] for c in all_mix_comps) / num_mixes
         host_lat_val = sum(c[key]['host_lat_ns'] for c in all_mix_comps) / num_mixes
+        host_bw_str = f"{host_bw_val:5.2f} GB/s"
+        host_line_hit_str = f"{host_line_hit_val:5.2f}%"
 
         if key == 'baseline':
             slowdown = 0.0
             slowdown_str = "0.00%   "
-            win_host_ipc = 0.0
-            base_win_ipc = 0.0
-            win_slowdown = 0.0
-            tail_win_slowdown = 0.0
-            job0_win_slowdown = 0.0
-            win_slowdown_str = "0.00%   "
-            tail_win_str = "0.00%   "
             pim_minst_val = 0.0
-            pim_minst_str = "N/A    "
-            iso_slowdown_str = "0.00%   "
             win_host_bw_val = 0.0
+            win_host_bw_str = "N/A       "
             wspeedup = 1.0
             wspeedup_str = "1.0000x "
             pim_bw_val = 0.0
             active_pim_bw_val = 0.0
             pim_lat_val = 0.0
             pim_exec_lat_val = 0.0
-            pim_bw_str = "N/A"
             act_bw_str = "N/A"
             pim_lat_str = "N/A"
+            pim_hit_str = "N/A    "
+            mode_preas_job_val = 0.0
+            total_preas_job_val = 0.0
+            prea_job_str = "N/A      "
             speedup = 0.0
             pim_start_val = 0
             pim_start_str = "N/A"
             pim_comp_val = 0
-            pim_comp_str = "N/A"
             pim_steady_val = 0
             pim_steady_str = "N/A"
             pim_max_job_val = 0
             pim_max_job_str = "N/A"
-            pim_missed_jobs_val = 0
-            pim_missed_jobs_str = "N/A"
             tgt_val = 0
             comp_tgt_val = 0.0
             comp_tgt_str = "N/A"
+            steady_tgt_val = 0.0
             miss_count = 0
             miss_val = False
             miss_str = "N/A"
             pim_slow_val = 0.0
             pim_slow_str = "N/A"
+            per_job_extra_cyc = 0.0
+            serial_gain_flag = False
         else:
             slowdown = sum(c[key]['slowdown'] for c in all_mix_comps) / num_mixes
             slowdown_str = f"{slowdown:5.2f}% "
-            win_host_ipc = sum(c[key]['win_host_ipc'] for c in all_mix_comps) / num_mixes
-            base_win_ipc = sum(c[key]['base_win_ipc'] for c in all_mix_comps) / num_mixes
-            win_sds = [c[key]['win_slowdown'] for c in all_mix_comps if c[key]['win_slowdown'] is not None]
-            win_slowdown = (sum(win_sds) / len(win_sds)) if len(win_sds) == len(all_mix_comps) else None
-            tail_sds = [c[key]['tail_win_slowdown'] for c in all_mix_comps if c[key]['tail_win_slowdown'] is not None]
-            tail_win_slowdown = (sum(tail_sds) / len(tail_sds)) if len(tail_sds) == len(all_mix_comps) else None
-            j0_sds = [c[key]['job0_win_slowdown'] for c in all_mix_comps if c[key]['job0_win_slowdown'] is not None]
-            job0_win_slowdown = (sum(j0_sds) / len(j0_sds)) if len(j0_sds) == len(all_mix_comps) else None
-            win_slowdown_str = f"{win_slowdown:5.2f}% " if win_slowdown is not None else "N/A     "
-            tail_win_str = f"{tail_win_slowdown:5.2f}% " if tail_win_slowdown is not None else "N/A     "
             pim_minst_val = sum(c[key]['pim_reqs_per_minst'] for c in all_mix_comps) / num_mixes
-            pim_minst_str = f"{pim_minst_val:7.1f}"
-            iso_slowdown_str = f"{iso_tgt_slowdown:5.2f}% "
             win_host_bw_val = sum(c[key]['win_host_bw_gbps'] for c in all_mix_comps) / num_mixes
+            win_host_bw_str = f"{win_host_bw_val:5.2f} GB/s"
             wspeedup = sum(c[key]['wspeedup'] for c in all_mix_comps) / num_mixes
             wspeedup_str = f"{wspeedup:6.4f}x"
             pim_bw_val = sum(c[key]['pim_bw_gbps'] for c in all_mix_comps) / num_mixes
             active_pim_bw_val = sum(c[key]['active_pim_bw_gbps'] for c in all_mix_comps) / num_mixes
             pim_lat_val = sum(c[key]['pim_lat_ns'] for c in all_mix_comps) / num_mixes
             pim_exec_lat_val = sum(c[key]['pim_exec_lat_ns'] for c in all_mix_comps) / num_mixes
-            pim_bw_str = f"{pim_bw_val:5.2f} GB/s"
             act_bw_str = f"{active_pim_bw_val:5.2f} GB/s"
             pim_lat_str = f"{pim_lat_val:5.1f}ns"
+            pim_hit_str = f"{pim_hit_val:5.2f}%"
+            mode_preas_job_val = sum(c[key]['mode_preas_per_job'] for c in all_mix_comps) / num_mixes
+            total_preas_job_val = sum(c[key]['total_preas_per_job'] for c in all_mix_comps) / num_mixes
+            prea_job_str = f"{total_preas_job_val:7.1f}"
             speedup = sum(c[key]['pim_speedup'] for c in all_mix_comps) / num_mixes
             pim_start_val = int(round(sum(c[key]['pim_start'] for c in all_mix_comps) / num_mixes))
             pim_start_str = f"{pim_start_val}"
             pim_comp_val = int(round(sum(c[key]['pim_completion'] for c in all_mix_comps) / num_mixes))
-            pim_comp_str = f"{pim_comp_val}"
             pim_steady_val = int(round(sum(c[key]['pim_steady_ticks'] for c in all_mix_comps) / num_mixes))
             pim_steady_str = f"{pim_steady_val}"
             pim_max_job_val = max(c[key]['pim_max_job_ticks'] for c in all_mix_comps)
             pim_max_job_str = f"{pim_max_job_val}"
-            pim_missed_jobs_val = sum(c[key]['pim_missed_jobs'] for c in all_mix_comps)
-            pim_missed_jobs_str = f"{pim_missed_jobs_val}"
             tgt_val = target_time
             comp_tgt_val = max(c[key]['completion_over_target'] for c in all_mix_comps)
             comp_tgt_str = f"{comp_tgt_val:6.3f}x"
             steady_tgt_val = sum(c[key]['steady_over_target'] for c in all_mix_comps) / num_mixes
             pim_jobs_val = sum(c[key]['pim_jobs_done'] for c in all_mix_comps) / num_mixes
-            pim_jobs_str = f"{pim_jobs_val:5.2f}"
             frac_jobs = (float(pim_reqs) / float(pim_work * num_channels)) if (pim_work > 0 and num_channels > 0) else pim_jobs_val
             per_job_extra_cyc = ((cpu_cycles - base_cpu_cycles) / frac_jobs) if frac_jobs > 0 else 0.0
             serial_gain_flag = (per_job_extra_cyc < float(pim_only_completion)) if (frac_jobs > 0 and pim_only_completion) else False
@@ -1247,17 +1293,11 @@ def main():
             pim_slow_val = (sum(slowdowns) / len(slowdowns)) if slowdowns else None
             pim_slow_str = f"{pim_slow_val:6.3f}x" if pim_slow_val is not None else "N/A"
 
-        if key == 'baseline':
-            pim_jobs_val = 0.0
-            pim_jobs_str = "N/A  "
-            per_job_extra_cyc = 0.0
-            serial_gain_flag = False
-
         report_lines.append(
-            f"{exp['name']:<31} | {host_ipc:9.4f} | {slowdown_str:<8} | {win_slowdown_str:<8} | {tail_win_str:<8} | {iso_slowdown_str:<8} | {wspeedup_str:<8} | "
-            f"{host_lat_val:5.1f}ns  | {pim_lat_str:<8} | {pim_bw_str:<10} | {act_bw_str:<10} | "
-            f"{preas:<7} | {pim_row_preas:<7} | {refresh_preas:<7} | {prea_stalls:<9} | "
-            f"{pim_start_str:<8} | {pim_comp_str:<8} | {pim_steady_str:<8} | {pim_max_job_str:<8} | {pim_jobs_str:<5} | {pim_minst_str:<7} | {pim_missed_jobs_str:<4} | {comp_tgt_str:<8} | {miss_str:<5} | {pim_slow_str:<8}"
+            f"{exp['name']:<31} | {host_ipc:9.4f} | {slowdown_str:<8} | {wspeedup_str:<8} | {host_bw_str:<10} | {win_host_bw_str:<10} | "
+            f"{host_lat_val:5.1f}ns  | {host_line_hit_str:<9} | {act_bw_str:<10} | {pim_lat_str:<8} | {pim_hit_str:<7} | "
+            f"{preas:<7} | {prea_job_str:<9} | {pim_row_preas:<7} | {refresh_preas:<7} | {prea_stalls:<9} | "
+            f"{pim_start_str:<8} | {pim_steady_str:<8} | {pim_max_job_str:<8} | {comp_tgt_str:<8} | {miss_str:<5} | {pim_slow_str:<8}"
         )
 
         summary_csv_rows.append({
@@ -1266,25 +1306,18 @@ def main():
             'Host_IPC': f"{host_ipc:.4f}",
             'Host_Slowdown_Pct': f"{slowdown:.2f}",
             'Weighted_Speedup': f"{wspeedup:.4f}",
-            'Win_Host_IPC': f"{win_host_ipc:.4f}" if key != 'baseline' else "0.0000",
-            'Base_Win_Host_IPC': f"{base_win_ipc:.4f}" if key != 'baseline' else "0.0000",
-            'Win_Slowdown_Pct': (f"{win_slowdown:.2f}" if win_slowdown is not None else "N/A") if key != 'baseline' else "0.00",
-            'Tail_Win_Slowdown_Pct': (f"{tail_win_slowdown:.2f}" if tail_win_slowdown is not None else "N/A") if key != 'baseline' else "0.00",
-            'Job0_Win_Slowdown_Pct': (f"{job0_win_slowdown:.2f}" if job0_win_slowdown is not None else "N/A") if key != 'baseline' else "0.00",
-            'PIM_Reqs_Per_MInst': f"{pim_minst_val:.1f}" if key != 'baseline' else "0.0",
-            'IsoTgt_Host_IPC': f"{iso_tgt_ipc:.4f}",
-            'IsoTgt_Slowdown_Pct': f"{iso_tgt_slowdown:.2f}",
             'Host_BW_GBps': f"{host_bw_val:.3f}",
             'Win_Host_BW_GBps': f"{win_host_bw_val:.3f}" if key != 'baseline' else "0.000",
             'PIM_Requests': pim_reqs,
-            'PIM_Jobs_Done': f"{pim_jobs_val:.2f}",
             'PIM_Max_Job_Ticks': pim_max_job_val,
-            'Missed_Jobs': pim_missed_jobs_val,
             'PIM_BW_GBps': f"{pim_bw_val:.3f}",
             'Active_PIM_BW_GBps': f"{active_pim_bw_val:.3f}",
             'Host_Lat_ns': f"{host_lat_val:.2f}",
             'PIM_Lat_ns': f"{pim_lat_val:.2f}" if key != 'baseline' else "0.00",
             'PIM_Exec_Lat_ns': f"{pim_exec_lat_val:.2f}" if key != 'baseline' else "0.00",
+            'Host_Line_Hit_Rate_Pct': f"{host_line_hit_val:.2f}",
+            'Host_Burst_Hit_Rate_Pct': f"{host_burst_hit_val:.2f}",
+            'PIM_Hit_Rate_Pct': f"{pim_hit_val:.2f}" if key != 'baseline' else "0.00",
             'PIM_Speedup': f"{speedup:.2f}",
             'ACT_Commands': acts,
             'PIM_ACT_Commands': pim_acts,
@@ -1292,6 +1325,8 @@ def main():
             'PREA_Commands': preas,
             'PIM_Row_PREAs': pim_row_preas,
             'Refresh_PREAs': refresh_preas,
+            'Mode_PREAs_Per_Job': f"{mode_preas_job_val:.1f}" if key != 'baseline' else "0.0",
+            'Total_PREAs_Per_Job': f"{total_preas_job_val:.1f}" if key != 'baseline' else "0.0",
             'RD_Commands': rds,
             'WR_Commands': wrs,
             'PREA_Stall_Cycles': prea_stalls,
@@ -1303,6 +1338,7 @@ def main():
             'Steady_Over_Target': f"{steady_tgt_val:.4f}" if key != 'baseline' else "0.0000",
             'Deadline_Miss': miss_val,
             'Deadline_Miss_Count': miss_count,
+            'PIM_Reqs_Per_MInst': f"{pim_minst_val:.1f}" if key != 'baseline' else "0.0",
             'PIM_Only_Ticks': int(pim_only_completion) if (key != 'baseline' and pim_only_completion) else 0,
             'PIM_Slowdown': f"{pim_slow_val:.4f}" if (key != 'baseline' and pim_slow_val is not None) else ("0.0000" if key == 'baseline' else "N/A"),
             'PerJob_Extra_Cyc': f"{per_job_extra_cyc:.1f}",
@@ -1318,6 +1354,8 @@ def main():
                 'Channel': ch,
                 'PIM_Requests': int(round(sum(c[key]['ch_pim_reqs'][ch] for c in all_mix_comps) / num_mixes)),
                 'Host_Requests': int(round(sum(c[key]['ch_host_reqs'][ch] for c in all_mix_comps) / num_mixes)),
+                'Host_CAS_Bursts': int(round(sum(c[key]['ch_host_cas'][ch] for c in all_mix_comps) / num_mixes)),
+                'Host_Lines_64B': f"{(sum(c[key]['ch_host_lines'][ch] for c in all_mix_comps) / num_mixes):.1f}",
                 'Win_Host_Requests': int(round(sum(c[key]['ch_win_host_reqs'][ch] for c in all_mix_comps) / num_mixes)) if key != 'baseline' else 0,
                 'ACT_Count': int(round(sum(c[key]['ch_acts'][ch] for c in all_mix_comps) / num_mixes)),
                 'PIM_ACT_Count': int(round(sum(c[key]['ch_pim_acts'][ch] for c in all_mix_comps) / num_mixes)),
@@ -1333,10 +1371,17 @@ def main():
                 'PIM_BW_GBps': f"{(sum(c[key]['ch_bws'][ch] for c in all_mix_comps) / num_mixes):.3f}",
                 'Host_Lat_ns': f"{(sum(c[key]['ch_host_lat_ns'][ch] for c in all_mix_comps) / num_mixes):.2f}",
                 'PIM_Lat_ns': f"{(sum(c[key]['ch_pim_lat_ns'][ch] for c in all_mix_comps) / num_mixes):.2f}",
-                'PIM_Hit_Rate_Pct': f"{(sum(c[key]['ch_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}"
+                'Host_Line_Hit_Rate_Pct': f"{(sum(c[key]['ch_host_line_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}",
+                'Host_Burst_Hit_Rate_Pct': f"{(sum(c[key]['ch_host_burst_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}",
+                'PIM_Hit_Rate_Pct': f"{(sum(c[key]['ch_hit_rates'][ch] for c in all_mix_comps) / num_mixes):.2f}" if key != 'baseline' else "0.00"
             })
 
-    report_lines.append("=" * 308)
+    report_lines.append("=" * 290)
+    report_lines.append(
+        "  Row-Hit Units: HLineHit% = 1 - ACT/(HostCAS/2) [per 64B cache line, host_line_bursts=2]; "
+        "HostBurstHit% = 1 - ACT/HostCAS [per 32B burst]; PIMHit% = 1 - PIM_ACT/PIM_CAS [per 32B req]; "
+        "PREA/Job = (ModePRA + RowPRA) / Jobs."
+    )
 
     summary_txt = '\n'.join(report_lines)
     print("\n" + summary_txt)
@@ -1351,13 +1396,13 @@ def main():
     with open(summary_csv_path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
             'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct', 'Weighted_Speedup',
-            'Win_Host_IPC', 'Base_Win_Host_IPC', 'Win_Slowdown_Pct', 'Tail_Win_Slowdown_Pct', 'Job0_Win_Slowdown_Pct', 'PIM_Reqs_Per_MInst',
-            'IsoTgt_Host_IPC', 'IsoTgt_Slowdown_Pct',
-            'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_Requests', 'PIM_Jobs_Done', 'PIM_Max_Job_Ticks', 'Missed_Jobs', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-            'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PIM_Speedup',
-            'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
+            'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_Requests', 'PIM_Max_Job_Ticks', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+            'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns',
+            'Host_Line_Hit_Rate_Pct', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct', 'PIM_Speedup',
+            'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
+            'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
             'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Target_Ticks',
-            'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'Deadline_Miss_Count',
+            'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'Deadline_Miss_Count', 'PIM_Reqs_Per_MInst',
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_BW_StdDev', 'Total_Cycles'
         ])
         writer.writeheader()
@@ -1368,10 +1413,11 @@ def main():
     channel_csv_path = os.path.join(results_dir, 'per_channel_breakdown.csv')
     with open(channel_csv_path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
-            'Policy', 'Key', 'Channel', 'PIM_Requests', 'Host_Requests', 'Win_Host_Requests',
+            'Policy', 'Key', 'Channel', 'PIM_Requests', 'Host_Requests', 'Host_CAS_Bursts', 'Host_Lines_64B', 'Win_Host_Requests',
             'ACT_Count', 'PIM_ACT_Count', 'PRE_Count', 'PREA_Count', 'PIM_Row_PREA_Count', 'Refresh_PREA_Count',
             'RD_Count', 'WR_Count', 'PREA_Stall_Cycles',
-            'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Hit_Rate_Pct'
+            'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Host_Lat_ns', 'PIM_Lat_ns',
+            'Host_Line_Hit_Rate_Pct', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct'
         ])
         writer.writeheader()
         writer.writerows(channel_csv_rows)
@@ -1382,13 +1428,14 @@ def main():
         with open(per_mix_csv_path, 'w', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=[
                 'Mix', 'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct',
-                'Weighted_Speedup', 'Win_Host_IPC', 'Base_Win_Host_IPC', 'Win_Slowdown_Pct', 'Tail_Win_Slowdown_Pct', 'Job0_Win_Slowdown_Pct', 'PIM_Reqs_Per_MInst',
-                'IsoTgt_Host_IPC', 'IsoTgt_Slowdown_Pct',
-                'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_Jobs_Done', 'PIM_Max_Job_Ticks', 'Missed_Jobs', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-                'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'PIM_Speedup',
-                'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
-                'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Target_Ticks',
-                'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Only_Ticks', 'PIM_Slowdown', 'Total_Cycles'
+                'Weighted_Speedup', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+                'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns',
+                'Host_Line_Hit_Rate_Pct', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct', 'PIM_Speedup',
+                'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
+                'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
+                'PIM_Start_Ticks', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
+                'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Reqs_Per_MInst',
+                'PIM_Only_Ticks', 'PIM_Slowdown', 'Total_Cycles'
             ])
             writer.writeheader()
             writer.writerows(per_mix_csv_rows)

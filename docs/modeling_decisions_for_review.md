@@ -11,35 +11,35 @@ Ref: `PIM_Only = 699,394` ticks (`0.2186 ms`, `Active BW = 38.38 GB/s`), `2.15x 
 
 ### 1.1 `SPEC CPU2006` (`2.15x` Default Target) — [`spec2006/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv)
 
-| Policy | Host IPC | Slowdown | WinSlow (`Job 0`) | TailWin | Wt Spd | Combined BW (`Host+PIM`) | Mode PREAs | Stall Cycles | Jobs / Missed | MaxJob (`Max/Tgt`) | Total Cycles |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Baseline`** | `13.5963` | `0.00%` | `0.00%` | `0.00%` | `1.0000x` | `31.04 + 0.00 = 31.04` | `0` | `0` | — | — | `7,083,851` |
-| **`FR-FCFS`** | `7.9803` | `41.31%` | `31.22%` | `18.60%` | `0.5171x` | `15.19 + 14.71 = 29.90` | `113,290` | `9,135,541` | `8.00 / 8` (`True`) | `1,928,704` (`1.283x`) | `15,116,419` |
-| **`Batch`** | `6.2385` | `54.12%` | `45.65%` | `18.60%` | `0.4051x` | `12.13 + 14.88 = 27.01` | `164,165` | `13,186,198` | `11.00 / 11` (`True`) | `1,855,394` (`1.234x`) | `19,850,499` |
-| **`ST-BLC`** | `8.4767` | `37.65%` | `34.51%` | `17.99%` | `0.5547x` | `16.42 + 14.89 = 31.31` | `94,193` | `8,225,004` | `8.00 / 8` (`True`) | `1,704,206` (`1.133x`) | `14,426,288` |
-| **`AT-BLC`** | `8.0086` | `41.10%` | `43.37%` | `30.45%` | `0.5301x` | `15.96 + 14.99 = 30.95` | `90,373` | `7,876,943` | **`8.00 / 0`** (`False`) | **`1,370,058`** (`0.911x`) | `14,329,353` |
-| **`E-BLC`** | **`8.1762`** | **`39.86%`** | `42.19%` | `26.86%` | **`0.5430x`** | `16.15 + 15.07 = 31.22` | `92,024` | `7,997,760` | **`8.00 / 0`** (`False`) | **`1,368,970`** (`0.910x`) | `14,248,303` |
+| Policy | Host IPC | Slowdown | Wt Spd | Host BW (`WinHostBW`) | `HLineHit%` (`64 B`) | ActPIM BW | Mode PREAs (`PREA/Job`) | Stall Cycles | MaxJob (`Max/Tgt`, `Miss`) | Total Cycles |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline`** | `13.5963` | `0.00%` | `1.0000x` | `31.04` (`—`) | `11.25%` | `—` | `0` (`—`) | `0` | — | `7,083,851` |
+| **`FR-FCFS`** | `7.9803` | `41.31%` | `0.5171x` | `15.19` (`14.48`) | `-0.10%` | `15.06` | `113,290` (`15,066.0`) | `9,135,541` | `1,928,704` (`1.283x`, `True`) | `15,116,419` |
+| **`Batch`** | `6.2385` | `54.12%` | `0.4051x` | `12.13` (`11.32`) | `0.48%` | `16.06` | `164,165` (`16,519.3`) | `13,186,198` | `1,855,394` (`1.234x`, `True`) | `19,850,499` |
+| **`ST-BLC`** | `8.4767` | `37.65%` | `0.5547x` | `16.42` (`15.39`) | `3.43%` | `15.87` | `94,193` (`11,779.8`) | `8,225,004` | `1,704,206` (`1.133x`, `True`) | `14,426,288` |
+| **`AT-BLC`** | `8.0086` | `41.10%` | `0.5301x` | `15.96` (`11.16`) | `6.31%` | `19.79` | `90,373` (**`11,436.1`**) | `7,876,943` | **`1,370,058`** (`0.911x`, **`False`**) | `14,329,353` |
+| **`E-BLC`** | **`8.1762`** | **`39.86%`** | **`0.5430x`** | `16.15` (`11.50`) | **`6.58%`** | `19.80` | `92,024` (`11,587.2`) | `7,997,760` | **`1,368,970`** (`0.910x`, **`False`**) | `14,248,303` |
 
 ### 1.2 `SPEC CPU2026` (`2.15x` Target, 2-Mix Avg) — [`spec2026/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv)
 
-| Policy | Host IPC | Slowdown | WinSlow (`Job 0`) | TailWin | Wt Spd | Combined BW (`Host+PIM`) | Mode PREAs | Stall Cycles | Jobs / Missed | MaxJob (`Max/Tgt`) | Total Cycles |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Baseline`** | `41.7103` | `0.00%` | `0.00%` | `0.00%` | `1.0000x` | `34.91 + 0.00 = 34.91` | `0` | `0` | — | — | `4,706,490` |
-| **`FR-FCFS`** | `34.5301` | `17.34%` | `12.84%` | `-13.69%` | `0.7566x` | `16.06 + 15.34 = 31.40` | `95,576` | `7,154,700` | `6.00 / 1` (`1/2`) | `1,636,313` (`1.088x`) | `11,274,844` |
-| **`Batch`** | `33.1573` | `20.72%` | `16.53%` | `-75.51%` | `0.7210x` | `15.61 + 15.06 = 30.67` | `97,181` | `7,074,452` | `6.50 / 2` (`1/2`) | `1,538,175` (`1.023x`) | `11,588,019` |
-| **`ST-BLC`** | `35.9055` | `14.02%` | `10.89%` | `42.78%` | `0.7975x` | `17.37 + 15.40 = 32.77` | `68,904` | `5,965,738` | `5.50 / 8` (`2/2`) | `1,771,690` (`1.178x`) | `10,352,190` |
-| **`AT-BLC`** | `36.1293` | `13.46%` | `10.19%` | `56.72%` | `0.8023x` | `17.24 + 15.53 = 32.78` | `67,366` | `5,802,674` | **`6.00 / 0`** (`0/2`) | **`1,377,776`** (`0.916x`) | `10,431,186` |
-| **`E-BLC`** | **`36.2050`** | **`13.26%`** | **`10.07%`** | `51.61%` | **`0.8037x`** | **`17.35 + 15.64 = 32.98`** | `68,427` | `5,925,928` | **`6.00 / 0`** (`0/2`) | **`1,373,996`** (`0.914x`) | `10,351,489` |
+| Policy | Host IPC | Slowdown | Wt Spd | Host BW (`WinHostBW`) | `HLineHit%` (`64 B`) | ActPIM BW | Mode PREAs (`PREA/Job`) | Stall Cycles | MaxJob (`Max/Tgt`, `Miss`) | Total Cycles |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline`** | `41.7103` | `0.00%` | `1.0000x` | `34.91` (`—`) | `85.79%` | `—` | `0` (`—`) | `0` | — | `4,706,490` |
+| **`FR-FCFS`** | `34.5301` | `17.34%` | `0.7566x` | `16.06` (`10.42`) | `72.50%` | `20.10` | `95,576` (`15,593.9`) | `7,154,700` | `1,636,313` (`1.088x`, `1/2`) | `11,274,844` |
+| **`Batch`** | `33.1573` | `20.72%` | `0.7210x` | `15.61` (`10.43`) | `74.41%` | `19.76` | `97,181` (`15,798.2`) | `7,074,452` | `1,538,175` (`1.023x`, `1/2`) | `11,588,019` |
+| **`ST-BLC`** | `35.9055` | `14.02%` | `0.7975x` | `17.37` (`14.93`) | `73.29%` | `16.70` | `68,904` (`11,668.4`) | `5,965,738` | `1,771,690` (`1.178x`, `2/2`) | `10,352,190` |
+| **`AT-BLC`** | `36.1293` | `13.46%` | `0.8023x` | `17.24` (`11.03`) | `74.33%` | `20.38` | `67,366` (**`11,306.8`**) | `5,802,674` | **`1,377,776`** (`0.916x`, **`0/2`**) | `10,431,186` |
+| **`E-BLC`** | **`36.2050`** | **`13.26%`** | **`0.8037x`** | `17.35` (`11.35`) | **`74.52%`** | `20.44` | `68,427` (`11,427.2`) | `5,925,928` | **`1,373,996`** (`0.914x`, **`0/2`**) | `10,351,489` |
 
 ### 1.3 `SPEC CPU2006` (`3.0x` Lighter QoS Regime, `Target = 2,098,182` ticks) — [`spec2006/target3.0/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv)
 
-| Policy | Host IPC | Slowdown | WinSlow (`Job 0`) | Wt Spd | Combined BW (`Host+PIM`) | Mode PREAs | Jobs / Missed | MaxJob (`Max/Tgt`) | Total Cycles |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`FR-FCFS`** | `8.7731` | `35.47%` | `24.72%` | `0.6137x` | `18.77 + 11.16 = 29.93` | `68,688` | `5.00 / 1` (`True`) | `2,133,198` (`1.017x`) | `12,028,317` |
-| **`Batch`** | `7.2881` | `46.40%` | `45.65%` | `0.4972x` | `15.52 + 10.71 = 26.23` | `89,184` | `6.00 / 0` (`False`) | `1,844,616` (`0.879x`) | `15,344,014` |
-| **`ST-BLC`** | `9.1473` | `32.72%` | `34.51%` | **`0.6463x`** | `20.11 + 11.10 = 31.21` | `54,172` | `4.00 / 0` (`False`) | `1,696,075` (`0.808x`) | `11,136,352` |
-| **`AT-BLC`** | **`9.1606`** | **`32.62%`** | `29.23%` | `0.6389x` | `19.64 + 11.04 = 30.67` | `55,019` | **`4.00 / 0`** (`False`) | **`1,906,052`** (`0.908x`) | `11,441,273` |
-| **`E-BLC`** | `9.1458` | `32.73%` | `28.67%` | `0.6379x` | `19.61 + 11.05 = 30.66` | `55,086` | **`4.00 / 0`** (`False`) | **`1,913,714`** (`0.912x`) | `11,457,425` |
+| Policy | Host IPC | Slowdown | Wt Spd | Host BW (`WinHostBW`) | `HLineHit%` (`64 B`) | Mode PREAs (`PREA/Job`) | MaxJob (`Max/Tgt`, `Miss`) | Total Cycles |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`FR-FCFS`** | `8.7731` | `35.47%` | `0.6137x` | `18.77` (`13.96`) | `4.29%` | `68,688` (`15,126.8`) | `2,133,198` (`1.017x`, `True`) | `12,028,317` |
+| **`Batch`** | `7.2881` | `46.40%` | `0.4972x` | `15.52` (`11.02`) | `5.46%` | `89,184` (`16,218.0`) | `1,844,616` (`0.879x`, `False`) | `15,344,014` |
+| **`ST-BLC`** | `9.1473` | `32.72%` | **`0.6463x`** | `20.11` (`15.33`) | **`6.69%`** | `54,172` (`11,769.0`) | `1,696,075` (`0.808x`, `False`) | `11,136,352` |
+| **`AT-BLC`** | **`9.1606`** | **`32.62%`** | `0.6389x` | `19.64` (`16.21`) | `5.82%` | `55,019` (`11,719.8`) | **`1,906,052`** (`0.908x`, **`False`**) | `11,441,273` |
+| **`E-BLC`** | `9.1458` | `32.73%` | `0.6379x` | `19.61` (`16.19`) | `6.11%` | `55,086` (`11,712.5`) | **`1,913,714`** (`0.912x`, **`False`**) | `11,457,425` |
 
 ---
 
@@ -49,7 +49,7 @@ Ref: `PIM_Only = 699,394` ticks (`0.2186 ms`, `Active BW = 38.38 GB/s`), `2.15x 
 1. **CPU:DRAM Tick Ratio = `1:1` (`3.20 GHz` CPU vs. `3200 MHz` WCK / `800 MHz` CK):** [`LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg#L16-L17), [`Main.cpp`](../ramulator/src/Main.cpp#L123-L152). `tCK_sim = 0.3125 ns`. At `1:1`, cores run at `3.20 GHz` (vs. ComPASS `2.4 GHz`), driving `SPEC2006` standalone demand to `31.04 GB/s` (`60.6%` of `51.2 GB/s`).
 2. **`16`-Core OOO Model (`cache = no`, Filtered Pin Traces):** [`Processor.h`](../ramulator/src/Processor.h), [`Processor.cpp`](../ramulator/src/Processor.cpp). `ipc = 4`, `ROB = 128`, per-`Trace` writeback tracking (`has_write`, `write_addr`, `line_num`). Each `64 B` host cache line (`host_line_bursts = 2`) splits into two `32 B` bursts (`b0.is_line_first_half = true`, `b1 = false`), waking the ROB only when **both** bursts complete.
 3. **Warmup Isolation & Termination:** `warmup_insts = 200,000` runs forced host-only `FR-FCFS` (`Controller.h:1687`) so all policies exit warmup identically (`548,117` ticks `SPEC2006`; `127,482`/`167,245` `SPEC2026`). `expected_limit_insts = 2,000,000` with `early_exit = on`; per-core IPC uses frozen `record_insts / record_cycs` at the `2M` checkpoint.
-4. **Core-Exhaustion-Free Windowing:** [`Main.cpp`](../ramulator/src/Main.cpp#L105-L270), [`evaluate_policies.py`](../ramulator/evaluate_policies.py#L632-L685). `Main.cpp` tracks `all_cores_active_dram_cycles` and `capped_host_instructions`. Primary **`WinSlow`** evaluates all-16-core active jobs (fallback `Job 0`), while late-run jobs (`j >= 1`) report separately in **`TailWin`**.
+4. **Window Host Bandwidth & Row-Hit Metrics:** [`evaluate_policies.py`](../ramulator/evaluate_policies.py#L405-L450). Steady-state co-execution host bandwidth (`Win_Host_BW_GBps`) is measured across steady-state jobs (`j >= 1`); noisy `TailWin`, `IsoSlow`, `WinSlow (Job 0)`, and mixed-unit `Jobs/Missed` columns were removed from baseline summary tables in favor of whole-run `Slowdown`, `WinHostBW`, `Max/Tgt`, and normalized `PREA/Job`. Row-hit rates use `1 - ACT / CAS` per channel for both Host (`per 64B line` and `per 32B burst`) and PIM (`per 32B req`).
 
 ### Decision Group B — LPDDR5 Geometry, AC Timings & Channel-Wide `PREA` Scope
 1. **Organization & Mapping:** `LPDDR5_8Gb_x16 @ LPDDR5_6400`, `4 Ch × 2 Ranks × 4 BG × 4 Banks/BG` (`1<<15` rows, `2 KB` page, `8.00 GiB`, `51.2 GB/s`), `RoBaRaCoCh`.
