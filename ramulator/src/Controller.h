@@ -8,6 +8,7 @@
 #include <deque>
 #include <fstream>
 #include <list>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -19,8 +20,12 @@
 #include "Statistics.h"
 
 #include "ALDRAM.h"
+#include "LPDDR3.h"
+#include "LPDDR5.h"
 #include "SALP.h"
 #include "TLDRAM.h"
+#include "WideIO.h"
+#include "WideIO2.h"
 
 using namespace std;
 
@@ -28,6 +33,33 @@ namespace ramulator
 {
 
     extern bool warmup_complete;
+
+    template <typename D>
+    inline typename D::Command get_prea_cmd() { return D::Command::PREA; }
+
+    template <>
+    inline LPDDR3::Command get_prea_cmd<LPDDR3>() { return LPDDR3::Command::PRA; }
+
+    template <>
+    inline SALP::Command get_prea_cmd<SALP>() { return SALP::Command::PRER; }
+
+    template <>
+    inline WideIO::Command get_prea_cmd<WideIO>() { return WideIO::Command::PRA; }
+
+    template <>
+    inline WideIO2::Command get_prea_cmd<WideIO2>() { return WideIO2::Command::PRA; }
+
+    template <typename D>
+    inline int get_pim_rcd_ticks(const D* spec) { (void)spec; return 0; }
+
+    template <>
+    inline int get_pim_rcd_ticks<LPDDR5>(const LPDDR5* spec) { return spec->speed_entry.nRCD + 4; }
+
+    template <typename D>
+    inline int get_prea_turnaround_ticks(const D* spec) { (void)spec; return 100; }
+
+    template <>
+    inline int get_prea_turnaround_ticks<LPDDR5>(const LPDDR5* spec) { return spec->speed_entry.nRPab; }
 
 template <typename T>
 class Controller
@@ -52,6 +84,8 @@ protected:
     ScalarStat read_latency_sum;
     ScalarStat pim_latency_sum;   // [latency patch] PIM read latency kept separate from host reads
     ScalarStat pim_latency_avg;
+    ScalarStat pim_exec_latency_sum; // PIM execution latency from first DRAM command (excludes queue admission wait)
+    ScalarStat pim_exec_latency_avg;
     ScalarStat host_lat_cnt;      // ScalarStat so Stats::reset_stats() resets warmup counts too
     ScalarStat pim_lat_cnt;
 
@@ -68,6 +102,21 @@ protected:
     ScalarStat pim_row_misses;
     ScalarStat pim_row_conflicts;
     ScalarStat host_requests_served;
+    ScalarStat pim_win_host_requests;
+    ScalarStat pim_win_host_read_bytes;
+    ScalarStat pim_win_host_write_bytes;
+    ScalarStat pim_win_prea_count;
+    ScalarStat pim_win_refresh_prea_count;
+    ScalarStat pim_win_done_dram_cycles;
+    ScalarStat pim_steady_win_host_requests;
+    ScalarStat pim_steady_win_host_read_bytes;
+    ScalarStat pim_steady_win_host_write_bytes;
+    ScalarStat pim_steady_win_dram_cycles;
+    ScalarStat iso_tgt_host_read_bytes;
+    ScalarStat iso_tgt_host_write_bytes;
+    ScalarStat iso_tgt_host_requests;
+    ScalarStat iso_tgt_prea_count;
+    vector<unique_ptr<ScalarStat>> win_chk_host_bytes;
 
 #ifndef INTEGRATED_WITH_GEM5
     VectorStat record_read_hits;
@@ -139,17 +188,21 @@ public:
         int channel_id = 0;
         int rank_count = 2;
         int bank_count = 16;
+        int max_rows = 65536;
+        bool streaming = false;
         int current_rank = 0;
         int current_bank = 0;
         int current_bank_idx = 0;
 
         uint8_t data_buffer[DATA_BUFFER_SIZE];
 
-        void init(int chan_id, int ranks, int banks, int cols, long total_work) {
+        void init(int chan_id, int ranks, int banks, int cols, long total_work, int num_rows = 65536, bool stream = false) {
             channel_id = chan_id;
             rank_count = ranks > 0 ? ranks : 1;
             bank_count = banks > 0 ? banks : 1;
             cols_per_row = cols > 0 ? cols : 64;
+            max_rows = num_rows > 0 ? num_rows : 65536;
+            streaming = stream;
             total_pim_work = total_work;
             pim_work_generated = 0;
             pim_work_completed = 0;
@@ -177,16 +230,16 @@ public:
         }
 
         void refill_macro_buffer() {
-            while (macro_count < MACRO_BUFFER_SIZE && (pim_work_generated + get_buffered_work()) < total_pim_work) {
+            while (macro_count < MACRO_BUFFER_SIZE && (streaming || (pim_work_generated + get_buffered_work()) < total_pim_work)) {
                 macro_buffer[macro_tail].id = current_macro_id++;
-                macro_buffer[macro_tail].row_idx = next_row;
-                long remaining = total_pim_work - (pim_work_generated + get_buffered_work());
+                macro_buffer[macro_tail].row_idx = next_row % max_rows;
+                long remaining = streaming ? cols_per_row : (total_pim_work - (pim_work_generated + get_buffered_work()));
                 int cols = (remaining > cols_per_row) ? cols_per_row : remaining;
                 macro_buffer[macro_tail].cols_remaining = cols;
                 macro_buffer[macro_tail].completed = false;
                 macro_tail = (macro_tail + 1) % MACRO_BUFFER_SIZE;
                 macro_count++;
-                next_row++;
+                next_row = (next_row + 1) % max_rows;
             }
         }
 
@@ -240,6 +293,7 @@ public:
 
     PIMRequestGenerator pim_gen;
     bool pim_enabled = false;
+    bool pim_streaming = false;
 
     // Batch scheduling state (PAR-BS)
     int batch_size = 64;
@@ -248,13 +302,79 @@ public:
 
 
 
+    ScalarStat act_count;
+    ScalarStat pim_act_count;
+    ScalarStat pre_count;
     ScalarStat prea_count;
-    ScalarStat pim_start_ticks, pim_done_ticks, pim_completed;
-    bool last_was_pim = false;
+    ScalarStat pim_row_prea_count;
+    ScalarStat refresh_prea_count;
+    ScalarStat rd_count;
+    ScalarStat wr_count;
+    ScalarStat prea_stall_cycles;
+    ScalarStat pim_start_ticks, pim_done_ticks, pim_completed, pim_jobs_done;
+    ScalarStat pim_max_job_ticks, pim_steady_mean_ticks, pim_missed_jobs;
+    ScalarStat eblc_blp_bypasses, eblc_quota_lends;
+    ScalarStat eblc_lent_granted_bursts, eblc_lent_consumed_bursts;
+    ScalarStat host_turns_count, pim_turns_count;
+    ScalarStat host_turn_bursts_sum, host_turn_lines_sum, pim_turn_reqs_sum;
+    VectorStat host_turn_len_hist, pim_turn_len_hist;
+    vector<bool> rank_in_pim_mode;
+    vector<bool> bg_in_pim_mode; // Substrate 1: 4 BGs/rank mode-tracking interface (ComPASS Sec 4.5)
+    vector<long> rank_active_pim_row;
+    bool channel_in_pim_mode = false;
+    long channel_active_pim_row = -1;
+    bool pim_scope_per_rank = false;
+    bool channel_switch_in_progress = false;
+    bool channel_switch_target_pim = false;
+    vector<vector<long>> bank_pim_cas_ready;
+    long max_job_ticks_val = 0;
+    long pim_steady_ticks_sum = 0;
+    long pim_steady_jobs_cnt = 0;
+    long last_mode_or_pim_prea_clk = -10000;
+    bool post_warmup_reset_done = false;
+    long post_warmup_start_clk = 0;
+    bool pim_win_channel_captured = false;
+    bool iso_tgt_channel_captured = false;
     long epoch_host_served = 0;
+    long epoch_host_budget = 0;
+    long epoch_pim_served = 0;
+    double pim_duty_cycle = 0.83;
+    long pim_job_work_completed = 0;
+    long pim_job_work_generated = 0;
+    long pim_job_work_issued = 0;
+    long pim_job_start_clk = -1;
+    long prev_epoch_clk = -1;
+    long prev_epoch_pim_issued = 0;
+    long next_pim_job_release_clk = 0;
+    bool pim_job_paused = false;
+    bool pim_resume_pending = false;
+    vector<pair<int, long>> turn_started_host_lines;
+    double last_epoch_delta = 0.0;
     double blc_lambda = 0.01;
-    vector<pair<long, int>> N_timeline;
+    double pim_readq_cap = 0.50;
+    bool eblc_lending = false;
+    bool eblc_blp = false;
+    bool eblc_qos = false;
+    bool eblc_prea_look = false;
+    struct TimelineSample {
+        long cycle;
+        int base_N;
+        int lent_quota;
+        int effective_N;
+        double delta;
+        double host_util;
+        long pim_issued;
+        long pim_remaining;
+        long elapsed;
+        double recent_rate;
+        double slack;
+    };
+    vector<TimelineSample> N_timeline;
     int eblc_elastic_quota = 0;
+    int turn_base_N = 64;
+    int cur_host_turn_bursts = 0;
+    int cur_host_turn_lines = 0;
+    int cur_pim_turn_reqs = 0;
 
     bool tb_pim_turn = true;
     int consecutive_pim = 0;
@@ -274,8 +394,361 @@ public:
 
 
 
-    bool find_best_req(Queue* queue, list<Request>::iterator& out_req, typename T::Command& out_cmd) {
+    int turn_hist_bin(int len) const {
+        if (len <= 16) return 0;
+        if (len <= 32) return 1;
+        if (len <= 64) return 2;
+        if (len <= 96) return 3;
+        if (len <= 128) return 4;
+        return 5;
+    }
+
+    bool is_blc_policy() const {
+        return policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC;
+    }
+
+    void record_host_turn_end() {
+        if (!is_blc_policy()) {
+            cur_host_turn_bursts = 0;
+            cur_host_turn_lines = 0;
+            return;
+        }
+        if (cur_host_turn_bursts > 0) {
+            ++host_turns_count;
+            host_turn_bursts_sum += cur_host_turn_bursts;
+            host_turn_lines_sum += cur_host_turn_lines;
+            ++host_turn_len_hist[turn_hist_bin(cur_host_turn_bursts)];
+            cur_host_turn_bursts = 0;
+            cur_host_turn_lines = 0;
+        }
+    }
+
+    void record_pim_turn_end() {
+        if (!is_blc_policy()) {
+            cur_pim_turn_reqs = 0;
+            return;
+        }
+        if (cur_pim_turn_reqs > 0) {
+            ++pim_turns_count;
+            pim_turn_reqs_sum += cur_pim_turn_reqs;
+            ++pim_turn_len_hist[turn_hist_bin(cur_pim_turn_reqs)];
+            cur_pim_turn_reqs = 0;
+        }
+    }
+
+    // Single host-quota decision entry point (E-BLC QoS plugs in here later)
+    int compute_host_turn_quota() const {
+        int lent = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
+        return N_limit + lent;
+    }
+
+    int compute_turn_boundary_lend() const {
+        if (policy_type != PolicyType::E_BLC || !eblc_lending) return 0;
+        if (last_epoch_delta > blc_lambda && N_limit < N_max) {
+            return min(N_max - N_limit, max(2, min(blc_step, (int)(last_epoch_delta * 100))));
+        }
+        return 0;
+    }
+
+    int bg_index(int rank_id, int bank_id) const {
+        int banks = channel->spec->org_entry.count[int(T::Level::Bank)];
+        int per_bg = max(1, banks / 4);
+        int bg = max(0, min(3, bank_id / per_bg));
+        return max(0, rank_id) * 4 + bg;
+    }
+
+    bool channel_has_open_bank() const {
+        return node_has_open_bank(channel);
+    }
+
+    bool channel_has_actq() const {
+        return !actq.q.empty();
+    }
+
+    bool needs_mode_switch_prea(const Request& r) const {
+        if (pim_scope_per_rank) {
+            int rank_id = r.addr_vec[int(T::Level::Rank)];
+            if (rank_id < 0 || rank_id >= (int)rank_in_pim_mode.size()) return false;
+            return rank_in_pim_mode[rank_id] != r.is_pim_req();
+        }
+        return channel_in_pim_mode != r.is_pim_req();
+    }
+
+    bool needs_pim_row_switch_prea(const Request& r) const {
+        if (!r.is_pim_req()) return false;
+        if (pim_scope_per_rank) {
+            int rank_id = r.addr_vec[int(T::Level::Rank)];
+            if (rank_id < 0 || rank_id >= (int)rank_in_pim_mode.size()) return false;
+            if (!rank_in_pim_mode[rank_id]) return false;
+            if (rank_id >= (int)rank_active_pim_row.size() || rank_active_pim_row[rank_id] < 0) return false;
+            long row_id = r.addr_vec[int(T::Level::Row)];
+            return (row_id != rank_active_pim_row[rank_id]) && rank_has_open_bank(rank_id);
+        }
+        if (!channel_in_pim_mode || channel_active_pim_row < 0) return false;
+        long row_id = r.addr_vec[int(T::Level::Row)];
+        return (row_id != channel_active_pim_row) && channel_has_open_bank();
+    }
+
+    bool node_has_open_bank(const DRAM<T>* node) const {
+        if (!node) return false;
+        if (node->level == T::Level::Bank) {
+            return node->state == T::State::Opened;
+        }
+        for (const auto* child : node->children) {
+            if (node_has_open_bank(child)) return true;
+        }
+        return false;
+    }
+
+    bool rank_has_open_bank(int rank_id) const {
+        if (rank_id < 0 || rank_id >= (int)channel->children.size()) return false;
+        return node_has_open_bank(channel->children[rank_id]);
+    }
+
+    bool has_ready_same_mode_hit(Queue* queue) {
         if (!queue || queue->q.empty()) return false;
+        for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
+            if (needs_mode_switch_prea(*it) || needs_pim_row_switch_prea(*it)) continue;
+            typename T::Command c = get_first_cmd(it);
+            if (is_row_hit(it) && is_ready(c, it->addr_vec)) return true;
+        }
+        return false;
+    }
+
+    bool rank_has_actq(int rank_id) const {
+        for (const auto& r : actq.q) {
+            if (r.addr_vec[int(T::Level::Rank)] == rank_id) return true;
+        }
+        return false;
+    }
+
+    bool pick_channel_prea_addr(const Request& r, vector<int>& out_vec) {
+        int num_ranks = (int)channel->children.size();
+        int pref_r = r.addr_vec[int(T::Level::Rank)];
+        vector<int> cand_ranks;
+        if (pref_r >= 0 && pref_r < num_ranks) cand_ranks.push_back(pref_r);
+        for (int rank_idx = 0; rank_idx < num_ranks; ++rank_idx) {
+            if (rank_idx != pref_r) cand_ranks.push_back(rank_idx);
+        }
+        for (int rank_idx : cand_ranks) {
+            if (!rank_has_open_bank(rank_idx)) continue;
+            vector<int> test_vec = r.addr_vec;
+            test_vec[int(T::Level::Rank)] = rank_idx;
+            if (is_ready(get_prea_cmd<T>(), test_vec)) {
+                out_vec = test_vec;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool get_mode_aware_cmd(list<Request>::iterator it, typename T::Command& out_cmd, bool& out_is_hit) {
+        if (!pim_scope_per_rank && channel_switch_in_progress && (it->is_pim_req() != channel_switch_target_pim)) {
+            return false;
+        }
+        if (needs_mode_switch_prea(*it) || needs_pim_row_switch_prea(*it)) {
+            if (pim_scope_per_rank) {
+                int rank_id = it->addr_vec[int(T::Level::Rank)];
+                if (rank_has_actq(rank_id)) return false;
+                out_cmd = rank_has_open_bank(rank_id) ? get_prea_cmd<T>() : get_first_cmd(it);
+                out_is_hit = false;
+                return is_ready(out_cmd, it->addr_vec);
+            }
+            if (channel_has_actq()) return false;
+            if (channel_has_open_bank()) {
+                vector<int> dummy_vec;
+                if (!pick_channel_prea_addr(*it, dummy_vec)) return false;
+                out_cmd = get_prea_cmd<T>();
+                out_is_hit = false;
+                return true;
+            }
+            out_cmd = get_first_cmd(it);
+            out_is_hit = false;
+            return is_ready(out_cmd, it->addr_vec);
+        }
+        out_cmd = get_first_cmd(it);
+        out_is_hit = is_row_hit(it);
+        return is_ready(out_cmd, it->addr_vec);
+    }
+
+    bool has_same_mode_hit_in_q(Queue* queue) {
+        if (!queue || queue->q.empty()) return false;
+        for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
+            if (!needs_mode_switch_prea(*it) && !needs_pim_row_switch_prea(*it) && is_row_hit(it)) return true;
+        }
+        return false;
+    }
+
+    bool is_started_or_paired(const Request& r) const {
+        if (!r.is_first_command || r.first_cmd_clk >= 0) return true;
+        if (!r.is_pim_req() && !r.is_line_first_half && !turn_started_host_lines.empty()) {
+            int rt = int(r.type);
+            long line = r.addr & ~63L;
+            for (const auto& entry : turn_started_host_lines) {
+                if (entry.first == rt && entry.second == line) return true;
+            }
+        }
+        return false;
+    }
+
+    void record_started_host_line(const Request& r) {
+        if (r.is_pim_req() || !r.is_line_first_half) return;
+        int rt = int(r.type);
+        long line = r.addr & ~63L;
+        for (const auto& entry : turn_started_host_lines) {
+            if (entry.first == rt && entry.second == line) return;
+        }
+        turn_started_host_lines.push_back(make_pair(rt, line));
+    }
+
+    void prune_started_host_lines() {
+        if (turn_started_host_lines.empty()) return;
+        auto line_in_dram_qs = [&](int rt, long line) {
+            for (const auto& r : readq.q) if (!r.is_pim_req() && int(r.type) == rt && (r.addr & ~63L) == line) return true;
+            for (const auto& r : writeq.q) if (!r.is_pim_req() && int(r.type) == rt && (r.addr & ~63L) == line) return true;
+            for (const auto& r : actq.q) if (!r.is_pim_req() && int(r.type) == rt && (r.addr & ~63L) == line) return true;
+            return false;
+        };
+        for (size_t i = 0; i < turn_started_host_lines.size(); ) {
+            if (!line_in_dram_qs(turn_started_host_lines[i].first, turn_started_host_lines[i].second)) {
+                turn_started_host_lines[i] = turn_started_host_lines.back();
+                turn_started_host_lines.pop_back();
+            } else {
+                ++i;
+            }
+        }
+    }
+
+    bool find_best_req(Queue* queue, list<Request>::iterator& out_req, typename T::Command& out_cmd, bool prefer_same_mode = true,
+                       long starvation_age = -1, unsigned int blocked_rank_mask = 0, bool only_started = false, bool allow_mode_switch = true) {
+        if (!queue || queue->q.empty()) return false;
+
+        // Anti-starvation check (when enabled via starvation_age > 0)
+        unsigned int starved_mask = blocked_rank_mask;
+        if (starvation_age > 0) {
+            list<Request>::iterator oldest_starved = queue->q.end();
+            for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
+                if (only_started && !is_started_or_paired(*it)) continue;
+                int r_id = it->addr_vec[int(T::Level::Rank)];
+                if (r_id >= 0 && r_id < 32 && (blocked_rank_mask & (1u << r_id))) continue;
+                if (clk - it->arrive >= starvation_age) {
+                    if (oldest_starved == queue->q.end() || it->arrive < oldest_starved->arrive) {
+                        oldest_starved = it;
+                    }
+                }
+            }
+            if (oldest_starved != queue->q.end()) {
+                typename T::Command sc = T::Command::MAX;
+                bool shit = false;
+                if (get_mode_aware_cmd(oldest_starved, sc, shit)) {
+                    out_req = oldest_starved;
+                    out_cmd = sc;
+                    return true;
+                }
+                int s_rank = oldest_starved->addr_vec[int(T::Level::Rank)];
+                if (s_rank >= 0 && s_rank < 32) {
+                    starved_mask |= (1u << s_rank);
+                }
+            }
+        }
+
+        list<Request>::iterator best_hit = queue->q.end();
+        list<Request>::iterator best_same_mode = queue->q.end();
+        list<Request>::iterator best_switch = queue->q.end();
+        typename T::Command best_hit_cmd = T::Command::MAX;
+        typename T::Command best_same_cmd = T::Command::MAX;
+        typename T::Command best_switch_cmd = T::Command::MAX;
+
+        for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
+            if (only_started && !is_started_or_paired(*it)) continue;
+            int r_id = it->addr_vec[int(T::Level::Rank)];
+            if (r_id >= 0 && r_id < 32 && (starved_mask & (1u << r_id))) continue;
+            typename T::Command c = T::Command::MAX;
+            bool hit = false;
+            if (get_mode_aware_cmd(it, c, hit)) {
+                if (hit) {
+                    if (best_hit == queue->q.end() || it->arrive < best_hit->arrive) {
+                        best_hit = it;
+                        best_hit_cmd = c;
+                    }
+                } else if (prefer_same_mode && !needs_mode_switch_prea(*it) && !needs_pim_row_switch_prea(*it)) {
+                    if (best_same_mode == queue->q.end() || it->arrive < best_same_mode->arrive) {
+                        best_same_mode = it;
+                        best_same_cmd = c;
+                    }
+                } else {
+                    if (best_switch == queue->q.end() || it->arrive < best_switch->arrive) {
+                        best_switch = it;
+                        best_switch_cmd = c;
+                    }
+                }
+            }
+        }
+
+        if (best_hit != queue->q.end()) {
+            out_req = best_hit;
+            out_cmd = best_hit_cmd;
+            return true;
+        }
+        if (best_same_mode != queue->q.end()) {
+            out_req = best_same_mode;
+            out_cmd = best_same_cmd;
+            return true;
+        }
+        if (best_switch != queue->q.end() && allow_mode_switch) {
+            out_req = best_switch;
+            out_cmd = best_switch_cmd;
+            return true;
+        }
+        return false;
+    }
+
+    bool find_best_pim_req(Queue* queue, list<Request>::iterator& out_req, typename T::Command& out_cmd, unsigned int avoid_rank_mask = 0) {
+        if (!queue || queue->q.empty()) return false;
+        list<Request>::iterator best_hit = queue->q.end();
+        list<Request>::iterator best_other = queue->q.end();
+        typename T::Command best_hit_cmd = T::Command::MAX;
+        typename T::Command best_other_cmd = T::Command::MAX;
+        for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
+            if (!it->is_pim_req()) continue;
+            if (!pim_scope_per_rank && channel_switch_in_progress && (it->is_pim_req() != channel_switch_target_pim)) continue;
+            int r_id = it->addr_vec[int(T::Level::Rank)];
+            if (r_id >= 0 && r_id < 32 && (avoid_rank_mask & (1u << r_id))) continue;
+            typename T::Command c = T::Command::MAX;
+            bool hit = false;
+            if (get_mode_aware_cmd(it, c, hit)) {
+                if (hit) {
+                    if (best_hit == queue->q.end() || it->arrive < best_hit->arrive) {
+                        best_hit = it; best_hit_cmd = c;
+                    }
+                } else {
+                    if (best_other == queue->q.end() || it->arrive < best_other->arrive) {
+                        best_other = it; best_other_cmd = c;
+                    }
+                }
+            }
+        }
+        if (best_hit != queue->q.end()) { out_req = best_hit; out_cmd = best_hit_cmd; return true; }
+        if (best_other != queue->q.end()) { out_req = best_other; out_cmd = best_other_cmd; return true; }
+        return false;
+    }
+
+    unsigned int queue_rank_mask(Queue* queue) const {
+        unsigned int mask = 0;
+        if (!queue) return mask;
+        for (const auto& r : queue->q) {
+            int r_id = r.addr_vec[int(T::Level::Rank)];
+            if (r_id >= 0 && r_id < 32) {
+                mask |= (1u << r_id);
+            }
+        }
+        return mask;
+    }
+
+    bool find_safe_no_prea_req(Queue* queue, list<Request>::iterator& out_req, typename T::Command& out_cmd,
+                               bool require_hit = false, int avoid_bg = -1, unsigned int avoid_rank_mask = 0) {
+        if (!queue || queue->q.empty()) return false;
+        if (!pim_scope_per_rank && channel_switch_in_progress) return false;
 
         list<Request>::iterator best_hit = queue->q.end();
         list<Request>::iterator best_other = queue->q.end();
@@ -283,18 +756,26 @@ public:
         typename T::Command best_other_cmd = T::Command::MAX;
 
         for (auto it = queue->q.begin(); it != queue->q.end(); ++it) {
+            if (needs_mode_switch_prea(*it) || needs_pim_row_switch_prea(*it)) continue;
+            int r_id = it->addr_vec[int(T::Level::Rank)];
+            int bg_id = it->addr_vec[int(T::Level::Bank)] / 4;
+            bool rank_avoided = (r_id >= 0 && r_id < 32) ? ((avoid_rank_mask & (1u << r_id)) != 0) : false;
+            if (rank_avoided && (avoid_bg < 0 || bg_id == avoid_bg)) continue;
+
             typename T::Command c = get_first_cmd(it);
-            if (is_ready(c, it->addr_vec)) {
-                if (is_row_hit(it)) {
-                    if (best_hit == queue->q.end() || it->arrive < best_hit->arrive) {
-                        best_hit = it;
-                        best_hit_cmd = c;
-                    }
-                } else {
-                    if (best_other == queue->q.end() || it->arrive < best_other->arrive) {
-                        best_other = it;
-                        best_other_cmd = c;
-                    }
+            if (!is_ready(c, it->addr_vec)) continue;
+            bool hit = is_row_hit(it);
+            if (require_hit && !hit) continue;
+
+            if (hit) {
+                if (best_hit == queue->q.end() || it->arrive < best_hit->arrive) {
+                    best_hit = it;
+                    best_hit_cmd = c;
+                }
+            } else {
+                if (best_other == queue->q.end() || it->arrive < best_other->arrive) {
+                    best_other = it;
+                    best_other_cmd = c;
                 }
             }
         }
@@ -439,6 +920,16 @@ public:
             .desc("The average memory latency cycles (in memory time domain) per PIM read request in this channel")
             .precision(6)
             ;
+        pim_exec_latency_sum
+            .name("pim_exec_latency_sum_"+to_string(channel->id))
+            .desc("The DRAM execution latency sum (from first issued DRAM command) for PIM read requests per channel")
+            .precision(0)
+            ;
+        pim_exec_latency_avg
+            .name("pim_exec_latency_avg_"+to_string(channel->id))
+            .desc("The average DRAM execution latency (from first issued DRAM command) per PIM read request per channel")
+            .precision(6)
+            ;
         host_lat_cnt
             .name("host_read_lat_count_"+to_string(channel->id))
             .desc("Number of host read requests included in read_latency_sum in this channel")
@@ -551,9 +1042,49 @@ public:
             .desc("Total host requests served per channel")
             .precision(0)
             ;
+        act_count
+            .name("act_count_" + to_string(channel->id))
+            .desc("Total host ACT commands issued per channel")
+            .precision(0)
+            ;
+        pim_act_count
+            .name("pim_act_count_" + to_string(channel->id))
+            .desc("Total PIM-ACT commands issued per channel")
+            .precision(0)
+            ;
+        pre_count
+            .name("pre_count_" + to_string(channel->id))
+            .desc("Total per-bank PRE commands issued per channel")
+            .precision(0)
+            ;
         prea_count
             .name("prea_count_" + to_string(channel->id))
-            .desc("Total PREA commands issued per channel")
+            .desc("Total Host<->PIM mode-switch PREA commands issued per channel")
+            .precision(0)
+            ;
+        pim_row_prea_count
+            .name("pim_row_prea_count_" + to_string(channel->id))
+            .desc("Total PIM 64-col row-boundary PREA commands issued per channel")
+            .precision(0)
+            ;
+        refresh_prea_count
+            .name("refresh_prea_count_" + to_string(channel->id))
+            .desc("Total auto-refresh PREA commands issued via otherq per channel")
+            .precision(0)
+            ;
+        rd_count
+            .name("rd_count_" + to_string(channel->id))
+            .desc("Total CAS RD/RDA commands issued per channel")
+            .precision(0)
+            ;
+        wr_count
+            .name("wr_count_" + to_string(channel->id))
+            .desc("Total CAS WR/WRA commands issued per channel")
+            .precision(0)
+            ;
+        prea_stall_cycles
+            .name("prea_stall_cycles_" + to_string(channel->id))
+            .desc("DRAM cycles stalled on Host<->PIM or PIM-row PREA turnaround")
             .precision(0)
             ;
         pim_start_ticks
@@ -568,9 +1099,163 @@ public:
             ;
         pim_completed
             .name("pim_completed_" + to_string(channel->id))
-            .desc("Whether channel completed all PIM work (1=yes, 0=no)")
+            .desc("Whether channel completed Job 0 SLA PIM work (1=yes, 0=no)")
             .precision(0)
             ;
+        pim_jobs_done
+            .name("pim_jobs_done_" + to_string(channel->id))
+            .desc("Total PIM jobs completed per channel")
+            .precision(0)
+            ;
+        pim_max_job_ticks
+            .name("pim_max_job_ticks_" + to_string(channel->id))
+            .desc("Maximum duration (DRAM ticks) across streamed PIM jobs per channel")
+            .precision(0)
+            ;
+        pim_steady_mean_ticks
+            .name("pim_steady_mean_ticks_" + to_string(channel->id))
+            .desc("Mean duration (DRAM ticks) across steady-state PIM jobs (jobs >= 1; falls back to Job 0 if single-job)")
+            .precision(0)
+            ;
+        pim_missed_jobs
+            .name("pim_missed_jobs_" + to_string(channel->id))
+            .desc("Number of streamed PIM jobs exceeding pim_target_time per channel")
+            .precision(0)
+            ;
+        eblc_blp_bypasses
+            .name("eblc_blp_bypasses_" + to_string(channel->id))
+            .desc("E-BLC non-PREA BLP host-hit bypasses during PIM turns")
+            .precision(0)
+            ;
+        eblc_quota_lends
+            .name("eblc_quota_lends_" + to_string(channel->id))
+            .desc("E-BLC turn yields or extensions with elastic quota lending")
+            .precision(0)
+            ;
+        eblc_lent_granted_bursts
+            .name("eblc_lent_granted_bursts_" + to_string(channel->id))
+            .desc("Total E-BLC lent host bursts granted per channel")
+            .precision(0)
+            ;
+        eblc_lent_consumed_bursts
+            .name("eblc_lent_consumed_bursts_" + to_string(channel->id))
+            .desc("Total E-BLC lent host bursts consumed past base N_limit per channel")
+            .precision(0)
+            ;
+        host_turns_count
+            .name("host_turns_count_" + to_string(channel->id))
+            .desc("Completed BLC host turns per channel")
+            .precision(0)
+            ;
+        pim_turns_count
+            .name("pim_turns_count_" + to_string(channel->id))
+            .desc("Completed BLC PIM turns per channel")
+            .precision(0)
+            ;
+        host_turn_bursts_sum
+            .name("host_turn_bursts_sum_" + to_string(channel->id))
+            .desc("Sum of 32B host bursts served across completed BLC host turns per channel")
+            .precision(0)
+            ;
+        host_turn_lines_sum
+            .name("host_turn_lines_sum_" + to_string(channel->id))
+            .desc("Sum of 64B host lines served across completed BLC host turns per channel")
+            .precision(0)
+            ;
+        pim_turn_reqs_sum
+            .name("pim_turn_reqs_sum_" + to_string(channel->id))
+            .desc("Sum of PIM requests served across completed BLC PIM turns per channel")
+            .precision(0)
+            ;
+        host_turn_len_hist
+            .init(6)
+            .name("host_turn_len_hist_" + to_string(channel->id))
+            .desc("BLC host turn length histogram in 32B bursts [<=16,17-32,33-64,65-96,97-128,>128]")
+            .precision(0)
+            ;
+        pim_turn_len_hist
+            .init(6)
+            .name("pim_turn_len_hist_" + to_string(channel->id))
+            .desc("BLC PIM turn length histogram in 32B reqs [<=16,17-32,33-64,65-96,97-128,>128]")
+            .precision(0)
+            ;
+        pim_win_host_requests
+            .name("pim_win_host_requests_" + to_string(channel->id))
+            .desc("Host requests served per channel within [pim_start, pim_done]")
+            .precision(0)
+            ;
+        pim_win_host_read_bytes
+            .name("pim_win_host_read_bytes_" + to_string(channel->id))
+            .desc("Host read bytes per channel within [pim_start, pim_done]")
+            .precision(0)
+            ;
+        pim_win_host_write_bytes
+            .name("pim_win_host_write_bytes_" + to_string(channel->id))
+            .desc("Host write bytes per channel within [pim_start, pim_done]")
+            .precision(0)
+            ;
+        pim_win_prea_count
+            .name("pim_win_prea_count_" + to_string(channel->id))
+            .desc("Mode-switch PREAs per channel within [pim_start, pim_done]")
+            .precision(0)
+            ;
+        pim_win_refresh_prea_count
+            .name("pim_win_refresh_prea_count_" + to_string(channel->id))
+            .desc("Refresh PREAs per channel within [pim_start, pim_done]")
+            .precision(0)
+            ;
+        pim_win_done_dram_cycles
+            .name("pim_win_done_dram_cycles_" + to_string(channel->id))
+            .desc("Post-warmup DRAM cycles on this channel up to PIM completion")
+            .precision(0)
+            ;
+        pim_steady_win_host_requests
+            .name("pim_steady_win_host_requests_" + to_string(channel->id))
+            .desc("Host requests served per channel during steady-state active PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        pim_steady_win_host_read_bytes
+            .name("pim_steady_win_host_read_bytes_" + to_string(channel->id))
+            .desc("Host read bytes per channel during steady-state active PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        pim_steady_win_host_write_bytes
+            .name("pim_steady_win_host_write_bytes_" + to_string(channel->id))
+            .desc("Host write bytes per channel during steady-state active PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        pim_steady_win_dram_cycles
+            .name("pim_steady_win_dram_cycles_" + to_string(channel->id))
+            .desc("Active PIM DRAM cycles per channel during steady-state PIM jobs (jobs >= 1)")
+            .precision(0)
+            ;
+        iso_tgt_host_read_bytes
+            .name("iso_tgt_host_read_bytes_" + to_string(channel->id))
+            .desc("Host read bytes per channel at iso-target cycle")
+            .precision(0)
+            ;
+        iso_tgt_host_write_bytes
+            .name("iso_tgt_host_write_bytes_" + to_string(channel->id))
+            .desc("Host write bytes per channel at iso-target cycle")
+            .precision(0)
+            ;
+        iso_tgt_host_requests
+            .name("iso_tgt_host_requests_" + to_string(channel->id))
+            .desc("Host requests served per channel at iso-target cycle")
+            .precision(0)
+            ;
+        iso_tgt_prea_count
+            .name("iso_tgt_prea_count_" + to_string(channel->id))
+            .desc("Mode-switch PREAs per channel at iso-target cycle")
+            .precision(0)
+            ;
+        for (long t = 50000; t <= 3000000; t += 50000) {
+            unique_ptr<ScalarStat> st(new ScalarStat());
+            st->name("win_chk_host_bytes_" + to_string(channel->id) + "_" + to_string(t))
+              .desc("Cumulative host bytes on channel at post-warmup DRAM cycle checkpoint")
+              .precision(0);
+            win_chk_host_bytes.push_back(std::move(st));
+        }
 
         readq.max = 64;
         writeq.max = 64;
@@ -613,12 +1298,60 @@ public:
         if (configs["blc_step"] != "") {
             blc_step = max(1, stoi(configs["blc_step"]));
         }
+        if (configs["batch_size"] != "") {
+            batch_size = max(1, stoi(configs["batch_size"]));
+        }
+        bool stream_cfg = (configs["pim_streaming"] == "true" || configs["pim_streaming"] == "on" || configs["pim_streaming"] == "1");
+        pim_streaming = stream_cfg && !configs.is_pim_only();
+        if (configs["pim_duty_cycle"] != "") {
+            pim_duty_cycle = max(0.01, min(1.0, stod(configs["pim_duty_cycle"])));
+        }
+        if (configs["pim_readq_cap"] != "") {
+            pim_readq_cap = max(0.0, min(1.0, stod(configs["pim_readq_cap"])));
+        }
+        auto parse_flag = [&](const string& k) {
+            const string v = configs[k];
+            return (v == "on" || v == "true" || v == "1");
+        };
+        if (policy_type == PolicyType::E_BLC) {
+            eblc_lending = parse_flag("eblc_lending");
+            eblc_blp = parse_flag("eblc_blp");
+            eblc_qos = parse_flag("eblc_qos");
+            eblc_prea_look = parse_flag("eblc_prea_look");
+        }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
+        turn_base_N = N_limit;
+        string scope_str = configs["pim_scope"];
+        if (scope_str == "rank") {
+            pim_scope_per_rank = true;
+        } else if (scope_str == "eblc_rank") {
+            pim_scope_per_rank = (policy_type == PolicyType::E_BLC);
+        } else {
+            pim_scope_per_rank = false;
+        }
         // Gate 1 evidence: print the quota parameters actually in force for this channel
-        printf("[BLC-CONFIG] ch=%d policy=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g\n",
-               (int)channel->id, pol_str.c_str(), (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
-               (int)blc_step, (double)blc_lambda);
+        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g rq_cap=%g eblc_flags=%d,%d,%d,%d\n",
+               (int)channel->id, pol_str.c_str(), pim_scope_per_rank ? "rank" : "channel",
+               (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
+               (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle,
+               (double)pim_readq_cap, (int)eblc_lending, (int)eblc_blp, (int)eblc_qos, (int)eblc_prea_look);
+
+        int init_ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
+        int init_banks = channel->spec->org_entry.count[int(T::Level::Bank)];
+        int eff_ranks = init_ranks > 0 ? init_ranks : 1;
+        int eff_banks = init_banks > 0 ? init_banks : 1;
+        channel_in_pim_mode = false;
+        channel_active_pim_row = -1;
+        channel_switch_in_progress = false;
+        channel_switch_target_pim = false;
+        rank_in_pim_mode.assign(eff_ranks, false);
+        bg_in_pim_mode.assign(eff_ranks * 4, false);
+        rank_active_pim_row.assign(eff_ranks, -1);
+        bank_pim_cas_ready.assign(eff_ranks, vector<long>(eff_banks, 0));
+        if (channel->spec->speed_entry.nREFI > 0) {
+            ref_interval = channel->spec->speed_entry.nREFI;
+        }
 
         if (pim_enabled) {
             long work = 65536;
@@ -628,7 +1361,8 @@ public:
             effective_target_T = (long)(0.90 * target_time_T);
             int ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
             int banks = channel->spec->org_entry.count[int(T::Level::Bank)];
-            pim_gen.init(channel->id, ranks, banks, 64, total_pim_work);
+            int num_rows = channel->spec->org_entry.count[int(T::Level::Row)];
+            pim_gen.init(channel->id, ranks, banks, 64, total_pim_work, num_rows, pim_streaming);
         }
     }
 
@@ -648,19 +1382,48 @@ public:
       long p_cnt = pim_lat_cnt.value();
       read_latency_avg = h_cnt ? read_latency_sum.value() / h_cnt : 0;   // host reads only
       pim_latency_avg = p_cnt ? pim_latency_sum.value() / p_cnt : 0;
+      pim_exec_latency_avg = p_cnt ? pim_exec_latency_sum.value() / p_cnt : 0;
       req_queue_length_avg = req_queue_length_sum.value() / dram_cycles;
       read_req_queue_length_avg = read_req_queue_length_sum.value() / dram_cycles;
       write_req_queue_length_avg = write_req_queue_length_sum.value() / dram_cycles;
+      if (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC) {
+          record_host_turn_end();
+          record_pim_turn_end();
+      }
       if (!N_timeline.empty()) {
-          string fname = "results/atblc_N_timeline_ch" + to_string(channel->id) + ".csv";
+          string pol_tag = (policy_type == PolicyType::E_BLC) ? "eblc" : "atblc";
+          string fname = "results/" + pol_tag + "_N_timeline_ch" + to_string(channel->id) + ".csv";
           ofstream n_out(fname);
           if (n_out.is_open()) {
-              n_out << "cycle,N_limit\n";
-              for (auto& p : N_timeline) {
-                  n_out << p.first << "," << p.second << "\n";
+              n_out << "cycle,base_N,lent_quota,effective_N,last_epoch_delta,host_util,pim_issued,pim_remaining,elapsed,recent_rate,slack\n";
+              for (const auto& s : N_timeline) {
+                  n_out << s.cycle << "," << s.base_N << "," << s.lent_quota << ","
+                        << s.effective_N << "," << s.delta << "," << s.host_util << ","
+                        << s.pim_issued << "," << s.pim_remaining << "," << s.elapsed << ","
+                        << s.recent_rate << "," << s.slack << "\n";
               }
               n_out.close();
           }
+      }
+      if (pim_enabled && pim_t0 >= 0 && pim_job_work_completed > 0) {
+          long cur_start = (pim_job_start_clk >= 0) ? pim_job_start_clk : pim_t0;
+          long elapsed_cur = max(0L, clk - cur_start);
+          if (elapsed_cur > max_job_ticks_val) {
+              max_job_ticks_val = elapsed_cur;
+              pim_max_job_ticks = max_job_ticks_val;
+          }
+          if (target_time_T > 0 && elapsed_cur > target_time_T) {
+              ++pim_missed_jobs;
+          }
+      }
+      if (pim_enabled && !pim_win_channel_captured) {
+          pim_win_channel_captured = true;
+          pim_win_host_requests = host_requests_served.value();
+          pim_win_host_read_bytes = read_transaction_bytes.value();
+          pim_win_host_write_bytes = write_transaction_bytes.value();
+          pim_win_prea_count = prea_count.value();
+          pim_win_refresh_prea_count = refresh_prea_count.value();
+          pim_win_done_dram_cycles = dram_cycles;
       }
       // call finish function of each channel
       channel->finish(dram_cycles);
@@ -689,7 +1452,7 @@ public:
         // shortcut for read requests, if a write to same addr exists
         // necessary for coherence
         if (req.type == Request::Type::READ && find_if(writeq.q.begin(), writeq.q.end(),
-                [req](Request& wreq){ return req.addr == wreq.addr;}) != writeq.q.end()){
+                [req](Request& wreq){ return req.addr == wreq.addr && req.coreid == wreq.coreid;}) != writeq.q.end()){
             req.depart = clk + 1;
             pending.push_back(req);
             readq.q.pop_back();
@@ -703,27 +1466,188 @@ public:
         return queue.size() + n <= queue.max;
     }
 
+    void record_pim_completion() {
+        pim_requests_served++;
+        pim_gen.pim_work_completed++;
+        pim_job_work_completed++;
+        epoch_pim_served++;
+        if (pim_job_work_completed >= total_pim_work) {
+            long job_start = (pim_job_start_clk >= 0) ? pim_job_start_clk : pim_t0;
+            long job_dur = (job_start >= 0) ? max(0L, clk - job_start) : 0L;
+            if (job_dur > max_job_ticks_val) {
+                max_job_ticks_val = job_dur;
+                pim_max_job_ticks = max_job_ticks_val;
+            }
+            if (target_time_T > 0 && job_dur > target_time_T) {
+                ++pim_missed_jobs;
+            }
+            if (pim_jobs_done.value() == 0) {
+                pim_steady_mean_ticks = job_dur;
+            } else {
+                pim_steady_ticks_sum += job_dur;
+                pim_steady_jobs_cnt++;
+                pim_steady_mean_ticks = pim_steady_ticks_sum / pim_steady_jobs_cnt;
+            }
+            if (pim_completed.value() == 0) {
+                pim_done_ticks += job_dur;
+                ++pim_completed;
+                if (!pim_win_channel_captured) {
+                    pim_win_channel_captured = true;
+                    pim_win_host_requests = host_requests_served.value();
+                    pim_win_host_read_bytes = read_transaction_bytes.value();
+                    pim_win_host_write_bytes = write_transaction_bytes.value();
+                    pim_win_prea_count = prea_count.value();
+                    pim_win_refresh_prea_count = refresh_prea_count.value();
+                    pim_win_done_dram_cycles = clk - post_warmup_start_clk;
+                }
+            }
+            ++pim_jobs_done;
+            pim_job_work_completed = 0;
+            pim_job_work_issued = 0;
+            if (pim_streaming) {
+                long period = (pim_duty_cycle > 0.0 && target_time_T > 0)
+                    ? (long)llround((double)target_time_T / pim_duty_cycle)
+                    : 0L;
+                next_pim_job_release_clk = (period > 0) ? max(clk, job_start + period) : clk;
+                if (next_pim_job_release_clk > clk) {
+                    pim_job_paused = true;
+                    if (tb_pim_turn) record_pim_turn_end();
+                    tb_pim_turn = false;
+                } else {
+                    pim_job_paused = false;
+                    pim_job_work_generated = 0;
+                    pim_job_start_clk = clk;
+                    last_ref_epoch = clk;
+                    prev_epoch_clk = clk;
+                    prev_epoch_pim_issued = 0;
+                    last_epoch_delta = 0.0;
+                    epoch_host_served = 0;
+                    epoch_host_budget = 0;
+                    epoch_pim_served = 0;
+                }
+            } else {
+                pim_job_paused = true;
+                if (tb_pim_turn) record_pim_turn_end();
+                tb_pim_turn = false;
+            }
+        }
+    }
+
     void tick()
     {
         clk++;
+        if (warmup_complete && !post_warmup_reset_done) {
+            post_warmup_reset_done = true;
+            post_warmup_start_clk = clk - 1;
+            channel_in_pim_mode = false;
+            channel_active_pim_row = -1;
+            channel_switch_in_progress = false;
+            channel_switch_target_pim = false;
+            fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), false);
+            fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), false);
+            pim_win_channel_captured = false;
+            iso_tgt_channel_captured = false;
+            tb_pim_turn = true;
+            consecutive_pim = 0;
+            consecutive_host = 0;
+            eblc_elastic_quota = 0;
+            turn_base_N = N_limit;
+            epoch_host_served = 0;
+            epoch_host_budget = 0;
+            epoch_pim_served = 0;
+            pim_job_work_completed = 0;
+            pim_job_work_generated = 0;
+            pim_job_work_issued = 0;
+            pim_job_start_clk = clk;
+            last_ref_epoch = clk;
+            prev_epoch_clk = clk;
+            prev_epoch_pim_issued = 0;
+            cur_host_turn_bursts = 0;
+            cur_host_turn_lines = 0;
+            cur_pim_turn_reqs = 0;
+            next_pim_job_release_clk = 0;
+            pim_job_paused = false;
+            pim_resume_pending = false;
+            turn_started_host_lines.clear();
+            max_job_ticks_val = 0;
+            pim_steady_ticks_sum = 0;
+            pim_steady_jobs_cnt = 0;
+            last_mode_or_pim_prea_clk = -10000;
+            last_epoch_delta = 0.0;
+            current_batch_id = 0;
+            batch_remaining = 0;
+            N_timeline.clear();
+        }
         req_queue_length_sum += readq.size() + writeq.size() + pending.size() + pim_q.size();
         read_req_queue_length_sum += readq.size() + pending.size();
         write_req_queue_length_sum += writeq.size();
 
-        /*** 0. PIM request generator ***/
-        if (pim_enabled && warmup_complete && pim_gen.can_issue_micro()) {
-            // Shared queue (readq) for FR-FCFS/BATCH; dedicated pim_q for Balancers
-            Queue& target_q = (policy_type == PolicyType::FR_FCFS || policy_type == PolicyType::BATCH)
-                ? readq : pim_q;
-            if (target_q.size() < target_q.max) {
-                if (pim_t0 < 0) {
-                    pim_t0 = clk;
-                    pim_start_ticks += clk;
+        /*** 0. PIM request generator (periodic token-style release or single job) ***/
+        if (pim_enabled && warmup_complete) {
+            if (pim_job_paused && pim_streaming && clk >= next_pim_job_release_clk) {
+                pim_job_paused = false;
+                pim_job_work_generated = 0;
+                pim_job_work_issued = 0;
+                pim_job_start_clk = clk;
+                last_ref_epoch = clk;
+                prev_epoch_clk = clk;
+                prev_epoch_pim_issued = 0;
+                last_epoch_delta = 0.0;
+                epoch_host_served = 0;
+                epoch_host_budget = 0;
+                epoch_pim_served = 0;
+                consecutive_pim = 0;
+                consecutive_host = 0;
+                eblc_elastic_quota = 0;
+                if (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC) {
+                    bool any_host_started = !turn_started_host_lines.empty();
+                    if (!any_host_started) {
+                        for (const auto& r : actq.q) if (!r.is_pim_req()) { any_host_started = true; break; }
+                    }
+                    if (!any_host_started) {
+                        for (const auto& r : readq.q) if (!r.is_pim_req() && (!r.is_first_command || r.first_cmd_clk >= 0)) { any_host_started = true; break; }
+                    }
+                    if (!any_host_started) {
+                        for (const auto& r : writeq.q) if (!r.is_pim_req() && (!r.is_first_command || r.first_cmd_clk >= 0)) { any_host_started = true; break; }
+                    }
+                    if (!any_host_started) {
+                        record_host_turn_end();
+                        tb_pim_turn = true;
+                        pim_resume_pending = false;
+                        turn_started_host_lines.clear();
+                    } else {
+                        pim_resume_pending = true;
+                    }
                 }
-                Request preq = pim_gen.generate_micro_request(clk);
-                preq.type = Request::Type::PIM_READ;
-                preq.arrive = clk;
-                target_q.q.push_back(preq);
+            }
+            if (!pim_job_paused && pim_job_work_generated < total_pim_work && pim_gen.can_issue_micro()) {
+                // Shared queue (readq) for FR-FCFS/BATCH (configurable PIM share cap, default 50%); dedicated pim_q for Balancers
+                bool is_shared_q = (policy_type == PolicyType::FR_FCFS || policy_type == PolicyType::BATCH);
+                Queue& target_q = is_shared_q ? readq : pim_q;
+                bool can_push = (target_q.size() < target_q.max);
+                if (can_push && is_shared_q) {
+                    int pim_in_readq = 0;
+                    for (const auto& qr : readq.q) {
+                        if (qr.is_pim_req()) pim_in_readq++;
+                    }
+                    int max_pim_in_readq = (int)llround((double)readq.max * pim_readq_cap);
+                    can_push = (pim_in_readq < max_pim_in_readq);
+                }
+                if (can_push) {
+                    if (pim_t0 < 0) {
+                        pim_t0 = clk;
+                        pim_start_ticks += clk;
+                        pim_job_start_clk = clk;
+                        last_ref_epoch = clk;
+                        prev_epoch_clk = clk;
+                        prev_epoch_pim_issued = 0;
+                    }
+                    Request preq = pim_gen.generate_micro_request(clk);
+                    preq.type = Request::Type::PIM_READ;
+                    preq.arrive = clk;
+                    target_q.q.push_back(preq);
+                    pim_job_work_generated++;
+                }
             }
         }
 
@@ -732,64 +1656,96 @@ public:
             Request& req = pending[0];
             if (req.depart <= clk) {
                 if (req.depart - req.arrive > 1) { // this request really accessed a row
-                  if (req.is_pim_req()) { pim_latency_sum += req.depart - req.arrive; ++pim_lat_cnt; }
+                  if (req.is_pim_req()) {
+                      pim_latency_sum += req.depart - req.arrive;
+                      pim_exec_latency_sum += (req.first_cmd_clk >= 0 ? (req.depart - req.first_cmd_clk) : (req.depart - req.arrive));
+                      ++pim_lat_cnt;
+                  }
                   else { read_latency_sum += req.depart - req.arrive; ++host_lat_cnt; }
                   channel->update_serving_requests(
                       req.addr_vec.data(), -1, clk);
                 }
                 if (req.is_pim_req()) {
-                    pim_requests_served++;
-                    pim_gen.pim_work_completed++;
-                    if (pim_gen.pim_work_completed == total_pim_work && pim_completed.value() == 0) {
-                        pim_done_ticks += (clk - pim_t0);   // +=, because the stat is 0 after the warmup reset
-                        ++pim_completed;
-                    }
+                    record_pim_completion();
                 }
                 req.callback(req);
                 pending.pop_front();
             }
         }
 
+        if (warmup_complete && pim_enabled && pim_t0 >= 0 && !pim_job_paused &&
+            (pim_streaming || pim_gen.pim_work_completed < total_pim_work) && pim_jobs_done.value() >= 1) {
+            pim_steady_win_dram_cycles++;
+        }
+        if (warmup_complete) {
+            long pw_cyc = clk - post_warmup_start_clk;
+            if (target_time_T > 0 && !iso_tgt_channel_captured && pw_cyc >= target_time_T) {
+                iso_tgt_channel_captured = true;
+                iso_tgt_host_read_bytes = read_transaction_bytes.value();
+                iso_tgt_host_write_bytes = write_transaction_bytes.value();
+                iso_tgt_host_requests = host_requests_served.value();
+                iso_tgt_prea_count = prea_count.value();
+            }
+            if (pw_cyc > 0 && pw_cyc <= 3000000 && (pw_cyc % 50000) == 0) {
+                size_t idx = (size_t)(pw_cyc / 50000) - 1;
+                if (idx < win_chk_host_bytes.size()) {
+                    *(win_chk_host_bytes[idx]) = read_transaction_bytes.value() + write_transaction_bytes.value();
+                }
+            }
+        }
+
         /*** 2. Refresh scheduler & AT-BLC epoch ***/
         refresh->tick_ref();
 
-        if (warmup_complete && (policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC)) {
-            if (pim_start_clk < 0) {
-                pim_start_clk = clk;
+        if (warmup_complete && (policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC) &&
+            !pim_job_paused && (pim_streaming || pim_gen.pim_work_completed < total_pim_work)) {
+            if (pim_job_start_clk < 0) {
+                pim_job_start_clk = clk;
                 last_ref_epoch = clk;
             }
             if (clk - last_ref_epoch >= ref_interval) {
+                long prev_t = (prev_epoch_clk >= 0) ? prev_epoch_clk : pim_job_start_clk;
+                long epoch_dt = max(1L, clk - prev_t);
                 last_ref_epoch = clk;
-                long active_pim_cycles = clk - pim_start_clk;
-                if (active_pim_cycles > 0 && effective_target_T > 0 && total_pim_work > 0) {
+                long elapsed_in_job = max(1L, clk - pim_job_start_clk);
+                if (effective_target_T > 0 && total_pim_work > 0) {
+                    // ComPASS Sec 5.4 Eq. (1)-(2): current job issued progress rate vs target rate (0.90*T)
+                    double current_rate = (double)pim_job_work_issued / (double)elapsed_in_job;
                     double expected_rate = (double)total_pim_work / (double)effective_target_T;
-                    double current_rate = (double)pim_gen.pim_work_completed / (double)active_pim_cycles;
-                    double delta = (current_rate - expected_rate) / expected_rate;
+                    double delta = (expected_rate > 0.0) ? ((current_rate - expected_rate) / expected_rate) : 1.0;
+                    last_epoch_delta = delta;
 
-                    double host_util = (double)epoch_host_served / (double)max(1L, (long)N_limit);
+                    long active_budget = epoch_host_budget + (tb_pim_turn ? 0L : (long)consecutive_host);
+                    double host_util = (double)epoch_host_served / (double)max(1L, active_budget);
                     epoch_host_served = 0;
-
-                    // Proportional step: scale with magnitude of delta, clamped to [4, 32]
-                    int dynamic_step = max(4, min(32, (int)(fabs(delta) * 100)));
+                    epoch_host_budget = 0;
+                    epoch_pim_served = 0;
 
                     if (delta > blc_lambda && host_util > 0.50) {
-                        N_limit = min(N_max, N_limit + dynamic_step);
-                        // Adaptive Target Margin: when PIM progress is comfortably ahead,
-                        // relax effective target from 0.90*T towards 0.95*T to yield more turns to the host
-                        if (delta > 0.05 && effective_target_T < (long)(0.95 * target_time_T)) {
-                            effective_target_T = (long)(0.95 * target_time_T);
-                        }
+                        N_limit = min(N_max, N_limit + blc_step);
                     } else if (delta < -blc_lambda) {
-                        N_limit = max(N_min, N_limit - dynamic_step);
-                        // Tighten back to conservative 90% margin if PIM falls behind schedule
-                        effective_target_T = (long)(0.90 * target_time_T);
+                        N_limit = max(N_min, N_limit - blc_step);
                     }
-                    if (pim_gen.pim_work_completed >= total_pim_work) {
-                        N_limit = N_max;
-                        tb_pim_turn = false;
-                    }
-                    N_timeline.push_back(make_pair(clk, N_limit));
-                    }
+
+                    // Log hardware-simple slack inputs for Section 4 analysis (unused in Section 3 control)
+                    long pim_rem = max(0L, total_pim_work - pim_job_work_issued);
+                    long d_issued = max(0L, pim_job_work_issued - prev_epoch_pim_issued);
+                    double recent_rate = (double)d_issued / (double)epoch_dt;
+                    double fallback_ticks_per_req = (effective_target_T > 0 && total_pim_work > 0)
+                        ? ((double)effective_target_T / (double)total_pim_work)
+                        : 10.68;
+                    double predicted_rem = (recent_rate > 1e-9) ? ((double)pim_rem / recent_rate) : ((double)pim_rem * fallback_ticks_per_req);
+                    double predicted_comp = (double)elapsed_in_job + predicted_rem;
+                    double slack = (target_time_T > 0) ? ((double)target_time_T - predicted_comp) : 0.0;
+                    prev_epoch_clk = clk;
+                    prev_epoch_pim_issued = pim_job_work_issued;
+
+                    int lent_now = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
+                    N_timeline.push_back(TimelineSample{
+                        clk, N_limit, lent_now, N_limit + lent_now,
+                        delta, host_util, pim_job_work_issued, pim_rem, elapsed_in_job, recent_rate, slack
+                    });
+                }
             }
         }
 
@@ -835,41 +1791,145 @@ public:
             }
         }
 
-        // Scheduling policies:
+        // Scheduling policies (force identical FR-FCFS host-only state during warmup):
+        prune_started_host_lines();
+        bool is_blp_bypass_cmd = false;
         if (!is_valid_req) {
             Queue* hostq = !write_mode ? &readq : &writeq;
+            Queue* altq = (hostq == &readq) ? &writeq : &readq;
+            auto has_started_host_in_q = [&](Queue* q) {
+                for (const auto& r : q->q) {
+                    if (!r.is_pim_req() && is_started_or_paired(r)) return true;
+                }
+                return false;
+            };
+            auto has_started_host_any = [&]() {
+                for (const auto& r : actq.q) {
+                    if (!r.is_pim_req()) return true;
+                }
+                return has_started_host_in_q(&readq) || has_started_host_in_q(&writeq);
+            };
+            auto has_started_pim_in_q = [&](Queue* q) {
+                for (const auto& r : q->q) {
+                    if (r.is_pim_req() && (!r.is_first_command || r.first_cmd_clk >= 0)) return true;
+                }
+                return false;
+            };
+            auto has_started_pim_any = [&]() {
+                for (const auto& r : actq.q) {
+                    if (r.is_pim_req()) return true;
+                }
+                return has_started_pim_in_q(&pim_q);
+            };
+            auto count_host_in_flight = [&]() {
+                // Count in-flight/paired 32B host bursts so (consecutive_host + in_flight_host) aligns 1:1 with P_limit bursts
+                int cnt = 0;
+                for (const auto& r : readq.q) {
+                    if (!r.is_pim_req() && !r.is_blp_bypass && is_started_or_paired(r)) cnt++;
+                }
+                for (const auto& r : writeq.q) {
+                    if (!r.is_pim_req() && !r.is_blp_bypass && is_started_or_paired(r)) cnt++;
+                }
+                for (const auto& r : actq.q) {
+                    if (!r.is_pim_req() && !r.is_blp_bypass) cnt++;
+                }
+                return cnt;
+            };
+            auto ready_host_rank_mask = [&](Queue* q, bool allow_sw) {
+                unsigned int mask = 0;
+                for (const auto& r : actq.q) {
+                    if (!r.is_pim_req()) {
+                        int r_id = r.addr_vec[int(T::Level::Rank)];
+                        if (r_id >= 0 && r_id < 32) mask |= (1u << r_id);
+                    }
+                }
+                if (q && !q->q.empty()) {
+                    for (auto it = q->q.begin(); it != q->q.end(); ++it) {
+                        if (it->is_pim_req()) continue;
+                        if (!allow_sw && (needs_mode_switch_prea(*it) || needs_pim_row_switch_prea(*it))) continue;
+                        typename T::Command hc = T::Command::MAX;
+                        bool hhit = false;
+                        if (get_mode_aware_cmd(it, hc, hhit)) {
+                            int r_id = it->addr_vec[int(T::Level::Rank)];
+                            if (r_id >= 0 && r_id < 32) mask |= (1u << r_id);
+                        }
+                    }
+                }
+                return mask;
+            };
+            auto has_pending_same_mode_host = [&](Queue* q) {
+                if (q) {
+                    for (const auto& r : q->q) {
+                        if (!r.is_pim_req() && !needs_mode_switch_prea(r) && !needs_pim_row_switch_prea(r)) return true;
+                    }
+                }
+                for (const auto& r : actq.q) {
+                    if (!r.is_pim_req()) return true;
+                }
+                return false;
+            };
+            auto count_pim_in_flight = [&]() {
+                int cnt = 0;
+                for (const auto& r : pim_q.q) {
+                    if (r.is_pim_req() && (!r.is_first_command || r.first_cmd_clk >= 0)) cnt++;
+                }
+                for (const auto& r : actq.q) {
+                    if (r.is_pim_req()) cnt++;
+                }
+                return cnt;
+            };
 
-            if (policy_type == PolicyType::FR_FCFS) {
-                // Shared queue FR-FCFS (prioritizes row hits across host and PIM)
+            if (!warmup_complete || policy_type == PolicyType::FR_FCFS) {
+                // Pure standard FR-FCFS (with writeq rank protection only when draining writeq alongside PIM)
                 list<Request>::iterator best_r;
                 typename T::Command best_c;
-                if (find_best_req(hostq, best_r, best_c)) {
+                if (find_best_req(hostq, best_r, best_c, false, -1L)) {
                     queue = hostq; req = best_r; cmd = best_c; is_valid_req = true;
+                } else if (warmup_complete && write_mode && pim_enabled &&
+                           find_best_pim_req(&readq, best_r, best_c,
+                                             (!pim_scope_per_rank && !channel_switch_in_progress && !writeq.q.empty()) ? ~0u : queue_rank_mask(&writeq))) {
+                    queue = &readq; req = best_r; cmd = best_c; is_valid_req = true;
                 }
             }
             else if (policy_type == PolicyType::BATCH) {
-                // Batch (PAR-BS): default batch size 64 over shared queue
-                if (batch_remaining <= 0) {
+                // Batch (PAR-BS): form batches in arrival order over readq; no artificial age-cap ping-pong;
+                // block non-batch PREAs on active batch ranks.
+                int active_in_readq = 0;
+                unsigned int active_batch_ranks = 0;
+                for (const auto& r : readq.q) {
+                    if (current_batch_id > 0 && r.batch_id == current_batch_id) {
+                        active_in_readq++;
+                        int r_id = r.addr_vec[int(T::Level::Rank)];
+                        if (r_id >= 0 && r_id < 32) active_batch_ranks |= (1u << r_id);
+                    }
+                }
+                batch_remaining = active_in_readq;
+
+                if (!write_mode && batch_remaining <= 0 && !readq.q.empty()) {
                     current_batch_id++;
                     batch_remaining = 0;
-                    for (auto& r : hostq->q) {
+                    active_batch_ranks = 0;
+                    for (auto& r : readq.q) {
                         if (batch_remaining >= batch_size) break;
                         r.batch_id = current_batch_id;
                         batch_remaining++;
+                        int r_id = r.addr_vec[int(T::Level::Rank)];
+                        if (r_id >= 0 && r_id < 32) active_batch_ranks |= (1u << r_id);
                     }
                 }
 
-                // Look for ready requests with r.batch_id == current_batch_id
+                // Look for ready requests with r.batch_id == current_batch_id (FR-FCFS within batch)
                 list<Request>::iterator best_batch_req = hostq->q.end();
-                typename T::Command best_batch_cmd;
+                typename T::Command best_batch_cmd = T::Command::MAX;
                 bool best_is_hit = false;
 
-                for (auto it = hostq->q.begin(); it != hostq->q.end(); ++it) {
-                    if (it->batch_id == current_batch_id) {
-                        typename T::Command c = get_first_cmd(it);
-                        if (is_ready(c, it->addr_vec)) {
-                            bool hit = is_row_hit(it);
-                            if (best_batch_req == hostq->q.end() || (hit && !best_is_hit) || ((hit == best_is_hit) && it->arrive < best_batch_req->arrive)) {
+                if (hostq == &readq && batch_remaining > 0) {
+                    for (auto it = readq.q.begin(); it != readq.q.end(); ++it) {
+                        if (current_batch_id <= 0 || it->batch_id != current_batch_id) continue;
+                        typename T::Command c = T::Command::MAX;
+                        bool hit = false;
+                        if (get_mode_aware_cmd(it, c, hit)) {
+                            if (best_batch_req == readq.q.end() || (hit && !best_is_hit) || ((hit == best_is_hit) && it->arrive < best_batch_req->arrive)) {
                                 best_batch_req = it;
                                 best_batch_cmd = c;
                                 best_is_hit = hit;
@@ -884,110 +1944,142 @@ public:
                     cmd = best_batch_cmd;
                     is_valid_req = true;
                 } else {
-                    // Fallback to any ready request
+                    // Work-conserving PAR-BS fallback: non-batch requests on readq cannot PREA-wipe active batch ranks;
+                    // write_mode drains writes on writeq cleanly.
                     list<Request>::iterator best_r;
                     typename T::Command best_c;
-                    if (find_best_req(hostq, best_r, best_c)) {
-                        queue = hostq; req = best_r; cmd = best_c; is_valid_req = true;
-                    }
-                }
-            }
-            else if (policy_type == PolicyType::E_BLC) {
-                // Novel Contribution: Elastic Bank-Conflict Aware Balancer (E-BLC)
-                list<Request>::iterator host_req, pim_req;
-                typename T::Command host_cmd, pim_cmd;
-                bool have_host = find_best_req(hostq, host_req, host_cmd);
-                bool have_pim = pim_enabled && find_best_req(&pim_q, pim_req, pim_cmd);
-
-                if (have_pim && have_host) {
-                    int pim_bg = pim_req->addr_vec[int(T::Level::Bank)] / 4;
-                    int host_bg = host_req->addr_vec[int(T::Level::Bank)] / 4;
-                    bool host_hit = is_row_hit(host_req);
-                    bool pim_hit = is_row_hit(pim_req);
-
-                    if (pim_bg != host_bg && host_hit && !pim_hit) {
-                        // Exploit Bank-Level Parallelism (BLP): schedule host without PREA penalty
-                        queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        consecutive_host++;
-                    } else if (tb_pim_turn) {
-                        if (!pim_hit && host_hit) {
-                            // Elastic quota lending: PIM lends turn slot to host
-                            queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                            consecutive_host++;
-                            eblc_elastic_quota++;
-                        } else {
-                            queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                            consecutive_pim++;
+                    if (!write_mode) {
+                        if (find_safe_no_prea_req(hostq, best_r, best_c, false, -1, active_batch_ranks)) {
+                            queue = hostq; req = best_r; cmd = best_c; is_valid_req = true;
                         }
                     } else {
-                        queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        consecutive_host++;
+                        if (find_best_req(hostq, best_r, best_c, false, -1L)) {
+                            queue = hostq; req = best_r; cmd = best_c; is_valid_req = true;
+                        } else if (pim_enabled &&
+                                   find_best_pim_req(&readq, best_r, best_c,
+                                                     (!pim_scope_per_rank && !channel_switch_in_progress && (!writeq.q.empty() || active_batch_ranks))
+                                                         ? ~0u
+                                                         : (queue_rank_mask(&writeq) | active_batch_ranks))) {
+                            queue = &readq; req = best_r; cmd = best_c; is_valid_req = true;
+                        }
                     }
-                } else if (have_pim) {
-                    queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                    if (tb_pim_turn) consecutive_pim++;
-                } else if (have_host) {
-                    queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                    if (!tb_pim_turn) consecutive_host++;
-                }
-
-                if (pim_gen.pim_work_completed >= total_pim_work) {
-                    tb_pim_turn = false;
-                } else if (tb_pim_turn && (consecutive_pim >= P_limit || pim_q.q.empty())) {
-                    tb_pim_turn = false;
-                    consecutive_host = 0;
-                } else if (!tb_pim_turn && (consecutive_host >= (N_limit + eblc_elastic_quota) || hostq->q.empty())) {
-                    tb_pim_turn = true;
-                    consecutive_pim = 0;
-                    eblc_elastic_quota = 0;
                 }
             }
-            else { // ST_BLC or AT_BLC (Throughput Balancer)
-                if (pim_gen.pim_work_completed >= total_pim_work) {
+            else { // ST_BLC, AT_BLC, and E_BLC (unified BLC core; E_BLC with all flags off is identical to AT_BLC)
+                bool enable_lending = (policy_type == PolicyType::E_BLC && eblc_lending);
+                bool enable_blp = (policy_type == PolicyType::E_BLC && eblc_blp);
+                bool host_started = has_started_host_any();
+                bool pim_started = has_started_pim_any();
+                bool pim_idle = pim_job_paused || (!pim_streaming && pim_gen.pim_work_completed >= total_pim_work && !pim_started);
+                bool all_host_empty = (readq.q.empty() && writeq.q.empty() && !host_started);
+
+                if (pim_idle) {
+                    if (tb_pim_turn) record_pim_turn_end();
+                    else record_host_turn_end();
                     tb_pim_turn = false;
+                    consecutive_host = 0;
+                    eblc_elastic_quota = 0;
+                    turn_base_N = N_limit;
+                    turn_started_host_lines.clear();
                 } else if (tb_pim_turn) {
-                    bool pim_empty = pim_q.q.empty();
-                    bool pim_limit_reached = (consecutive_pim >= P_limit);
+                    bool pim_empty = pim_q.q.empty() && !pim_started;
+                    bool pim_limit_reached = (consecutive_pim >= P_limit && !pim_started);
                     bool pim_row_conflict = false;
-                    if (!pim_q.q.empty()) {
+                    if (!pim_q.q.empty() && !pim_started) {
                         auto head = pim_q.q.begin();
-                        if (!is_row_hit(head) && is_row_open(head)) {
+                        if (!needs_mode_switch_prea(*head) && !needs_pim_row_switch_prea(*head) && !is_row_hit(head) && is_row_open(head)) {
                             pim_row_conflict = true;
                         }
                     }
                     if (pim_empty || pim_limit_reached || pim_row_conflict) {
+                        record_pim_turn_end();
                         tb_pim_turn = false;
                         consecutive_host = 0;
+                        turn_base_N = N_limit;
+                        turn_started_host_lines.clear();
+                        if (enable_lending) {
+                            eblc_elastic_quota = compute_turn_boundary_lend();
+                            if (eblc_elastic_quota > 0) {
+                                eblc_quota_lends++;
+                                eblc_lent_granted_bursts += eblc_elastic_quota;
+                            }
+                        } else {
+                            eblc_elastic_quota = 0;
+                        }
                     }
                 } else {
-                    bool host_empty = hostq->q.empty();
-                    bool host_limit_reached = (consecutive_host >= N_limit);
-                    if (host_empty || host_limit_reached) {
+                    int host_quota_now = compute_host_turn_quota();
+                    if ((pim_resume_pending && !host_started) || all_host_empty) {
+                        record_host_turn_end();
                         tb_pim_turn = true;
+                        pim_resume_pending = false;
                         consecutive_pim = 0;
+                        epoch_host_budget += host_quota_now;
+                        eblc_elastic_quota = 0;
+                        turn_started_host_lines.clear();
+                    } else if (consecutive_host >= host_quota_now && !host_started) {
+                        if (enable_lending && last_epoch_delta > blc_lambda && host_quota_now < N_max && has_ready_same_mode_hit(hostq)) {
+                            eblc_elastic_quota++;
+                            eblc_quota_lends++;
+                            eblc_lent_granted_bursts++;
+                        } else {
+                            record_host_turn_end();
+                            tb_pim_turn = true;
+                            pim_resume_pending = false;
+                            consecutive_pim = 0;
+                            epoch_host_budget += host_quota_now;
+                            eblc_elastic_quota = 0;
+                            turn_started_host_lines.clear();
+                        }
                     }
                 }
 
+                int host_quota = compute_host_turn_quota();
+                int in_flight_host = count_host_in_flight();
+                int in_flight_pim = count_pim_in_flight();
+                bool draining_host = (!pim_idle && !tb_pim_turn && host_started &&
+                                      (pim_resume_pending || (consecutive_host + in_flight_host >= host_quota) || all_host_empty));
+                bool draining_pim = (tb_pim_turn && pim_started && (consecutive_pim + in_flight_pim >= P_limit));
                 list<Request>::iterator host_req, pim_req;
                 typename T::Command host_cmd, pim_cmd;
-                bool have_host = find_best_req(hostq, host_req, host_cmd);
-                bool have_pim = pim_enabled && find_best_req(&pim_q, pim_req, pim_cmd);
 
                 if (tb_pim_turn) {
-                    if (have_pim) {
-                        queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
-                        consecutive_pim++;
-                    } else if (have_host) {
-                        // Opportunistic host scheduling: PIM is waiting on timing, do not deduct from host turn quota
-                        queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
+                    if (pim_enabled && find_best_req(&pim_q, pim_req, pim_cmd, true, -1, 0, draining_pim)) {
+                        bool p_hit = (pim_cmd != get_prea_cmd<T>()) && !needs_mode_switch_prea(*pim_req) &&
+                                     !needs_pim_row_switch_prea(*pim_req) && is_row_hit(pim_req);
+                        if (draining_pim || p_hit || !has_same_mode_hit_in_q(&pim_q)) {
+                            queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
+                        }
+                    }
+                    if (!is_valid_req && enable_blp && !draining_pim) {
+                        unsigned int pim_mask = queue_rank_mask(&pim_q);
+                        if (find_safe_no_prea_req(hostq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask)) {
+                            queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
+                            is_blp_bypass_cmd = true;
+                        }
                     }
                 } else {
-                    if (have_host) {
+                    int rem_host = host_quota - (consecutive_host + in_flight_host);
+                    bool pref_same = (!pim_idle && rem_host <= 4);
+                    bool allow_sw_hostq = pim_idle || !(pref_same && has_pending_same_mode_host(hostq));
+                    bool allow_sw_altq = pim_idle || !(pref_same && has_pending_same_mode_host(altq));
+                    if (draining_host) {
+                        if (find_best_req(hostq, host_req, host_cmd, true, -1, 0, true)) {
+                            queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
+                        } else if (find_best_req(altq, host_req, host_cmd, true, -1, 0, true)) {
+                            queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
+                        }
+                    } else if (find_best_req(hostq, host_req, host_cmd, pref_same, -1, 0, false, allow_sw_hostq)) {
                         queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        consecutive_host++;
-                    } else if (have_pim) {
-                        // Opportunistic PIM scheduling: Host is waiting on timing, do not deduct from PIM turn quota
-                        queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
+                    } else if (hostq->q.empty() && find_best_req(altq, host_req, host_cmd, pref_same, -1, 0, false, allow_sw_altq)) {
+                        queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
+                    } else if (enable_blp && pim_enabled && !pim_idle) {
+                        unsigned int avoid_mask = ready_host_rank_mask(hostq, allow_sw_hostq);
+                        if (hostq->q.empty()) avoid_mask |= ready_host_rank_mask(altq, allow_sw_altq);
+                        if (find_safe_no_prea_req(&pim_q, pim_req, pim_cmd, true, -1, avoid_mask)) {
+                            queue = &pim_q; req = pim_req; cmd = pim_cmd; is_valid_req = true;
+                            is_blp_bypass_cmd = true;
+                        }
                     }
                 }
             }
@@ -995,6 +2087,27 @@ public:
 
 
         if (!is_valid_req) {
+        if (warmup_complete) {
+                Queue* hostq = !write_mode ? &readq : &writeq;
+                bool is_blc = (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC);
+                Queue* active_q = (is_blc && tb_pim_turn) ? &pim_q : hostq;
+                if (active_q && !active_q->q.empty()) {
+                    bool has_prea_need = false;
+                    bool has_same_mode_waiting = false;
+                    for (const auto& r : active_q->q) {
+                        if (needs_mode_switch_prea(r) || needs_pim_row_switch_prea(r)) {
+                            has_prea_need = true;
+                        } else {
+                            has_same_mode_waiting = true;
+                        }
+                    }
+                    int rpab_win = get_prea_turnaround_ticks<T>(channel->spec);
+                    bool post_prea_wait = (last_mode_or_pim_prea_clk >= 0 && (clk - last_mode_or_pim_prea_clk) <= rpab_win);
+                    if (post_prea_wait || (has_prea_need && !has_same_mode_waiting)) {
+                        prea_stall_cycles++;
+                    }
+                }
+            }
             // we couldn't find a command to schedule -- let's try to be speculative
             auto scmd = T::Command::PRE;
             vector<int> victim = rowpolicy->get_victim(scmd);
@@ -1004,8 +2117,59 @@ public:
             return;  // nothing more to be done this cycle
         }
 
+        if (cmd == get_prea_cmd<T>() && queue != &otherq) {
+            if (req->first_cmd_clk < 0) req->first_cmd_clk = clk;
+            if (!tb_pim_turn && !is_blp_bypass_cmd) record_started_host_line(*req);
+            bool is_mode_sw = needs_mode_switch_prea(*req);
+            bool is_pim_row_sw = (!is_mode_sw && needs_pim_row_switch_prea(*req));
+            if (is_mode_sw) {
+                prea_count++;
+            } else if (is_pim_row_sw) {
+                pim_row_prea_count++;
+            }
+            last_mode_or_pim_prea_clk = clk;
+            vector<int> prea_addr = get_addr_vec(cmd, req);
+            if (!pim_scope_per_rank) {
+                vector<int> ch_prea_addr;
+                if (pick_channel_prea_addr(*req, ch_prea_addr)) {
+                    prea_addr = ch_prea_addr;
+                }
+            }
+            issue_cmd(cmd, prea_addr);
+            int r_id = prea_addr[int(T::Level::Rank)];
+            if (r_id >= 0 && r_id < (int)rank_in_pim_mode.size()) {
+                rank_in_pim_mode[r_id] = req->is_pim_req();
+                for (int bg = 0; bg < 4; ++bg) {
+                    bg_in_pim_mode[r_id * 4 + bg] = req->is_pim_req();
+                }
+            }
+            if (!pim_scope_per_rank) {
+                if (channel_has_open_bank()) {
+                    channel_switch_in_progress = true;
+                    channel_switch_target_pim = req->is_pim_req();
+                } else {
+                    channel_in_pim_mode = req->is_pim_req();
+                    channel_active_pim_row = -1;
+                    channel_switch_in_progress = false;
+                    fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), req->is_pim_req());
+                    fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), req->is_pim_req());
+                }
+            }
+            return;
+        }
+
         if (req->is_first_command) {
             req->is_first_command = false;
+            if (is_blp_bypass_cmd) {
+                req->is_blp_bypass = true;
+                if (!req->is_pim_req()) {
+                    eblc_blp_bypasses++;
+                }
+            }
+            if (!tb_pim_turn && !req->is_blp_bypass) {
+                record_started_host_line(*req);
+            }
+            if (req->first_cmd_clk < 0) req->first_cmd_clk = clk;
             int coreid = req->coreid;
             if (req->type == Request::Type::READ || req->type == Request::Type::WRITE ||
                 req->type == Request::Type::PIM_READ || req->type == Request::Type::PIM_WRITE) {
@@ -1025,7 +2189,6 @@ public:
                     ++row_misses;
                 }
             } else if (req->type == Request::Type::READ) {
-                epoch_host_served++;
                 if (coreid >= 0) {
                     if (is_row_hit(req)) {
                         ++read_row_hits[coreid];
@@ -1040,8 +2203,12 @@ public:
                 }
                 read_transaction_bytes += tx;
                 host_requests_served++;
+                if (warmup_complete && pim_enabled && pim_t0 >= 0 && !pim_job_paused &&
+                    (pim_streaming || pim_gen.pim_work_completed < total_pim_work) && pim_jobs_done.value() >= 1) {
+                    pim_steady_win_host_read_bytes += tx;
+                    pim_steady_win_host_requests++;
+                }
             } else if (req->type == Request::Type::WRITE) {
-                epoch_host_served++;
                 if (coreid >= 0) {
                     if (is_row_hit(req)) {
                         ++write_row_hits[coreid];
@@ -1056,18 +2223,64 @@ public:
                 }
                 write_transaction_bytes += tx;
                 host_requests_served++;
+                if (warmup_complete && pim_enabled && pim_t0 >= 0 && !pim_job_paused &&
+                    (pim_streaming || pim_gen.pim_work_completed < total_pim_work) && pim_jobs_done.value() >= 1) {
+                    pim_steady_win_host_write_bytes += tx;
+                    pim_steady_win_host_requests++;
+                }
+            }
+        }
+
+        if (cmd == get_prea_cmd<T>() && queue == &otherq) {
+            refresh_prea_count++;
+        }
+        if (channel->spec->is_opening(cmd)) {
+            int r_id = req->addr_vec[int(T::Level::Rank)];
+            int b_id = req->addr_vec[int(T::Level::Bank)];
+            if (req->is_pim_req()) {
+                pim_act_count++;
+                if (r_id >= 0 && r_id < (int)rank_active_pim_row.size()) {
+                    rank_active_pim_row[r_id] = req->addr_vec[int(T::Level::Row)];
+                }
+                int rcd_ready = get_pim_rcd_ticks<T>(channel->spec);
+                if (rcd_ready > 0 && r_id >= 0 && r_id < (int)bank_pim_cas_ready.size() &&
+                    b_id >= 0 && b_id < (int)bank_pim_cas_ready[r_id].size()) {
+                    bank_pim_cas_ready[r_id][b_id] = clk + rcd_ready;
+                }
+            } else {
+                act_count++;
+                if (r_id >= 0 && r_id < (int)bank_pim_cas_ready.size() &&
+                    b_id >= 0 && b_id < (int)bank_pim_cas_ready[r_id].size()) {
+                    bank_pim_cas_ready[r_id][b_id] = 0;
+                }
             }
         }
 
         // issue command on behalf of request
         issue_cmd(cmd, get_addr_vec(cmd, req));
-        if (channel->spec->is_closing(cmd) && (req->is_pim_req() || channel->spec->scope[int(cmd)] == T::Level::Rank)) {
-            prea_count++;
-        }
-        bool current_is_pim = req->is_pim_req();
-        if (last_was_pim != current_is_pim) {
-            prea_count++;
-            last_was_pim = current_is_pim;
+        if (queue != &otherq && queue != &actq) {
+            int r_id = req->addr_vec[int(T::Level::Rank)];
+            int b_id = req->addr_vec[int(T::Level::Bank)];
+            if (pim_scope_per_rank) {
+                if (r_id >= 0 && r_id < (int)rank_in_pim_mode.size()) {
+                    rank_in_pim_mode[r_id] = req->is_pim_req();
+                    int bg_idx = bg_index(r_id, b_id);
+                    if (bg_idx >= 0 && bg_idx < (int)bg_in_pim_mode.size()) {
+                        bg_in_pim_mode[bg_idx] = req->is_pim_req();
+                    }
+                }
+            } else {
+                channel_in_pim_mode = req->is_pim_req();
+                fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), req->is_pim_req());
+                fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), req->is_pim_req());
+                if (req->is_pim_req()) {
+                    if (channel->spec->is_opening(cmd)) {
+                        channel_active_pim_row = req->addr_vec[int(T::Level::Row)];
+                    }
+                } else {
+                    channel_active_pim_row = -1;
+                }
+            }
         }
 
         // check whether this is the last command (which finishes the request)
@@ -1081,6 +2294,28 @@ public:
             return;
         }
 
+        // CAS turn-quota & epoch accounting (symmetric 32B burst granularity: N_limit vs P_limit)
+        if (warmup_complete && queue != &otherq) {
+            if (req->is_pim_req()) {
+                pim_job_work_issued++;
+                if (is_blc_policy() && tb_pim_turn && !req->is_blp_bypass) {
+                    consecutive_pim++;
+                    cur_pim_turn_reqs++;
+                }
+            } else if (!req->is_blp_bypass) {
+                if (is_blc_policy() && !tb_pim_turn && !pim_job_paused) {
+                    consecutive_host++;
+                    epoch_host_served++;
+                    cur_host_turn_bursts++;
+                    if (!req->is_line_first_half) cur_host_turn_lines++;
+                    if (policy_type == PolicyType::E_BLC && eblc_lending &&
+                        eblc_elastic_quota > 0 && consecutive_host > turn_base_N) {
+                        eblc_lent_consumed_bursts++;
+                    }
+                }
+            }
+        }
+
         // set a future completion time for read requests
         if (req->type == Request::Type::READ || req->type == Request::Type::PIM_READ) {
             req->depart = clk + channel->spec->read_latency;
@@ -1089,11 +2324,15 @@ public:
 
         if (req->type == Request::Type::WRITE || req->type == Request::Type::PIM_WRITE) {
             channel->update_serving_requests(req->addr_vec.data(), -1, clk);
+            if (req->type == Request::Type::PIM_WRITE) {
+                record_pim_completion();
+            }
             // req->callback(*req);
         }
 
 
-        if (policy_type == PolicyType::BATCH && req->batch_id == current_batch_id) {
+        if (policy_type == PolicyType::BATCH && current_batch_id > 0 && req->batch_id == current_batch_id &&
+            (req->type == Request::Type::READ || req->type == Request::Type::PIM_READ) && batch_remaining > 0) {
             batch_remaining--;
         }
 
@@ -1104,12 +2343,21 @@ public:
     bool is_ready(list<Request>::iterator req)
     {
         typename T::Command cmd = get_first_cmd(req);
-        return channel->check(cmd, req->addr_vec.data(), clk);
+        return is_ready(cmd, req->addr_vec);
     }
 
     bool is_ready(typename T::Command cmd, const vector<int>& addr_vec)
     {
-        return channel->check(cmd, addr_vec.data(), clk);
+        if (!channel->check(cmd, addr_vec.data(), clk)) return false;
+        if (channel->spec->is_accessing(cmd)) {
+            int r_id = addr_vec[int(T::Level::Rank)];
+            int b_id = addr_vec[int(T::Level::Bank)];
+            if (r_id >= 0 && r_id < (int)bank_pim_cas_ready.size() &&
+                b_id >= 0 && b_id < (int)bank_pim_cas_ready[r_id].size()) {
+                if (clk < bank_pim_cas_ready[r_id][b_id]) return false;
+            }
+        }
+        return true;
     }
 
     bool is_row_hit(list<Request>::iterator req)
@@ -1228,9 +2476,42 @@ private:
 
     void issue_cmd(typename T::Command cmd, const vector<int>& addr_vec)
     {
+        if (channel->spec->is_accessing(cmd)) {
+            if (cmd == channel->spec->translate[int(Request::Type::READ)]) {
+                rd_count++;
+            } else if (cmd == channel->spec->translate[int(Request::Type::WRITE)]) {
+                wr_count++;
+            }
+        }
         cmd_issue_autoprecharge(cmd, addr_vec);
         assert(is_ready(cmd, addr_vec));
         channel->update(cmd, addr_vec.data(), clk);
+
+        int r_id = (int(T::Level::Rank) < (int)addr_vec.size()) ? addr_vec[int(T::Level::Rank)] : -1;
+        int b_id = (int(T::Level::Bank) < (int)addr_vec.size()) ? addr_vec[int(T::Level::Bank)] : -1;
+        if (cmd == get_prea_cmd<T>()) {
+            if (r_id >= 0 && r_id < (int)rank_active_pim_row.size()) {
+                rank_active_pim_row[r_id] = -1;
+            }
+            if (!pim_scope_per_rank && !channel_has_open_bank()) {
+                channel_active_pim_row = -1;
+                if (channel_switch_in_progress) {
+                    channel_in_pim_mode = channel_switch_target_pim;
+                    channel_switch_in_progress = false;
+                    fill(rank_in_pim_mode.begin(), rank_in_pim_mode.end(), channel_in_pim_mode);
+                    fill(bg_in_pim_mode.begin(), bg_in_pim_mode.end(), channel_in_pim_mode);
+                }
+            }
+            if (r_id >= 0 && r_id < (int)bank_pim_cas_ready.size()) {
+                fill(bank_pim_cas_ready[r_id].begin(), bank_pim_cas_ready[r_id].end(), 0L);
+            }
+        } else if (channel->spec->is_closing(cmd)) {
+            if (cmd == T::Command::PRE) pre_count++;
+            if (r_id >= 0 && r_id < (int)bank_pim_cas_ready.size() &&
+                b_id >= 0 && b_id < (int)bank_pim_cas_ready[r_id].size()) {
+                bank_pim_cas_ready[r_id][b_id] = 0L;
+            }
+        }
 
         if(cmd == T::Command::PRE){
             if(rowtable->get_hits(addr_vec, true) == 0){

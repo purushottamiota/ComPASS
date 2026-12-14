@@ -149,8 +149,8 @@ public:
         int dq;
         int count[int(Level::MAX)];
     } org_table[int(Org::MAX)] = {
-        // 8Gb: 16 dq, 16 banks, 65536 rows, 1024 raw cols (2KB row size: 64 BL16 bursts * 32B = 2048B)
-        {1024, 16, {0, 0, 16, 1<<16, 1<<10}},
+        // 8Gb: 16 dq, 16 banks, 32768 rows (1<<15), 1024 raw cols (2KB row size: 64 BL16 bursts * 32B = 2048B)
+        {1024, 16, {0, 0, 16, 1<<15, 1<<10}},
         // 12Gb: 1536 MB, 16 dq, 16 banks (BG 4x4 / 16B mode), 49152 rows (3<<14), 1024 raw cols (64 BL16 * 32B = 2048B)
         {1536, 16, {0, 0, 16, 3<<14, 1<<10}},
     }, org_entry;

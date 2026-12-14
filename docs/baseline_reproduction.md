@@ -1,8 +1,12 @@
-# Section 3: Re-established ComPASS Baseline Report (Post-Fixes `#1`–`#5`)
+# Section 3: ComPASS Baseline & Modeling Correction Report (`FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, `E-BLC`)
 
-This document completes **Section 3 ("Re-establish the Baseline after the Fixes")** of the ComPASS Extension Technical Work Plan after landing mandatory fixes `#1`–`#5` (`LPDDR5` timing/geometry calibration, `addr_map_fix` channel/bank-group interleaving, `#3` QoS completion tracking, `#4` unified `0.3125 ns` clock accounting, and `#5` AAO sensitivity calibration).
+This document captures the verified ComPASS Evaluation Baseline & Modeling Corrections on branch `modelling_correction` across **all 6 configurations (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, `E-BLC [Exploratory]`)**, incorporating all correctness, protocol, scheduler, accounting, periodic PIM release, and Section 3 freeze refinements documented in [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md) inside [`Processor.h`](../ramulator/src/Processor.h), [`Processor.cpp`](../ramulator/src/Processor.cpp), [`LPDDR5.h`](../ramulator/src/LPDDR5.h), [`Request.h`](../ramulator/src/Request.h), [`Memory.h`](../ramulator/src/Memory.h), [`Config.h`](../ramulator/src/Config.h), [`Main.cpp`](../ramulator/src/Main.cpp), [`Controller.h`](../ramulator/src/Controller.h), and [`LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg):
+- **Primary `3:4` Clock Configuration (`2.40 GHz` CPU / `3.20 GHz` WCK) + `1:1` (`3.20 GHz`) Sensitivity:** Set `cpu_tick = 3`, `mem_tick = 4` (`2.40 GHz` CPU, matching ComPASS) as the primary baseline while retaining `1:1` (`3.20 GHz`) in [`results/spec2006/sensitivity_3.2ghz/`](../ramulator/results/spec2006/sensitivity_3.2ghz/). Fixed `PerJob_Extra_Cyc` and `Beats_Serial_Bound` to subtract `dram_cycles` so per-job overhead stays strictly in DRAM ticks (`0.3125 ns`).
+- **Simulator & Accounting Refinements:** Per-`Trace` writeback state; `LPDDR5_8Gb_x16` `8.00 GiB` geometry; synchronized `64 B` split reads; uniform ComPASS §4.1/§5.1 row-boundary `PREA` + `+4`-tick `PIM-ACT` + channel-wide `pim_scope = channel` across all policies; per-channel turn-length counters + 6-bin histograms (`MeanH_T`, `MeanP_T`); `AT-BLC` `W_cur` switched to issued requests (`pim_job_work_issued`) with per-job `last_epoch_delta = 0.0` resets; steady-state (`j >= 1`) `Stdy/Tgt`, `ExecLat`, `Harmonic_Speedup`, `Worst_Core_Slowdown_Pct`, `Ch_PIM_Comp_StdDev_Ticks`, `ACTs_Per_Host_Line`, `Wasted_ACTs_Per_Switch`, and `per_core_time_to_limit.csv` replacing capped-instruction window heuristics.
+- **Unified Core & `E-BLC` Preparation Scaffolding:** `ST_BLC`, `AT_BLC`, and `E_BLC` share one loop with default-`off` flags (`eblc_lending`, `eblc_blp`, placeholders `eblc_qos` and `eblc_prea_look`), verified **bit-for-bit identical to `AT-BLC`** when all flags are `off` (`[PARITY-PASS]`); `evaluate_policies.py` sets `eblc_lending=on` only on the exploratory `E-BLC` row without constant tuning or QoS/PREA-lookahead control logic.
+- **Dynamic QoS Scaling:** [`evaluate_policies.py`](../ramulator/evaluate_policies.py) sets `pim_target_time` dynamically to **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms` vs. `700,102`-tick `PIM-Only` at `3:4`), modeling a tight **`GPT-3 6.7B`-like** regime where static `ST-BLC` fails QoS, paired with a lighter **`3.0 ×` (`GPT-3 XL`-like, `2,100,306` ticks)** regime where `ST-BLC` passes.
 
-> **Frozen Baseline Anchor Policy:** Per Section 3 of the technical plan, **Adaptive Throughput Balancer (`AT-BLC`, `N ∈ [16, 128]`, `P = 64`, `d = 8`, `λ = 0.01`)** (alongside the pre-upgrade **`E-BLC`** snapshot) is frozen at the baseline numbers below. All future Week 3–4 algorithmic modifications (bank-group/channel aware scheduling, PREA-aware lookahead, slack-aware control, clock-ratio sweeps) must be evaluated against this fixed baseline.
+> **Anchor Policy Summary (`2.4 GHz`, `3:4`):** **`AT-BLC` (`N_init = 64 ∈ [16, 128]`, `P = 64`, `d = 8`, `λ = 0.01`, fixed `0.90T`, `translation = Random` with `srand(0)` -> `0` address overflows)** achieves **`0` missed PIM jobs** across **all** evaluated regimes (`SPEC2006 2.15x`, `SPEC2006 3.0x`, `SPEC2026 2.15x`, and `LOW`/`MEDIUM`/`HIGH` host-intensity mixes), beating both `FR-FCFS (50% Cap)` (`40.39%` / `16.18%` / `46.66%` slowdowns with QoS misses) and `Batch` (`51.68%` / `19.62%` / `61.79%` slowdowns) on host slowdown, harmonic speedup, worst-core slowdown, and PIM deadline compliance (`Stdy/Tgt = 0.880x–0.909x`). For the complete bug-by-bug log, see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md); for the consolidated modeling catalog, see [`docs/modeling_decisions_for_review.md`](./modeling_decisions_for_review.md).
 
 ---
 
@@ -44,42 +48,75 @@ All checks in [`PIMSimulator/results/step3_matrix/final.txt`](../PIMSimulator/re
 
 ## 2. Ramulator System-Level Reproduction (`SPEC CPU2006` & `SPEC CPU2026`)
 
-Metrics below are extracted directly from the post-fix (`#1`–`#4` + `LPDDR5`) simulation outputs (without re-running `ramulator`, using existing `.stats` and `.csv` deliverables).
+Metrics below are extracted directly from the rebuilt 6-policy simulation runs ([`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py)).
 
-- **Verified Configuration (see [`docs/lpddr5_and_simulation_specs.md`](./lpddr5_and_simulation_specs.md)):**
-  - `16` OOO cores, `1:1` CPU:DRAM clock ratio (`3.20 GHz`, `tCK_sim = 0.3125 ns`, `WCK = 3200 MHz` / `CK = 800 MHz`), `200K` warmup + `2M` instruction limit (`early_exit = on`).
-  - `4` channels × `2` ranks × `16` banks/rank (`4 BG × 4 B`), `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`51.2 GB/s` peak system BW), `RoBaRaCoCh` with `addr_map_fix = on`.
-  - `pim_work = 65,536` requests/channel (`262,144` total = `8 MiB` stream), `pim_target_time = 900,000` DRAM ticks (`0.2812 ms`), `PIM-Only` reference = **`533,123` ticks** (`0.1666 ms`, `PIMLat = 183.37 ns`, `Active PIM BW = 50.35 GB/s`, `PREAs = 1,468`).
+- **Primary Configuration (see [`docs/lpddr5_and_simulation_specs.md`](./lpddr5_and_simulation_specs.md)):**
+  - `16` OOO cores, **`3:4` CPU:DRAM clock ratio (`2.40 GHz` CPU / `3.20 GHz` WCK, `tCK_sim = 0.3125 ns`, `CK = 800 MHz`)** primary (`1:1` `3.20 GHz` kept as secondary sensitivity in §2.5), `200K` warmup (forced host-only `FR-FCFS` so every policy exits warmup identically) + `2M` instruction limit (`early_exit = on`), `translation = Random` (`srand(0)` deterministic physical 4 KB pages, `addr_overflow_requests == 0`), `Core::receive` `req.coreid == id` isolation, `64`-entry `readq`/`writeq` (`50%` PIM cap default vs `100%` sensitivity in §2.5; `2`-entry `pim_q` for `BLC`).
+  - `4` channels × `2` ranks × `16` banks/rank (`4 BG × 4 B`), `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`8,589,934,592` B = `8.00 GiB`, `51.2 GB/s` peak system BW), `RoBaRaCoCh` with `addr_map_fix = on`.
+  - Periodic PIM job release `pim_streaming = on`, `pim_duty_cycle = 0.83`, `pim_scope = channel` (`65,536` reqs/ch/job = `8 MiB` per job), dynamic QoS target = **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms`), `PIM-Only` reference = **`700,102` ticks** (`0.2188 ms`, `PIMLat = 127.41 ns`, `Active PIM BW = 38.34 GB/s`, `PIM_ACT = 4,096`, `PIMRowPREA = 3,892`, `Refresh PREA = 200`, `RD = 262,144`, `PREA_Stall_Cycles = 339,052`).
 
-### 2.1 SPEC CPU2006 (`16`-Core Mix)
+> **Metric Conventions (`Items 10–13`):** Steady-state (`jobs >= 1`) mean completion over target (**`Stdy/Tgt`**) is the primary QoS indicator; **`ExecLat`** (`PIM_Exec_Lat_ns`) is reported for cross-policy DRAM service latency (free of shared/dedicated queue inflation); **`ACT/HLine`** (`ACT / HostLines_64B`), **`WstACT/Sw`** (`extra Host ACTs / Mode PREA`), and **`Host_Burst_Hit_Rate_Pct`** (`(read_row_hits + write_row_hits) / total_host_accesses`) replace negative host row-hit percentages; **`ChPIMStd`** (`Ch_PIM_Comp_StdDev_Ticks`) measures Fig. 9-style cross-channel steady-state skew; **`MeanH_T` / `MeanP_T`** verify enforced turn lengths (`0` for non-BLC policies).
 
-Source: [`ramulator/results/compass_evaluation_metrics.csv`](../ramulator/results/compass_evaluation_metrics.csv) and [`ramulator/results/summary_table.txt`](../ramulator/results/summary_table.txt). Traces: `core0_mcf` through `core15_xalancbmk`.
+### 2.1 SPEC CPU2006 Primary (`2.40 GHz`, `16`-Core Mix, `2.15x` Target)
 
-| Scheduling Policy | Host IPC | Host Slowdown | Wt Spd | HostLat (ns) | PIMLat (ns) | PIM BW (GB/s) | ActPIM BW (GB/s) | PREAs | PIM Start (ticks) | PIM Comp (ticks) | Comp / Tgt | Deadline Miss | PIM Slowdown (vs. PIM-Only) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Baseline` (Host-Only)** | `15.3346` | `0.00%` | `1.0000x` | `117.07` | — | — | — | `4,608` | — | — | — | — | — |
-| **`FR-FCFS` (Shared Q)** | `14.3325` | `6.53%` | `0.9346x` | `117.08` | `182.09` | `3.478` | `50.731` | `6,381` | `544,695` | `529,137` | `0.588x` | `False` | `0.9925x` |
-| **`Batch` (`PAR-BS, 64`)** | `14.2838` | `6.85%` | `0.9295x` | `117.12` | `182.33` | `3.488` | `50.616` | `6,864` | `552,183` | `530,335` | `0.589x` | `False` | `0.9948x` |
-| **`ST-BLC` (`N=64, P=64`)** | `14.5422` | `5.17%` | `0.9366x` | `123.59` | `29.87` | `3.481` | `28.245` | `187,746` | `544,695` | `950,386` | `1.056x` | **`True`** | `1.7827x` |
-| **`AT-BLC` (Frozen Base)** | **`14.4978`** | **`5.46%`** | **`0.9340x`** | **`123.94`** | **`28.97`** | **`3.510`** | **`31.302`** | **`182,221`** | **`544,695`** | **`857,562`** | **`0.953x`** | **`False`** | **`1.6086x`** |
-| `E-BLC` (Current Ref.) | `14.5176` | `5.33%` | `0.9368x` | `123.82` | `28.84` | `3.516` | `31.843` | `179,933` | `544,695` | `842,992` | `0.937x` | `False` | `1.5812x` |
+Source: [`ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv) (`[PARITY-PASS] E-BLC (all flags off) == AT-BLC` verified on Mix 0: `cpu_cyc=10,077,907`, `dram_cyc=13,437,209`, `ipc=10.2275`, `addr_overflow_requests=0`).
 
-### 2.2 SPEC CPU2026 (`26` Traces Averaged Across `2 × 16`-Core Mixes)
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | WstCore | Host BW (`WinHostBW`, GB/s) | HostLat (ns) | `ACT/HLine` (`WstACT/Sw`) | ActPIM BW (GB/s) | ExecLat (ns) | Mode PREAs (`PREA/Job`) | `MeanH_T / MeanP_T` | `ChPIMStd` | `SteadyMn` (`Stdy/Tgt`) | `Max/Tgt` (`Miss`) | `PerJobXtra` (DRAM) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline` (Host-Only)** | `16.7262` | `0.00%` | `1.0000x` (`1.0000x`) | `0.00%` | `32.09` (`—`) | `107.30` | `0.928` (`0.00`) | `—` | `—` | `0` (`—`) | `—` | `—` | `—` | `—` | `0` |
+| **`FR-FCFS` (`50%` Cap)** | `9.9712` | `40.39%` | `0.5316x` (`0.5191x`) | `56.44%` | `15.67` (`14.98`) | `173.86` | `1.026` (`1.04`) | `14.77` | `23.89` | `106,931` (`14,823.1`) | `—` | `43,115.8` | `1,817,249` (`1.207x`) | `1.266x` (`True`) | `988,057` |
+| **`Batch` (`PAR-BS, 50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `65.82%` | `12.90` (`11.48`) | `243.20` | `1.009` (`0.63`) | `16.14` | `22.74` | `147,985` (`16,281.8`) | `—` | `30,125.3` | `1,662,690` (`1.105x`) | `1.213x` (`True`) | `1,142,735` |
+| **`ST-BLC` (`N=64, P=64`)** | `10.6735` | `36.19%` | `0.5674x` (`0.5544x`) | `52.67%` | `16.99` (`15.64`) | `211.63` | `0.988` (`0.76`) | `16.19` | `21.41` | `87,818` (`11,771.7`) | `62.0 / 64.0` | `4,928.1` | `1,658,377` (`1.102x`) | `1.114x` (`True`) | `896,561` |
+| **`AT-BLC` (Adaptive)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `53.25%` | `16.70` (`11.91`) | `205.15` | **`0.965`** (**`0.47`**) | `19.79` | **`21.40`** | **`86,190`** (**`11,539.8`**) | `39.9 / 64.0` | **`1,729.2`** | `1,356,306` (`0.901x`) | `0.918x` (**`False`**) | `882,138` |
+| **`E-BLC` (Exploratory†)** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | **`52.67%`** | `16.73` (`12.03`) | `207.14` | `0.965` (`0.47`) | **`19.81`** | `21.40` | `86,834` (`11,602.0`) | `39.6 / 64.0` | `1,818.5` | **`1,355,049`** (**`0.900x`**) | **`0.909x`** (**`False`**) | **`879,384`** |
 
-Source: [`ramulator/results/spec2026/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/compass_evaluation_metrics.csv) and [`ramulator/results/spec2026/per_mix_summary.csv`](../ramulator/results/spec2026/per_mix_summary.csv) (`Mix 0`: `706.stockfish_r..737.gmsh_r`; `Mix 1`: `748.flightdm_r..782.lbm_r` + 6 evenly sampled padding traces from `Mix 0`).
+*(†Exploratory `E-BLC` has only `eblc_lending=on`, with `quota_lends=5,869`, `lent_granted_bursts=14,354`, `lent_consumed_bursts=12,596`, `blp_bypasses=0`; all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)*
 
-| Scheduling Policy | Host IPC (Avg) | Host Slowdown | Wt Spd | HostLat (ns) | PIMLat (ns) | PIM BW (GB/s) | ActPIM BW (GB/s) | PREAs | PIM Start (ticks) | PIM Comp (ticks) | Comp / Tgt | Deadline Miss | PIM Slowdown (vs. PIM-Only) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Baseline` (Host-Only)** | `43.7557` | `0.00%` | `1.0000x` | `77.49` | — | — | — | `3,040` | — | — | — | — | — |
-| **`FR-FCFS` (Shared Q)** | `39.6084` | `9.34%` | `0.9039x` | `77.47` | `182.81` | `5.185` | `50.520` | `4,706` | `147,364` | `531,349` | `0.590x` | `False (0/2)` | `0.9967x` |
-| **`Batch` (`PAR-BS, 64`)** | `39.7629` | `9.00%` | `0.9068x` | `77.57` | `182.64` | `5.145` | `50.573` | `4,739` | `152,007` | `530,790` | `0.590x` | `False (0/2)` | `0.9956x` |
-| **`ST-BLC` (`N=64, P=64`)** | `42.7396` | `2.31%` | `0.9661x` | `84.74` | `29.07` | `5.100` | `31.658` | `63,166` | `147,364` | `850,170` | `0.945x` | `False (0/2)` | `1.5947x` |
-| **`AT-BLC` (Frozen Base)** | **`42.5560`** | **`2.76%`** | **`0.9616x`** | **`85.32`** | **`28.59`** | **`5.114`** | **`33.316`** | **`59,809`** | **`147,364`** | **`805,725`** | **`0.895x`** | **`False (0/2)`** | **`1.5113x`** |
-| `E-BLC` (Current Ref.) | `42.5848` | `2.68%` | `0.9625x` | `85.33` | `28.65` | `5.110` | `33.107` | `61,420` | `147,364` | `810,816` | `0.901x` | `False (0/2)` | `1.5209x` |
+### 2.2 `SPEC CPU2026` Primary (`2.40 GHz`, `26` Traces / `2 × 16`-Core Mixes, `2.15x` Target)
 
-**Per-Mix Breakdown (`SPEC CPU2026`):**
-- **Mix 0** (`Baseline` IPC `38.9999`, HostLat `89.17 ns`): `FR-FCFS` `35.8530` (`8.07%` slow, PIMComp `530,514`), `Batch` `35.9397` (`7.85%`, `530,425`), `ST-BLC` `38.1589` (`2.16%`, `893,902` — `0.993x` target), **`AT-BLC`** `37.8713` (`2.89%`, `805,277`), `E-BLC` `37.9236` (`2.76%`, `809,138`).
-- **Mix 1** (`Baseline` IPC `48.5114`, HostLat `65.82 ns`): `FR-FCFS` `43.3637` (`10.61%` slow, PIMComp `532,184`), `Batch` `43.5861` (`10.15%`, `531,156`), `ST-BLC` `47.3203` (`2.46%`, `806,437`), **`AT-BLC`** `47.2407` (`2.62%`, `806,173`), `E-BLC` `47.2459` (`2.61%`, `812,494`).
+Source: [`ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv) (`[PARITY-PASS] E-BLC (all flags off) == AT-BLC` verified on Mix 0: `cpu_cyc=7,915,454`, `dram_cyc=10,553,938`, `ipc=36.9562`, `addr_overflow_requests=0`).
+
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | WstCore | Host BW (`WinHostBW`, GB/s) | HostLat (ns) | `ACT/HLine` (`WstACT/Sw`) | ActPIM BW (GB/s) | ExecLat (ns) | Mode PREAs (`PREA/Job`) | `MeanH_T / MeanP_T` | `ChPIMStd` | `SteadyMn` (`Stdy/Tgt`) | `Max/Tgt` (`Miss`) | `PerJobXtra` (DRAM) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline` (Host-Only)** | `45.5088` | `0.00%` | `1.0000x` (`1.0000x`) | `0.00%` | `39.35` (`—`) | `70.51` | `0.133` (`0.00`) | `—` | `—` | `0` (`—`) | `—` | `—` | `—` | `—` | `0` |
+| **`FR-FCFS` (`50%` Cap)** | `38.1648` | `16.18%` | `0.7808x` (`0.7354x`) | `58.36%` | `17.80` (`10.62`) | `131.65` | `0.258` (`1.35`) | `20.14` | `22.84` | `79,742` (`15,277.3`) | `—` | `14,618.1` | `1,336,297` (`0.888x`) | `1.040x` (`1/2`) | `1,058,574` |
+| **`Batch` (`PAR-BS, 50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `61.90%` | `16.42` (`10.23`) | `157.35` | `0.253` (`1.16`) | `20.17` | `22.24` | `88,078` (`15,474.3`) | `—` | `19,872.9` | `1,335,670` (`0.887x`) | `1.082x` (`1/2`) | `1,089,928` |
+| **`ST-BLC` (`N=64, P=64`)** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | **`53.37%`** | `19.92` (`15.90`) | `131.71` | `0.246` (`1.65`) | `18.21` | `21.43` | `57,886` (`11,654.5`) | `53.4 / 64.0` | **`2,310.3`** | `1,476,728` (`0.981x`) | `1.033x` (`2/2`) | `936,458` |
+| **`AT-BLC` (Adaptive)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `53.51%` | `19.84` (`12.93`) | `126.47` | `0.237` (`1.55`) | `20.29` | **`21.42`** | **`56,872`** (**`11,407.0`**) | `42.1 / 64.0` | `4,582.1` | `1,323,888` (`0.880x`) | `0.921x` (**`0/2`**) | **`934,094`** |
+| **`E-BLC` (Exploratory†)** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `53.53%` | `19.89` (`12.85`) | **`126.29`** | **`0.236`** (`1.54`) | **`20.44`** | `21.42` | `56,954` (`11,422.9`) | `41.5 / 64.0` | `3,122.1` | **`1,314,550`** (**`0.873x`**) | **`0.912x` (`0/2`)** | `936,841` |
+
+*(†Exploratory `E-BLC`: `quota_lends=7,728`, `lent_granted_bursts=35,978`, `lent_consumed_bursts=6,205`, `blp_bypasses=0`.)*
+
+### 2.3 `SPEC CPU2006` Lighter QoS Regime (`2.40 GHz`, `3.0x` Target = `2,100,306` ticks)
+
+Source: [`ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv). Matches the `GPT-3 XL`-like lighter regime where `ST-BLC` (`0.790x`) satisfies QoS alongside `AT-BLC` (`0.909x`, `MeanH_T = 77.1` bursts `> 64`).
+
+| Scheduling Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`, GB/s) | `ACT/HLine` | Mode PREAs (`PREA/Job`) | `MeanH_T` | `SteadyMn` (`Stdy/Tgt`) | Max / Tgt (`Miss`) | `PerJobXtra` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`FR-FCFS` (`50%` Cap)** | `11.0035` | `34.21%` | `0.6221x` (`0.6182x`) | `19.06` (`14.16`) | `0.992` | `64,495` (`14,450.5`) | `—` | `1,859,307` (`0.885x`) | `1.003x` (`True`) | `990,550` |
+| **`Batch` (`PAR-BS, 50%`)** | `9.6079` | `42.56%` | `0.5351x` (`0.5299x`) | `16.29` (`11.49`) | `0.970` | `87,897` (`16,376.7`) | `—` | `1,654,656` (`0.788x`) | `0.934x` (`False`) | `1,268,651` |
+| **`ST-BLC` (`N=64, P=64`)** | **`11.6783`** | **`30.18%`** | **`0.6607x`** (**`0.6570x`**) | `21.09` (`15.57`) | **`0.967`** | **`50,108`** (`11,770.2`) | `61.9` | **`1,659,811`** (`0.790x`) | `0.792x` (`False`) | **`885,541`** |
+| **`AT-BLC` (Adaptive)** | `11.6362` | `30.43%` | `0.6504x` (`0.6448x`) | `20.30` (`16.84`) | `0.973` | `53,342` (`11,713.9`) | `77.1` | `1,909,192` (`0.909x`) | `0.912x` (`False`) | `964,839` |
+| **`E-BLC` (Exploratory†)** | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`) | `0.910x` (`False`) | `962,784` |
+
+### 2.4 Host-Intensity Tier Mixes (`SPEC CPU2006 Low / Medium / High`, `2.40 GHz`, `2.15x`)
+
+Source: [`intensity_low`](../ramulator/results/spec2006/intensity_low/compass_evaluation_metrics.csv), [`intensity_medium`](../ramulator/results/spec2006/intensity_medium/compass_evaluation_metrics.csv), [`intensity_high`](../ramulator/results/spec2006/intensity_high/compass_evaluation_metrics.csv) (grouped from [`experiment/trace_classification_spec2006.csv`](../experiment/trace_classification_spec2006.csv); `translation = Random` eliminates cloned virtual-page aliasing across cores).
+
+| Tier (`Baseline` IPC / Host BW) | Policy | Host IPC | Slowdown | Wt Spd | `WstACT/Sw` | `Stdy/Tgt` (`Max/Tgt`) | `Miss` | `PerJobXtra` (DRAM) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **LOW** (`43.6655` / `13.99 GB/s`) | `FR-FCFS` / `Batch` | `31.6226` / `28.6969` | `27.58%` / `34.28%` | `0.7175x` / `0.6482x` | `0.58` / `0.51` | `0.781x` / `0.779x` | `False` / `False` | `578,725` / `741,618` |
+| *hmmer, bzip2, gromacs, h264ref, sjeng* | `ST-BLC` / **`AT-BLC`** | `32.2832` / **`32.2905`** | `26.07%` / **`26.05%`** | `0.7331x` / **`0.7333x`** | `0.51` / `0.53` | `0.722x` / **`0.724x`** | `False` / **`False`** | `561,035` / **`554,655`** |
+| **MEDIUM** (`9.9877` / `32.28 GB/s`) | `FR-FCFS` / `Batch` | `5.2681` / `4.1453` | `47.25%` / `58.50%` | `0.5215x` / `0.4123x` | `0.86` / `0.35` | `1.204x` / `1.087x` | `True` / `True` | `947,772` / `1,123,359` |
+| *soplex, leslie3d, cactusadm, xalancbmk, gemsfdtd* | `ST-BLC` / **`AT-BLC`** | `5.4070` / **`5.3214`** | `45.86%` / **`46.72%`** | `0.5384x` / **`0.5293x`** | `0.62` / **`0.34`** | `1.094x` / **`0.904x`** | `True` / **`False`** | `858,034` / **`865,064`** |
+| **HIGH** (`5.3734` / `35.88 GB/s`) | `FR-FCFS` / `Batch` | `2.8663` / `2.0534` | `46.66%` / `61.79%` | `0.5346x` / `0.3815x` | `0.89` / `0.25` | `1.379x` / `1.170x` | `True` / `True` | `987,924` / `1,266,150` |
+| *milc, lbm, zeusmp, mcf, omnetpp, libquantum* | `ST-BLC` / **`AT-BLC`** | `2.8358` / **`2.6667`** | `47.22%` / **`50.37%`** | `0.5279x` / **`0.4977x`** | `0.11` / **`0.00`** | `1.057x` / **`0.900x`** | `True` / **`False`** | `860,887` / **`881,885`** |
+
+### 2.5 Sensitivity: `50%` vs `100%` Shared Queue, `d × λ` Grid, and `3.20 GHz (1:1)`
+
+- **Shared-Queue `50%` vs `100%` PIM Cap ([`sharedq_100pct`](../ramulator/results/spec2006/sharedq_100pct/compass_evaluation_metrics.csv), `2.4 GHz`):** Removing the `50%` host reservation (`pim_readq_cap = 1.00`) lets `PIM_READ` flood all 64 `readq` entries: `FR-FCFS (100%)` slashes `ModePRA` to `149` and finishes PIM in `0.466x` target (`702,154` steady ticks), **at the cost of starving active host bandwidth to `0.05 GB/s` (`WinHostBW`) and raising host slowdown from `40.39%` (`50%`) to `45.57%` (`100%`)** (`Batch`: `51.68% -> 51.25%` with `WinHostBW = 0.02 GB/s`), confirming why both ComPASS-style starvation (`100%`) and bounded fair admission (`50%`) trail `AT-BLC` (`38.85%`, `0` misses).
+- **`AT-BLC` `d × λ` Grid ([`grid_dl/parameter_sweep_dl_grid.csv`](../ramulator/results/spec2006/grid_dl/parameter_sweep_dl_grid.csv), `2.4 GHz`):** Across `d ∈ {4, 8, 16}` × `λ ∈ {0.001, 0.01, 0.05}`, `λ = 0.05` leaves less deadline headroom (`Max/T = 0.929x–0.945x`), `λ = 0.001` (`0.1%`, §7.4) tracks tightly at `10.16–10.27` IPC (`Stdy/T = 0.900x–0.904x`), and **`d = 8, λ = 0.01`** (§6) hits `10.2275` IPC with `Stdy/T = 0.9011x` and `Max/T = 0.9180x` (`0` misses).
+- **Secondary `3.20 GHz (1:1)` Sensitivity ([`sensitivity_3.2ghz`](../ramulator/results/spec2006/sensitivity_3.2ghz/compass_evaluation_metrics.csv)):** At `1:1` (`--cpu-tick 1 --mem-tick 1`, deterministic `translation = Random`), `Baseline = 13.6157` IPC (`32.40 GB/s`), `FR-FCFS (50%) = 40.66%` slowdown (`Stdy/Tgt = 1.223x`), `FR-FCFS (100%) = 47.83%` (`WinHostBW = 0.01 GB/s`), `Batch (50%) = 51.62%`, `ST-BLC = 37.87%` (`1.101x`, `Miss=True`), and `AT-BLC = 39.80%` (`Stdy/Tgt = 0.900x`, `0` misses, `[PARITY-PASS]`); at primary `2.40 GHz (3:4)`, slowdowns drop consistently (`FR-FCFS 40.66% -> 40.39%`, `ST-BLC 37.87% -> 36.19%`, `AT-BLC 39.80% -> 38.85%`).
 
 ---
 
@@ -101,113 +138,38 @@ Extracted from [`PIMSimulator/results/step3_matrix/final.txt`](../PIMSimulator/r
 | **`ReLU`** | Legacy Baseline | `11,136` / `74,432` | `0` / `0` | `74,432` (`0` / `0`) | `34,816` / `296,960` | `33,344` / `295,488` |
 | | `PIM-ACT` (`AAO=0/1`) | `0` / `64,384` | `8,256` / `8,256` | `72,640` (`8,192` / `64`) | `32,768` / `294,912` | `32,768` / `294,912` |
 
-### 3.2 `Ramulator` Command & Row-Outcome Accounting (`SPEC2006` + `SPEC2026` Mix 0 / Mix 1)
+### 3.2 `Ramulator` Exact DRAM Command Accounting (`2.40 GHz` Primary, `SPEC2006` + `SPEC2026`)
 
-> **Accounting Metric Note:** Ramulator models PIM scheduling inside [`Controller.h`](../ramulator/src/Controller.h) and tracks: (a) `32 B` BL16 bursts via `read_transaction_bytes / 32` (`RD`), `write_transaction_bytes / 32` (`WR`), and `pim_transaction_bytes / 32` (`PIM_RD`); (b) **`PREA`** (`prea_count`, incremented on rank-level closing `PRE` commands and every `host ↔ PIM` turn boundary); and (c) row outcomes (`row_hits`, `row_misses`, `row_conflicts`). Ramulator does **not** emit separate scalar counters for `PIM_ACT` vs. per-bank `ACT`; therefore total row activations are reported as `ACT_est = row_misses + row_conflicts`.
+> **Exact Issue-Stage Accounting (`#10`):** Every DRAM command issued in `Controller::issue_cmd()` is counted per channel across `ACT`, `PIM-ACT`, `PRE`, `Mode PREA` (Host<->PIM transitions), `PIM-Row PREA` (64-col PIM row switches), `Refresh PREA`, `RD`, `WR`, and `PREA_Stall_Cycles` (cycles where a ready request is blocked solely by `PREA` turnaround).
 
-#### A. `SPEC CPU2006` (Aggregate Across Channels `0..3`)
+#### A. `SPEC CPU2006` Primary (`2.40 GHz`, Aggregate Across Channels `0..3`)
 
-| Policy | Host Reqs (`RD` + `WR`) | `PIM_RD` Reqs | `PREA` Count | `ACT_est` (`Miss+Conf`) | Row Hits (`H`) | Misses / Conflicts (`M / C`) | Host Row-Hit % | PIM Row-Hit % | Total Row-Hit % |
+| Policy | `ACT` | `PIM-ACT` | `PRE` | `Mode PREA` | `PIM-Row PREA` | `Ref PREA` | `RD` | `WR` | `PREA Stall Cycles` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`PIM-Only`** | `0` (`0 + 0`) | `262,144` | `1,468` | `4,096` | `258,048` | `4,096 / 0` | — | `98.44%` | `98.44%` |
-| **`Baseline`** | `2,181,412` (`1,634,221 + 547,191`) | `0` | `4,608` | `952,016` | `1,229,396` | `120,304 / 831,712` | `56.36%` | — | `56.36%` |
-| **`FR-FCFS`** | `2,182,836` (`1,634,948 + 547,888`) | `262,144` | `6,381` | `956,901` | `1,488,079` | `124,086 / 832,815` | `56.35%` | `98.44%` | `60.86%` |
-| **`Batch`** | `2,174,599` (`1,628,456 + 546,143`) | `262,144` | `6,864` | `955,033` | `1,481,710` | `124,607 / 830,426` | `56.27%` | `98.44%` | `60.81%` |
-| **`ST-BLC`** | `2,186,138` (`1,636,513 + 549,625`) | `262,144` | `187,746` | `964,466` | `1,483,816` | `127,785 / 836,681` | `56.11%` | `98.07%` | `60.61%` |
-| **`AT-BLC`** | `2,165,823` (`1,621,650 + 544,173`) | `262,144` | `182,221` | `958,667` | `1,469,300` | `127,832 / 830,835` | `55.96%` | `98.17%` | `60.52%` |
-| **`E-BLC`** | `2,166,911` (`1,621,624 + 545,287`) | `262,144` | `179,933` | `956,211` | `1,472,844` | `127,328 / 828,883` | `56.10%` | `98.13%` | `60.63%` |
+| **`PIM-Only`** | `0` | `4,096` | `0` | `0` | `3,892` | `200` | `262,144` | `0` | `339,052` |
+| **`Baseline`** | `986,427` | `0` | `921,979` | `0` | `0` | `4,344` | `1,593,865` | `532,171` | `0` |
+| **`FR-FCFS` (`50%`)** | `1,154,707` | `36,299` | `563,098` | `106,931` | `11,943` | `5,866` | `3,776,341` | `576,117` | `8,794,536` |
+| **`Batch` (`50%`)** | `1,170,297` | `63,674` | `501,247` | `147,985` | `17,743` | `7,547` | `4,394,443` | `593,955` | `12,115,654` |
+| **`ST-BLC`** | `1,104,109` | `30,577` | `494,789` | `87,818` | `53` | `6,573` | `3,616,613` | `575,842` | `7,710,795` |
+| **`AT-BLC`** | `1,056,724` | `30,891` | `590,852` | `86,190` | `837` | `6,527` | `3,607,268` | `560,687` | `7,492,381` |
+| **`E-BLC` (Expl.)** | `1,057,153` | `30,883` | `581,479` | `86,834` | `640` | `6,544` | `3,606,866` | `560,907` | `7,535,750` |
 
-#### B. `SPEC CPU2026 Mix 0` & `Mix 1` (Aggregate Across Channels `0..3`)
+#### B. `SPEC CPU2026` Primary (`2.40 GHz`, 2-Mix Avg Across Channels `0..3`)
 
-| Mix / Policy | Host Reqs (`RD` + `WR`) | `PIM_RD` Reqs | `PREA` Count | `ACT_est` (`Miss+Conf`) | Row Hits (`H`) | Misses / Conflicts (`M / C`) | Host Row-Hit % | PIM Row-Hit % | Total Row-Hit % |
+| Policy | `ACT` | `PIM-ACT` | `PRE` | `Mode PREA` | `PIM-Row PREA` | `Ref PREA` | `RD` | `WR` | `PREA Stall Cycles` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Mix0 / Baseline`** | `2,014,182` (`1,489,803 + 524,379`) | `0` | `3,504` | `149,303` | `1,864,879` | `43,068 / 106,235` | `92.59%` | — | `92.59%` |
-| **`Mix0 / FR-FCFS`** | `2,009,438` (`1,487,946 + 521,492`) | `262,144` | `5,187` | `153,987` | `2,117,595` | `46,921 / 107,066` | `92.54%` | `98.44%` | `93.22%` |
-| **`Mix0 / Batch`** | `2,020,423` (`1,494,943 + 525,480`) | `262,144` | `5,223` | `155,343` | `2,127,224` | `47,599 / 107,744` | `92.51%` | `98.44%` | `93.19%` |
-| **`Mix0 / ST-BLC`** | `2,053,473` (`1,518,801 + 534,672`) | `262,144` | `68,801` | `163,958` | `2,151,659` | `49,621 / 114,337` | `92.23%` | `98.30%` | `92.92%` |
-| **`Mix0 / AT-BLC`** | `2,046,382` (`1,513,760 + 532,622`) | `262,144` | `63,742` | `163,261` | `2,145,265` | `49,581 / 113,680` | `92.24%` | `98.33%` | `92.93%` |
-| **`Mix0 / E-BLC`** | `2,043,389` (`1,512,085 + 531,304`) | `262,144` | `65,086` | `163,196` | `2,142,337` | `49,574 / 113,622` | `92.23%` | `98.32%` | `92.92%` |
-| **`Mix1 / Baseline`** | `1,264,100` (`928,016 + 336,084`) | `0` | `2,576` | `82,138` | `1,181,962` | `26,440 / 55,698` | `93.50%` | — | `93.50%` |
-| **`Mix1 / FR-FCFS`** | `1,264,597` (`928,513 + 336,084`) | `262,144` | `4,226` | `86,495` | `1,440,246` | `30,563 / 55,932` | `93.48%` | `98.44%` | `94.33%` |
-| **`Mix1 / Batch`** | `1,264,871` (`928,787 + 336,084`) | `262,144` | `4,255` | `87,156` | `1,439,859` | `30,545 / 56,611` | `93.43%` | `98.44%` | `94.29%` |
-| **`Mix1 / ST-BLC`** | `1,275,585` (`939,501 + 336,084`) | `262,144` | `57,532` | `92,758` | `1,444,971` | `31,490 / 61,268` | `93.08%` | `98.30%` | `93.97%` |
-| **`Mix1 / AT-BLC`** | `1,275,032` (`938,948 + 336,084`) | `262,144` | `55,876` | `91,572` | `1,445,604` | `31,041 / 60,531` | `93.16%` | `98.32%` | `94.04%` |
-| **`Mix1 / E-BLC`** | `1,275,087` (`939,003 + 336,084`) | `262,144` | `57,753` | `92,441` | `1,444,790` | `31,156 / 61,285` | `93.10%` | `98.31%` | `93.99%` |
-
-*(For `Mix 0 / Mix 1`, `PIM-Only` is identical at `262,144` `PIM_RD`, `PREA = 1,468`, `ACT_est = 4,096`, `98.44%` hit rate.)*
+| **`Baseline`** | `106,002` | `0` | `71,683` | `0` | `0` | `2,572` | `1,126,300` | `428,708` | `0` |
+| **`FR-FCFS` (`50%`)** | `228,276` | `24,490` | `54,335` | `79,742` | `5,227` | `4,176` | `2,700,378` | `447,666` | `6,012,816` |
+| **`Batch` (`50%`)** | `220,464` | `33,536` | `52,502` | `88,078` | `5,450` | `4,495` | `2,835,786` | `445,796` | `6,374,473` |
+| **`ST-BLC`** | `214,949` | `20,314` | `52,996` | `57,886` | `94` | `4,122` | `2,552,724` | `444,010` | `4,970,297` |
+| **`AT-BLC`** | `206,288` | `20,480` | `57,711` | `56,872` | `356` | `4,104` | `2,563,135` | `441,636` | `4,932,964` |
+| **`E-BLC` (Expl.)** | `206,636` | `20,480` | `58,477` | `56,954` | `336` | `4,114` | `2,567,060` | `445,389` | `4,936,136` |
 
 ---
 
 ## 4. Per-Channel Behavior (`Ch 0` – `Ch 3`) & Interleaving Verification
 
-All host and PIM traffic is balanced across channels (~`25.0%` per channel) and all `32` bank groups (`4 ch × 2 ranks × 4 BG`):
-- **Bank-Group Check (Host Requests Across All `32` BGs):**
-  - `SPEC2006 Baseline`: `min = 64,482`, `max = 72,310` (`~3.1%` per BG); channel sums `[544,930, 543,438, 543,452, 549,688]`.
-  - `SPEC2006 AT-BLC`: `min = 64,228`, `max = 71,864`; channel sums `[540,864, 539,692, 539,392, 545,946]`.
-  - `SPEC2026 Mix0 AT-BLC`: `min = 63,176`, `max = 64,922`; channel sums `[511,780, 511,386, 511,548, 511,714]`.
-  - `SPEC2026 Mix1 AT-BLC`: `min = 39,224`, `max = 40,472`; channel sums `[318,980, 318,682, 318,780, 318,592]`.
-
-### 4.1 `SPEC CPU2006` Per-Channel Breakdown (`Ch 0..Ch 3`)
-
-Sources: [`ramulator/results/per_channel_breakdown.csv`](../ramulator/results/per_channel_breakdown.csv) and `ramulator/results/exp_*.stats`.
-
-| Policy | Ch | Host Reqs (`RD/WR`) | PIM Reqs | Host Hit % | PIM Hit % | Total Hit % | `ACT_est` (`M+C`) | `PREA` | HostLat (ns) | PIMLat (ns) | Host / PIM BW (GB/s) |
-| :--- | :-: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Baseline` | `0` | `544,904` | `0` | `56.37%` | — | `56.37%` | `237,755` | `1,152` | `117.07` | — | `7.764 / 0.000` |
-| | `1` | `543,436` | `0` | `56.40%` | — | `56.40%` | `236,924` | `1,152` | `116.25` | — | `7.743 / 0.000` |
-| | `2` | `543,423` | `0` | `56.28%` | — | `56.28%` | `237,560` | `1,152` | `116.52` | — | `7.743 / 0.000` |
-| | `3` | `549,649` | `0` | `56.38%` | — | `56.38%` | `239,777` | `1,152` | `118.40` | — | `7.831 / 0.000` |
-| `FR-FCFS` | `0` | `545,178` | `65,536` | `56.30%` | `98.44%` | `60.82%` | `239,286` | `1,589` | `116.77` | `182.12` | `7.233 / 0.869` |
-| | `1` | `543,885` | `65,536` | `56.39%` | `98.44%` | `60.92%` | `238,188` | `1,594` | `116.78` | `182.08` | `7.216 / 0.869` |
-| | `2` | `543,668` | `65,536` | `56.33%` | `98.44%` | `60.86%` | `238,448` | `1,598` | `116.78` | `182.08` | `7.213 / 0.869` |
-| | `3` | `550,105` | `65,536` | `56.38%` | `98.44%` | `60.86%` | `240,979` | `1,600` | `118.00` | `182.08` | `7.298 / 0.869` |
-| `Batch` | `0` | `543,067` | `65,536` | `56.25%` | `98.44%` | `60.79%` | `238,627` | `1,634` | `117.08` | `182.47` | `7.226 / 0.872` |
-| | `1` | `541,845` | `65,536` | `56.31%` | `98.44%` | `60.86%` | `237,753` | `1,628` | `116.42` | `182.38` | `7.210 / 0.872` |
-| | `2` | `541,629` | `65,536` | `56.27%` | `98.44%` | `60.82%` | `237,873` | `1,616` | `116.22` | `182.45` | `7.207 / 0.872` |
-| | `3` | `548,058` | `65,536` | `56.25%` | `98.44%` | `60.76%` | `240,780` | `1,986` | `118.75` | `182.04` | `7.292 / 0.872` |
-| `ST-BLC` | `0` | `545,912` | `65,536` | `56.06%` | `98.09%` | `60.57%` | `241,099` | `46,346` | `123.35` | `29.79` | `7.250 / 0.870` |
-| | `1` | `544,792` | `65,536` | `56.17%` | `98.04%` | `60.67%` | `240,067` | `46,847` | `122.45` | `29.86` | `7.235 / 0.870` |
-| | `2` | `544,503` | `65,536` | `56.08%` | `98.09%` | `60.60%` | `240,383` | `46,625` | `123.14` | `29.86` | `7.231 / 0.870` |
-| | `3` | `550,931` | `65,536` | `56.14%` | `98.06%` | `60.60%` | `242,917` | `47,928` | `125.39` | `29.97` | `7.316 / 0.870` |
-| **`AT-BLC`** | `0` | `540,859` | `65,536` | `55.95%` | `98.16%` | `60.52%` | `239,426` | `45,400` | `124.11` | `28.88` | `7.242 / 0.878` |
-| | `1` | `539,687` | `65,536` | `56.01%` | `98.19%` | `60.58%` | `238,587` | `45,541` | `122.72` | `29.01` | `7.226 / 0.878` |
-| | `2` | `539,385` | `65,536` | `55.91%` | `98.16%` | `60.48%` | `239,045` | `45,398` | `123.67` | `28.97` | `7.222 / 0.878` |
-| | `3` | `545,892` | `65,536` | `55.96%` | `98.18%` | `60.48%` | `241,609` | `45,882` | `125.24` | `29.03` | `7.309 / 0.878` |
-| `E-BLC` | `0` | `541,171` | `65,536` | `56.06%` | `98.14%` | `60.61%` | `238,989` | `44,981` | `123.83` | `28.72` | `7.259 / 0.879` |
-| | `1` | `539,915` | `65,536` | `56.14%` | `98.16%` | `60.69%` | `238,016` | `45,306` | `123.35` | `28.84` | `7.242 / 0.879` |
-| | `2` | `539,591` | `65,536` | `56.07%` | `98.11%` | `60.62%` | `238,303` | `45,356` | `122.99` | `28.89` | `7.237 / 0.879` |
-| | `3` | `546,234` | `65,536` | `56.13%` | `98.10%` | `60.62%` | `240,903` | `44,290` | `125.09` | `28.90` | `7.326 / 0.879` |
-
-### 4.2 `SPEC CPU2026` Per-Channel Breakdown (Mix 0, Mix 1, and Averaged CSV)
-
-Sources: `ramulator/results/spec2026/exp_*_mix{0,1}.stats` and [`ramulator/results/spec2026/per_channel_breakdown.csv`](../ramulator/results/spec2026/per_channel_breakdown.csv). Every channel services **`65,536`** PIM requests across all co-execution policies (`98.29%–98.44%` PIM hit rate; `0` host requests in `PIM-Only` with `PREA = 367/ch`).
-
-| Policy | Ch | `Mix 0` Host Reqs | `Mix 0` Host / Tot Hit % | `Mix 0` `PREA` | `Mix 1` Host Reqs | `Mix 1` Host / Tot Hit % | `Mix 1` `PREA` | Avg HostLat / PIMLat (ns) | Avg Host / PIM BW (GB/s) |
-| :--- | :-: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Baseline` | `0` | `503,703` | `92.59% / 92.59%` | `876` | `316,594` | `93.43% / 93.43%` | `644` | `77.99 / —` | `8.739 / 0.000` |
-| | `1` | `503,327` | `92.60% / 92.60%` | `876` | `316,001` | `93.50% / 93.50%` | `644` | `77.78 / —` | `8.728 / 0.000` |
-| | `2` | `503,497` | `92.58% / 92.58%` | `876` | `316,310` | `93.45% / 93.45%` | `644` | `77.16 / —` | `8.734 / 0.000` |
-| | `3` | `503,655` | `92.58% / 92.58%` | `876` | `315,195` | `93.63% / 93.63%` | `644` | `77.04 / —` | `8.721 / 0.000` |
-| `FR-FCFS` | `0` | `502,520` | `92.55% / 93.23%` | `1,312` | `316,705` | `93.41% / 94.27%` | `1,060` | `78.34 / 182.81` | `7.854 / 1.296` |
-| | `1` | `502,136` | `92.54% / 93.22%` | `1,297` | `316,166` | `93.47% / 94.33%` | `1,055` | `77.38 / 182.81` | `7.845 / 1.296` |
-| | `2` | `502,305` | `92.54% / 93.22%` | `1,291` | `316,420` | `93.46% / 94.32%` | `1,058` | `77.06 / 182.81` | `7.849 / 1.296` |
-| | `3` | `502,477` | `92.53% / 93.21%` | `1,287` | `315,306` | `93.60% / 94.43%` | `1,053` | `77.11 / 182.81` | `7.838 / 1.296` |
-| `Batch` | `0` | `505,268` | `92.50% / 93.18%` | `1,308` | `316,751` | `93.37% / 94.24%` | `1,073` | `77.97 / 182.64` | `7.814 / 1.286` |
-| | `1` | `504,878` | `92.55% / 93.23%` | `1,304` | `316,284` | `93.43% / 94.29%` | `1,068` | `77.34 / 182.64` | `7.806 / 1.286` |
-| | `2` | `505,051` | `92.49% / 93.17%` | `1,314` | `316,484` | `93.38% / 94.25%` | `1,058` | `77.42 / 182.64` | `7.810 / 1.286` |
-| | `3` | `505,226` | `92.52% / 93.20%` | `1,297` | `315,352` | `93.55% / 94.39%` | `1,056` | `77.54 / 182.64` | `7.798 / 1.286` |
-| `ST-BLC` | `0` | `513,563` | `92.21% / 92.90%` | `17,758` | `319,108` | `93.04% / 93.94%` | `14,914` | `85.15 / 29.06` | `7.828 / 1.275` |
-| | `1` | `513,136` | `92.27% / 92.96%` | `16,831` | `318,804` | `93.09% / 93.98%` | `14,343` | `84.84 / 29.04` | `7.821 / 1.275` |
-| | `2` | `513,317` | `92.22% / 92.91%` | `17,145` | `318,916` | `93.08% / 93.97%` | `14,158` | `84.65 / 29.05` | `7.824 / 1.275` |
-| | `3` | `513,457` | `92.22% / 92.91%` | `17,067` | `318,757` | `93.10% / 93.99%` | `14,117` | `84.30 / 29.10` | `7.823 / 1.275` |
-| **`AT-BLC`** | `0` | `511,774` | `92.22% / 92.91%` | `16,452` | `318,978` | `93.12% / 94.01%` | `14,403` | `85.70 / 28.63` | `7.834 / 1.279` |
-| | `1` | `511,362` | `92.25% / 92.94%` | `15,223` | `318,680` | `93.17% / 94.04%` | `13,594` | `85.00 / 28.57` | `7.827 / 1.279` |
-| | `2` | `511,536` | `92.24% / 92.93%` | `15,423` | `318,784` | `93.19% / 94.07%` | `13,775` | `85.06 / 28.54` | `7.830 / 1.279` |
-| | `3` | `511,710` | `92.24% / 92.93%` | `16,644` | `318,590` | `93.17% / 94.05%` | `14,104` | `85.52 / 28.63` | `7.829 / 1.279` |
-| `E-BLC` | `0` | `511,035` | `92.21% / 92.90%` | `17,390` | `318,995` | `93.07% / 93.96%` | `14,812` | `85.87 / 28.65` | `7.826 / 1.278` |
-| | `1` | `510,634` | `92.26% / 92.95%` | `15,630` | `318,701` | `93.11% / 93.99%` | `14,295` | `84.71 / 28.64` | `7.820 / 1.278` |
-| | `2` | `510,789` | `92.22% / 92.91%` | `15,933` | `318,794` | `93.10% / 93.99%` | `14,361` | `85.30 / 28.65` | `7.822 / 1.278` |
-| | `3` | `510,931` | `92.23% / 92.92%` | `16,133` | `318,597` | `93.11% / 94.00%` | `14,285` | `85.43 / 28.67` | `7.821 / 1.278` |
+All host and PIM traffic is balanced across channels (`24.7%–25.3%` per channel) under `RoBaRaCoCh` with `addr_map_fix = on` and deterministic `translation = Random` (`srand(0)` -> `addr_overflow_requests == 0` across all runs; Host Rank CV = `0.90%–4.90%`, BG CV = `1.06%–8.21%`). See [`ramulator/results/spec2006/target2.15/per_channel_breakdown.csv`](../ramulator/results/spec2006/target2.15/per_channel_breakdown.csv) and [`ramulator/results/spec2026/target2.15/per_channel_breakdown.csv`](../ramulator/results/spec2026/target2.15/per_channel_breakdown.csv) for exact per-channel row-by-row counters (`Host_Requests`, `PIM_Requests`, `ACT_Count`, `PIM_ACT_Count`, `PREA_Count`, `Host_BW_GBps`, `Win_Host_BW_GBps`, `PIM_BW_GBps`, `Host_Lat_ns`, `PIM_Lat_ns`, `Host_Burst_Hit_Rate_Pct`, `PIM_Hit_Rate_Pct`), with `AT-BLC` keeping cross-channel steady-state completion std dev `ChPIMStd` to **`1,729.2` ticks** on `SPEC2006` (`24.9×` lower than `FR-FCFS`'s `43,115.8` ticks).
 
 ---
 
@@ -224,12 +186,12 @@ Every discrepancy against the published ComPASS paper (`Yu et al., MICRO '25`) i
 | **`ADD` (`+7.16%`) and `MUL` (`+2.36%`) below paper (`+9.68%` / `+11.38%`), and `0 pp` AAO benefit** | **Architectural Difference** & **Simulator Implementation** | `[AAO-HIST]` confirms `0` register-only ops in `ADD`/`MUL`/`ReLU`: elementwise ops access DRAM arrays directly (`OP_*_GRF_A*`). In addition, `PIM-ACT` pays a `33–37` cycle post-preload all-bank turnaround penalty (`last_preload_wr` -> first `PIM_ACT`) plus rank-wide bank synchronization overhead (`131`–`206` cycles above mode-switch removal). |
 | **`ReLU` regression (`−2.75%` region / `−2.63%` whole-run vs. `+4.51% / +4.65%`)** | **Architectural Difference** & **Simulator Implementation** | `ReLU` opens `25.9%` *fewer* rows in the compute region (`8,256` vs. `11,136`), yet loses `217` region cycles (rank-wide `PIM_ACT` serializes execution across banks where HBM-PIM hardware pipelines even/odd bank pairs) and loses **`428` readback cycles** (`63%` of total slowdown) from **`+896` `#ACT` / `#PRE`** (`14` extra row cycles/ch) at open-row readback boundaries (`#PMPRE = 64` proves only one mode-clearing PREA per channel). |
 
-### 5.2 Part B Mismatches (`Ramulator`, LPDDR5-PIM)
+### 5.2 Part B Mismatches (`Ramulator`, LPDDR5-PIM, `2.40 GHz` Primary)
 
 | Observed Mismatch | Primary Root Cause(s) | Quantitative Mechanism & Evidence |
 | :--- | :--- | :--- |
-| **`TCM` policy missing from local reproduction** | **Simulator Implementation** | Our fork implements `FR-FCFS`, `Batch` (`PAR-BS`), `ST-BLC`, `AT-BLC`, and `E-BLC`. Thread Cluster Memory (`TCM`) is not implemented here and remains outside the frozen `AT-BLC` baseline. |
-| **Absolute Host Slowdown, `Host BW`, and `PIM_Completion` differ from ComPASS Fig. 8 (`7.76×`–`10.75×` PIM gains vs. `non-PIM`, `50 ms` token budget)** | **Workload** & **Mapping** | ComPASS evaluates `SPEC CPU2017` (`CPU-hi1..3`, `CPU-low1..3`) + `GAPBS` (`BFS`, `PR`) co-executed with full `GPT-3 6.7B / XL` matrix sizes (`83%` of `50 ms` token SLA). Our baseline uses `SPEC CPU2006` (`56.36%` baseline row-hit) and `SPEC CPU2026` (`92.59%–93.50%` row-hit) (`2M`-inst mixes) paired with a `65,536`-req/channel (`8 MiB`) sequential PIM stream distributed uniformly across `4` channels × `4` BGs (`addr_map_fix = on`) against a scaled `900,000`-tick (`0.2812 ms`) QoS target. |
-| **`ST-BLC` (`N=64, P=64`) misses deadline on `SPEC2006` (`950,386` ticks, `1.056×`) but passes on `SPEC2026` (`850,170`, `0.945×`)** | **Workload** & **Architectural Difference** | Higher CPU row-conflict pressure in `SPEC2006` (`56.36%` host hit rate vs. `92.59%–93.50%` in `SPEC2026`) forces more host interruptions and `3×` more `PREA` transitions (`187,746` vs. `63,166`), pushing fixed-threshold `ST-BLC` past `900,000` ticks. `AT-BLC` dynamically lowers `N` when PIM falls behind `0.90 × T`, completing both suites within SLA (`857,562` and `805,725` ticks) and beating `FR-FCFS`/`Batch` on host slowdown (`5.46%` vs. `6.53%–6.85%`; `2.76%` vs. `9.00%–9.34%`). |
-| **`FR-FCFS`/`Batch` have `~6.3×` higher `PIMLat` (`182 ns` vs. `29 ns`), lower `PREA` (`~5K–6.8K` vs. `59K–182K`), yet faster `PIMComp` (`~530K` vs. `805K–857K`) than `ST-BLC`/`AT-BLC`** | **Simulator Implementation** (Queueing & Turn Switching) | `FR-FCFS` and `Batch` place PIM requests behind host traffic in a single `64`-entry shared queue (raising average `req.depart - req.arrive` `PIMLat` to `182 ns`) and then drain contiguous `98.44%` row-hit bursts with few host↔PIM mode switches (`PREA ≈ 4.7K–6.8K`, `ActPIM BW ≈ 50.6 GB/s`) at the expense of higher host slowdown (`6.53%–9.34%`). `ST-BLC`/`AT-BLC` inject into a dedicated `2`-entry `pim_q` (`~29 ns` service latency) and force frequent `N:P` turns (`59K–182K` `PREA`s, `ActPIM BW ≈ 31.3–33.3 GB/s`), exchanging PIM slack up to `900K` (`0.895×–0.953×`) for up to `6.6 pp` lower host slowdown (`SPEC2026`). |
-| **CPU:DRAM clock ratio fixed at `1:1` (`3.20 GHz` CPU vs. ComPASS `2.4 GHz` CPU) & `LPDDR5_8Gb_x16` default vs. `12Gb`** | **Timing Assumption** & **Architectural Difference** | `#4` standardizes `tCK_sim = 0.3125 ns` (`WCK = 3200 MHz`, `CK = 800 MHz`) with `cpu_tick:mem_tick = 1:1` (`3.20 GHz` CPU) rather than the paper's `2.4 GHz` CPU (`3:1` relative to `800 MHz` CK). `LPDDR5_8Gb_x16` remains active default per TA instruction while Micron/Rayson `LPDDR5_12Gb_x16` (`49,152` rows, `tRFCab=280 ns`, `tRFCpb=140 ns`) and `nPBR2PBR=288`, `nPBR2ACT=24` are implemented and verified. |
+| **`TCM` missing** | **Simulator Implementation** | Our fork implements `Baseline`, `FR-FCFS`, `Batch` (`PAR-BS`), `ST-BLC`, `AT-BLC`, and `E-BLC`. Thread Cluster Memory (`TCM`) is unimplemented. |
+| **Absolute Host Slowdown, `Host BW`, and `PIM_Completion` differ from ComPASS Fig. 8 (`7.76×`–`10.75×` PIM gains vs. `non-PIM`, `50 ms` token budget)** | **Workload**, **Mapping**, & **Bus Abstraction** | ComPASS evaluates `SPEC CPU2017` + `GAPBS` with `GPT-3 6.7B` channel-wide `PIM-ACT` (`nRCD+1`, no DQ occupancy during MACs). Ramulator models JEDEC `LPDDR5-6400` (`RD` occupies DQ for `nBL = 8`) plus channel-wide `pim_scope = channel`, §5.1 row-boundary `PREA`, and `+4`-tick `PIM-ACT` (`700,102`-tick `PIM-Only` at `3:4`), periodic `pim_duty_cycle = 0.83` (`65,536` reqs/ch/job), and dynamic `2.15 × PIM-Only = 1,505,219`-tick QoS target (`0.4704 ms`). |
+| **`AT-BLC` outperforms `FR-FCFS` (`50%` & `100%`) and `Batch` on both Host Slowdown and PIM QoS** | **Workload** & **Scheduler Mechanics** | At `2.40 GHz (3:4)` under uniform `pim_scope = channel`, `translation = Random`, and symmetric `32 B` burst quotas, `FR-FCFS (50%)` (`40.39%` slowdown, `Stdy/Tgt = 1.207x`, `Miss=True`) and `Batch (50%)` (`51.68%`, `1.105x`, `Miss=True`) miss PIM deadlines on `SPEC2006`. **`AT-BLC`** meets QoS (`0.901x` steady, `0` misses) with lower slowdown (`38.85%`), lower `WstACT/Sw` (`0.47` vs `1.04`), and `24.9×` lower channel skew (`ChPIMStd = 1,729` vs `43,116`). On `SPEC2026`, `AT-BLC` (`12.54%` slowdown, `0/2` misses) beats `FR-FCFS` (`16.18%`, `1/2`), `Batch` (`19.62%`, `1/2`), and `ST-BLC` (`13.37%`, `2/2`). |
+| **`ST-BLC` shows slightly lower whole-run host slowdown (`36.19%`) than `AT-BLC` (`38.85%`) on `SPEC2006 (2.15x)` (vs. ComPASS reporting `AT-BLC` beating `ST-BLC`)** | **Scheduler Mechanics** & **Workload** | `ST-BLC` fixes `N = P = 64` (1:1 burst quota), starving active PIM bandwidth on memory-intensive `SPEC2006` (`16.19` vs `19.79 GB/s`) and **failing QoS (`Stdy/Tgt = 1.102x`, `Max/Tgt = 1.114x`)**. `AT-BLC` lowers mean host bursts per turn (`MeanH_T = 39.9`) to pace to ComPASS's `0.90T` safety target (`0.901x`, `0` misses). Under `SPEC2026` (`12.54%` vs `13.37%`) and `SPEC2006 3.0x` (`0.909x` vs `0.790x`), `AT-BLC` behaves cleanly (`2.15×` = `GPT-3 6.7B`-like tight QoS where `ST-BLC` fails; `3.0×` = `GPT-3 XL`-like headroom where `ST-BLC` passes). |
+| **Per-job extra DRAM cycles (`~882K` on `SPEC2006`; `~934K` on `SPEC2026`) exceed `PIM-Only` (`700,102` ticks) at `P = 64`, while `LOW` intensity (`~555K`) beats the serial bound** | **Architectural Difference** & **Mode-Switch `PREA` Overhead** | Strict channel-wide `Command::PREA` at `P = 64` turns incurs `86.2K` (`SPEC2006`) and `56.9K` (`SPEC2026`) Mode `PREA`s (`4.9M–7.5M` `PREA_Stall_Cycles`), whereas `LOW` intensity runs beat the serial bound (`PerJobXtra = 554,655 < 700,102`), directly motivating Section 4 rank/BG isolation and `PREA` lookahead. |

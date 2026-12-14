@@ -32,6 +32,9 @@ public:
 private:
     std::ifstream file;
     std::string trace_name;
+    bool has_write = false;
+    long write_addr = 0;
+    int line_num = 0;
 };
 
 

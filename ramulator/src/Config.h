@@ -52,6 +52,17 @@ public:
       }
     }
 
+    void set (const std::string& name, const std::string& value) {
+      options[name] = value;
+      if (name == "cpu_tick") cpu_tick = std::stoi(value);
+      else if (name == "mem_tick") mem_tick = std::stoi(value);
+      else if (name == "expected_limit_insts") expected_limit_insts = std::stol(value);
+      else if (name == "warmup_insts") warmup_insts = std::stol(value);
+      else if (name == "channels") channels = std::stoi(value);
+      else if (name == "ranks") ranks = std::stoi(value);
+      else if (name == "subarrays") subarrays = std::stoi(value);
+    }
+
     void set_core_num(int _core_num) {core_num = _core_num;}
 
     int get_channels() const {return channels;}

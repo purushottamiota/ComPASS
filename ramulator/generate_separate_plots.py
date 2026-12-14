@@ -112,9 +112,11 @@ def plot_baseline(data, out_dir, suite_label='16 SPEC Cores'):
     print(f"[OK] Generated: {png_path} and {pdf_path}")
 
 def plot_contribution(data, out_dir, suite_label='16 SPEC Cores'):
-    keys = ['frfcfs', 'stblc', 'atblc', 'eblc']
-    labels = ['FR-FCFS\n(Shared Base)', 'ST-BLC\n(Static)', 'AT-BLC\n(Adaptive)', 'E-BLC\n(Novel)']
-    colors = ['#7F8C8D', '#F39C12', '#2980B9', '#27AE60']
+    keys = [k for k in ['frfcfs', 'stblc', 'atblc', 'eblc'] if k in data]
+    lbl_map = {'frfcfs': 'FR-FCFS\n(Shared Base)', 'stblc': 'ST-BLC\n(Static)', 'atblc': 'AT-BLC\n(Adaptive)', 'eblc': 'E-BLC\n(Exploratory)'}
+    clr_map = {'frfcfs': '#7F8C8D', 'stblc': '#F39C12', 'atblc': '#2980B9', 'eblc': '#27AE60'}
+    labels = [lbl_map[k] for k in keys]
+    colors = [clr_map[k] for k in keys]
     
     ipcs = [data[k]['Host_IPC'] for k in keys]
     slowdowns = [data[k]['Host_Slowdown_Pct'] for k in keys]
@@ -198,7 +200,7 @@ def main():
     if chosen:
         results_dir = chosen if os.path.isabs(chosen) else os.path.join(base_dir, chosen)
     else:
-        results_dir = os.path.join(base_dir, 'results')
+        results_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
 
     suite_label = args.label or ('SPEC CPU2026' if 'spec2026' in results_dir.lower() else '16 SPEC Cores')
     csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')

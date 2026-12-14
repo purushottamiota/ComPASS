@@ -3,7 +3,7 @@
 ComPASS 2D Parameter Sweep & Sensitivity Analysis
 Reproduces Figure 10-11 style sweeps and performs a full 2D sweep over (N, P):
   1. 2D (N, P) Sweep: N in [16, 32, 64, 96, 128] x P in [16, 32, 64, 96, 128]
-     across ST-BLC, AT-BLC, and E-BLC (75 configurations)
+     across ST-BLC and AT-BLC (Section 3 baseline policies; 50 configurations)
   2. 1D N:P Ratio Slice (P=64): Extracted directly from the 2D sweep
 
 Outputs:
@@ -71,8 +71,8 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
             new_lines.append(f" blc_step = {blc_step}")
             seen.add('blc_step')
         elif sline.startswith('expected_limit_insts =') or sline.startswith('expected_limit_insts='):
-            # Fast evaluation for sweep points
-            new_lines.append(" expected_limit_insts = 1000000")
+            # Match main evaluation horizon (2M insts) for consistent IPC comparison
+            new_lines.append(" expected_limit_insts = 2000000")
             seen.add('expected_limit_insts')
         else:
             new_lines.append(line)
@@ -99,22 +99,25 @@ def create_sweep_config(base_cfg_path, out_cfg_path, policy, pim_work, target_ti
 
 
 def run_single_point(task):
-    pol, n_val, p_val, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix = task
-    cfg_name = f"{cfg_prefix}sweep_{pol}_N{n_val}_P{p_val}.cfg"
+    pol, n_val, p_val, b_step, b_lam, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix = task
+    lam_tag = f"{b_lam:g}".replace('.', 'p')
+    cfg_name = f"{cfg_prefix}sweep_{pol}_N{n_val}_P{p_val}_d{b_step}_l{lam_tag}.cfg"
     cfg_path = os.path.join(configs_dir, cfg_name)
-    stats_name = f"sweep_{pol}_N{n_val}_P{p_val}.stats"
+    stats_name = f"sweep_{pol}_N{n_val}_P{p_val}_d{b_step}_l{lam_tag}.stats"
     stats_path = os.path.join(results_dir, stats_name)
 
     create_sweep_config(
         base_cfg, cfg_path, pol,
         pim_work=pim_work, target_time=target_time,
-        n_limit=n_val, p_limit=p_val
+        n_limit=n_val, p_limit=p_val, blc_step=b_step, blc_lambda=b_lam
     )
 
-    cmd = [exec_bin, cfg_path, "--mode=cpu", "--stats", stats_path] + traces
+    cmd = [exec_bin, cfg_path, "--mode=cpu", "--stats", stats_path,
+           "--n-limit", str(n_val), "--p-limit", str(p_val),
+           "--blc-step", str(b_step), "--blc-lambda", str(b_lam)] + traces
     ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=work_cwd)
     if ret.returncode != 0:
-        return (pol, n_val, p_val, None, ret.stdout)
+        return (pol, n_val, p_val, b_step, b_lam, None, ret.stdout)
 
     stats = parse_stats(stats_path)
     run_clk = read_cfg_clock(cfg_path)
@@ -125,31 +128,53 @@ def run_single_point(task):
         num_channels=run_clk['channels'],
         tck_ns=run_clk['tck_ns'],
         pim_only_completion=pim_only_completion,
+        pim_work=pim_work,
+        host_line_bursts=run_clk.get('host_line_bursts', 2),
     )
 
     row = {
         'Policy': pol,
         'N': n_val,
         'P': p_val,
+        'd': b_step,
+        'lambda': f"{b_lam:g}",
         'NP_Ratio': f"{n_val}:{p_val}",
         'Host_IPC': f"{m['agg_ipc']:.4f}",
         'Host_BW_GBps': f"{m['host_bw_gbps']:.3f}",
+        'Win_Host_BW_GBps': f"{m['win_host_bw_gbps']:.3f}",
         'PIM_BW_GBps': f"{m['pim_bw_gbps']:.3f}",
         'Active_PIM_BW_GBps': f"{m['active_pim_bw_gbps']:.3f}",
         'Host_Lat_ns': f"{m['host_lat_ns']:.2f}",
         'PIM_Lat_ns': f"{m['pim_lat_ns']:.2f}",
+        'PIM_Exec_Lat_ns': f"{m['pim_exec_lat_ns']:.2f}",
+        'ACTs_Per_Host_Line': f"{m['acts_per_host_line']:.3f}",
+        'Host_Burst_Hit_Rate_Pct': f"{m['host_burst_hit_rate']:.2f}",
+        'PIM_Hit_Rate_Pct': f"{m['pim_hit_rate']:.2f}",
         'PREA_Count': m['total_preas'],
+        'PIM_Row_PREAs': m['total_pim_row_preas'],
+        'Refresh_PREAs': m['total_refresh_preas'],
+        'Mode_PREAs_Per_Job': f"{m['mode_preas_per_job']:.1f}",
+        'Total_PREAs_Per_Job': f"{m['total_preas_per_job']:.1f}",
+        'PREA_Stall_Cycles': m['total_prea_stalls'],
+        'Mean_Host_Turn_Bursts': f"{m['mean_host_turn_bursts']:.2f}",
+        'Mean_Host_Turn_Lines': f"{m['mean_host_turn_lines']:.2f}",
+        'Mean_PIM_Turn_Reqs': f"{m['mean_pim_turn_reqs']:.2f}",
+        'Ch_PIM_Comp_StdDev_Ticks': f"{m['ch_pim_std_ticks']:.1f}",
         'PIM_Start_Ticks': m['pim_start'],
         'PIM_Completion': m['pim_completion'],
+        'PIM_Steady_Ticks': m['pim_steady_ticks'],
+        'PIM_Max_Job_Ticks': m['pim_max_job_ticks'],
         'PIM_Target_Ticks': target_time,
         'Completion_Over_Target': f"{m['completion_over_target']:.4f}",
+        'Steady_Over_Target': f"{m['steady_over_target']:.4f}",
         'Deadline_Miss': m['deadline_miss'],
         'PIM_Slowdown': f"{m['pim_slowdown']:.4f}" if m['pim_slowdown'] is not None else "N/A",
         'Cycles': m['cpu_cycles'],
+        'DRAM_Cycles': m['dram_cycles'],
         'Host_Reqs': m['host_reqs'],
         'PIM_Reqs': m['pim_reqs'],
     }
-    return (pol, n_val, p_val, row, "")
+    return (pol, n_val, p_val, b_step, b_lam, row, "")
 
 
 def plot_1d_slice(sweep_rows, n_values, p_fixed, policies, results_dir):
@@ -283,20 +308,23 @@ def run_parameter_sweeps():
     parser.add_argument('--trace-dir', default=None, help='Override trace directory')
     parser.add_argument('--out-dir', default=None, help='Override output directory')
     parser.add_argument('--pim-work', type=int, default=None, help='Override pim_work per channel from base config')
-    parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time from base config')
+    parser.add_argument('--target-time', type=int, default=None, help='Override pim_target_time explicitly (disables dynamic PIM-Only scaling)')
+    parser.add_argument('--target-multiplier', type=float, default=2.15, help='Dynamic QoS target = multiplier * PIM-Only completion ticks (default: 2.15)')
+    parser.add_argument('--n-limit', type=int, nargs='+', default=None, help='List of host N limits to sweep (default: 16 32 64 96 128)')
+    parser.add_argument('--p-limit', type=int, nargs='+', default=None, help='List of PIM P limits to sweep (default: 16 32 64 96 128)')
+    parser.add_argument('--grid-dl', action='store_true', help='Run AT-BLC d x lambda grid (d in [4,8,16], lambda in [0.001,0.01,0.05])')
+    parser.add_argument('--workers', type=int, default=8, help='Max parallel worker threads (default: 8)')
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    configs_dir = os.path.join(base_dir, 'configs')
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
-    elif args.suite == 'spec2026':
-        results_dir = os.path.join(base_dir, 'results', 'spec2026')
     else:
-        results_dir = os.path.join(base_dir, 'results')
+        results_dir = os.path.join(base_dir, 'results', args.suite, 'parameter_sweep')
     os.makedirs(results_dir, exist_ok=True)
-
-    base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
+    configs_dir = os.path.join(results_dir, '_cfgs')
+    os.makedirs(configs_dir, exist_ok=True)
+    base_cfg = os.path.join(base_dir, 'configs', 'LPDDR5-PIM.cfg')
     ramulator_bin = os.path.join(base_dir, 'ramulator')
     if not os.path.exists(ramulator_bin):
         print(f"Error: Executable '{ramulator_bin}' not found! Run 'make -j' first.")
@@ -306,7 +334,7 @@ def run_parameter_sweeps():
     exec_bin = ramulator_bin
     work_cwd = tempfile.gettempdir()
     if os.name == 'posix':
-        tmp_bin = os.path.join(tempfile.gettempdir(), 'ramulator_sweep_bin')
+        tmp_bin = os.path.join(tempfile.gettempdir(), f'ramulator_sweep_bin_{os.getpid()}')
         shutil.copy2(ramulator_bin, tmp_bin)
         os.chmod(tmp_bin, 0o755)
         exec_bin = tmp_bin
@@ -331,7 +359,7 @@ def run_parameter_sweeps():
 
     cfg_prefix = 'spec2026_' if args.suite == 'spec2026' else ''
     pim_work = args.pim_work if args.pim_work is not None else int(read_cfg_value(base_cfg, 'pim_work', 65536))
-    target_time = args.target_time if args.target_time is not None else int(read_cfg_value(base_cfg, 'pim_target_time', 900000))
+    target_time = args.target_time if args.target_time is not None else int(read_cfg_value(base_cfg, 'pim_target_time', 1150000))
 
     base_clk = read_cfg_clock(base_cfg)
     idle_trace = os.path.join(work_cwd, 'sweep_idle_host.trace')
@@ -354,22 +382,59 @@ def run_parameter_sweeps():
         sys.exit(1)
     ref_m = analyze_run(
         parse_stats(pim_only_stats),
-        target_time=target_time, num_cores=1, num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns']
+        target_time=target_time, num_cores=1, num_channels=base_clk['channels'],
+        tck_ns=base_clk['tck_ns'], pim_work=pim_work,
+        host_line_bursts=base_clk.get('host_line_bursts', 2),
     )
     pim_only_completion = ref_m['pim_completion']
-    print(f"[SWEEP PIM-ONLY] pim_start={ref_m['pim_start']} pim_completion={pim_only_completion} ticks ({pim_only_completion * base_clk['tck_ns'] / 1e6:.4f} ms)")
+    if args.target_time is None and pim_only_completion > 0:
+        target_time = max(1, int(round(args.target_multiplier * pim_only_completion)))
+    print(f"[SWEEP PIM-ONLY] pim_start={ref_m['pim_start']} pim_completion={pim_only_completion} ticks ({pim_only_completion * base_clk['tck_ns'] / 1e6:.4f} ms) -> target_time={target_time} ticks")
 
-    n_values = [16, 32, 64, 96, 128]
-    p_values = [16, 32, 64, 96, 128]
-    policies = ['ST_BLC', 'AT_BLC', 'E_BLC']
+    max_workers = min(args.workers, os.cpu_count() or 4)
+    if args.grid_dl:
+        d_values = [4, 8, 16]
+        lam_values = [0.001, 0.01, 0.05]
+        dl_tasks = [
+            ('AT_BLC', 64, 64, d_val, l_val, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix)
+            for d_val in d_values for l_val in lam_values
+        ]
+        print(f"\nRunning AT-BLC d x lambda sensitivity grid ({len(dl_tasks)} runs)")
+        dl_rows = []
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            for fut in as_completed([pool.submit(run_single_point, t) for t in dl_tasks]):
+                pol, n_val, p_val, d_val, l_val, row, err = fut.result()
+                if row is not None:
+                    dl_rows.append(row)
+                    print(f"  AT_BLC d={d_val:2d} lambda={l_val:5.3f} -> IPC={row['Host_IPC']}, Steady/T={row['Steady_Over_Target']}x, Max/T={row['Completion_Over_Target']}x, Miss={row['Deadline_Miss']}, MeanH_T={row['Mean_Host_Turn_Bursts']}")
+                else:
+                    print(f"  AT_BLC d={d_val} lambda={l_val} FAILED: {err}")
+        dl_rows.sort(key=lambda r: (int(r['d']), float(r['lambda'])))
+        dl_fields = [
+            'Policy', 'd', 'lambda', 'N', 'P', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps',
+            'PIM_BW_GBps', 'Active_PIM_BW_GBps', 'Host_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line',
+            'PREA_Count', 'Mode_PREAs_Per_Job', 'Mean_Host_Turn_Bursts', 'Mean_PIM_Turn_Reqs',
+            'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks', 'Steady_Over_Target',
+            'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles'
+        ]
+        csv_dl = os.path.join(results_dir, 'parameter_sweep_dl_grid.csv')
+        with open(csv_dl, 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=dl_fields, extrasaction='ignore')
+            writer.writeheader()
+            writer.writerows(dl_rows)
+        print(f"[OUTPUT] Saved d x lambda grid CSV: {csv_dl}")
+        return
+
+    n_values = args.n_limit if args.n_limit else [16, 32, 64, 96, 128]
+    p_values = args.p_limit if args.p_limit else [16, 32, 64, 96, 128]
+    policies = ['ST_BLC', 'AT_BLC']
 
     tasks = []
     for pol in policies:
         for p_val in p_values:
             for n_val in n_values:
-                tasks.append((pol, n_val, p_val, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix))
+                tasks.append((pol, n_val, p_val, 8, 0.01, pim_work, target_time, pim_only_completion, base_cfg, configs_dir, results_dir, exec_bin, traces, work_cwd, cfg_prefix))
 
-    max_workers = min(8, os.cpu_count() or 4)
     print("\n=======================================================")
     print(f"Running 2D Parameter Sweep ({len(tasks)} runs, {max_workers} parallel workers)")
     print(f"N in {n_values} x P in {p_values} across {policies}, pim_work={pim_work}, target={target_time}")
@@ -381,11 +446,11 @@ def run_parameter_sweeps():
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = [pool.submit(run_single_point, t) for t in tasks]
         for fut in as_completed(futures):
-            pol, n_val, p_val, row, err = fut.result()
+            pol, n_val, p_val, b_step, b_lam, row, err = fut.result()
             completed += 1
             if row is not None:
                 sweep_results.append(row)
-                print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> IPC={row['Host_IPC']}, BW={row['PIM_BW_GBps']} GB/s, HostLat={row['Host_Lat_ns']}ns, Comp/T={row['Completion_Over_Target']}x, Miss={row['Deadline_Miss']}")
+                print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> IPC={row['Host_IPC']}, MeanH={row['Mean_Host_Turn_Bursts']}, MeanP={row['Mean_PIM_Turn_Reqs']}, Stdy/T={row['Steady_Over_Target']}x, Miss={row['Deadline_Miss']}")
             else:
                 print(f"[{completed:2d}/{len(tasks)}] {pol:6s} | N={n_val:3d}, P={p_val:3d} -> FAILED\n{err}")
 
@@ -394,14 +459,17 @@ def run_parameter_sweeps():
     sweep_results.sort(key=lambda r: (pol_order.get(r['Policy'], 99), int(r['P']), int(r['N'])))
 
     fields_2d = [
-        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PREA_Count', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
-        'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'Host_Reqs', 'PIM_Reqs'
+        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
+        'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
+        'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
+        'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
+        'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles', 'Host_Reqs', 'PIM_Reqs'
     ]
     # Save full 2D sweep CSV
     csv_2d = os.path.join(results_dir, 'parameter_sweep_2d_np.csv')
     with open(csv_2d, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=fields_2d)
+        writer = csv.DictWriter(f, fieldnames=fields_2d, extrasaction='ignore')
         writer.writeheader()
         writer.writerows(sweep_results)
     print(f"\n[OUTPUT] Saved 2D sweep CSV: {csv_2d}")
@@ -409,9 +477,12 @@ def run_parameter_sweeps():
     # Extract and save P=64 1D slice CSV
     p_fixed = 64
     fields_1d = [
-        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
-        'Host_Lat_ns', 'PIM_Lat_ns', 'PREA_Count', 'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Target_Ticks',
-        'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles'
+        'Policy', 'N', 'P', 'NP_Ratio', 'Host_IPC', 'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Active_PIM_BW_GBps',
+        'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line', 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct',
+        'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
+        'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
+        'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
+        'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles'
     ]
     slice_1d = [{k: r[k] for k in fields_1d} for r in sweep_results if int(r['P']) == p_fixed]
     csv_1d = os.path.join(results_dir, 'parameter_sweep_np_ratio.csv')
@@ -421,8 +492,10 @@ def run_parameter_sweeps():
         writer.writerows(slice_1d)
     print(f"[OUTPUT] Saved 1D (P={p_fixed}) slice CSV: {csv_1d}")
 
-    plot_1d_slice(sweep_results, n_values, p_fixed, policies, results_dir)
-    plot_2d_heatmaps(sweep_results, n_values, p_values, policies, results_dir)
+    if len(n_values) > 1 and any(int(r['P']) == p_fixed for r in sweep_results):
+        plot_1d_slice(sweep_results, n_values, p_fixed, policies, results_dir)
+    if len(n_values) > 1 and len(p_values) > 1:
+        plot_2d_heatmaps(sweep_results, n_values, p_values, policies, results_dir)
 
 
 if __name__ == '__main__':

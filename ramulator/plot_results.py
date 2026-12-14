@@ -52,12 +52,12 @@ def load_metrics(csv_path):
 
 def generate_plots(output_dir=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    results_dir = os.path.join(base_dir, 'results')
     if output_dir:
         out_dir = output_dir if os.path.isabs(output_dir) else os.path.join(base_dir, output_dir)
     else:
-        out_dir = results_dir
+        out_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
     os.makedirs(out_dir, exist_ok=True)
+    results_dir = out_dir if os.path.exists(os.path.join(out_dir, 'compass_evaluation_metrics.csv')) else os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
     csv_path = os.path.join(out_dir, 'compass_evaluation_metrics.csv')
     if not os.path.exists(csv_path):
         csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')
@@ -74,19 +74,28 @@ def generate_plots(output_dir=None):
             {'Policy': 'Elastic Balancer (E-BLC, Novel)', 'Key': 'eblc', 'Host_IPC': 13.6845, 'Host_Slowdown_Pct': 2.92, 'Weighted_Speedup': 0.9708, 'PIM_Requests': 858900, 'PIM_BW_GBps': 3.24, 'PIM_Speedup': 1.03, 'PREA_Commands': 16120, 'QoS_Metric': 0.597, 'Ch_BW_StdDev': 0.048, 'Total_Cycles': 8378540}
         ]
 
-    # Extract fields
-    all_labels = [
-        'Host Baseline',
-        'FR-FCFS\n(Shared)',
-        'Batch\n(PAR-BS)',
-        'ST-BLC\n(Throughput)',
-        'AT-BLC\n(Adaptive)',
-        'E-BLC\n(Novel)'
-    ]
-    coexec_labels = all_labels[1:]
-    
+    # Dynamic label/color mapping so Section 3 (5 policies) and Section 4 (6 policies) both render cleanly
+    label_map = {
+        'baseline': 'Host Baseline',
+        'frfcfs': 'FR-FCFS\n(Shared)',
+        'batch': 'Batch\n(PAR-BS)',
+        'stblc': 'ST-BLC\n(Throughput)',
+        'atblc': 'AT-BLC\n(Adaptive)',
+        'eblc': 'E-BLC\n(Exploratory)',
+    }
+    color_map = {
+        'baseline': '#7F8C8D',
+        'frfcfs': '#E74C3C',
+        'batch': '#E67E22',
+        'stblc': '#F39C12',
+        'atblc': '#2980B9',
+        'eblc': '#27AE60',
+    }
+    all_labels = [label_map.get(d['Key'], d['Policy']) for d in data]
+    coexec_data = [d for d in data if d['Key'] != 'baseline']
+    coexec_labels = [label_map.get(d['Key'], d['Policy']) for d in coexec_data]
+
     all_ipc = [d['Host_IPC'] for d in data]
-    coexec_data = data[1:]
     coexec_slowdown = [d['Host_Slowdown_Pct'] for d in coexec_data]
     coexec_bw = [d['PIM_BW_GBps'] for d in coexec_data]
     all_preas = [d['PREA_Commands'] for d in data]
@@ -95,10 +104,10 @@ def generate_plots(output_dir=None):
     plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
     fig, axs = plt.subplots(2, 2, figsize=(14, 10))
     fig.suptitle('ComPASS Full System Evaluation on 16 OOO CPU Cores + 4-Channel LPDDR5-6400', fontsize=14, fontweight='bold', y=0.98)
-    
+
     bar_width = 0.52
-    colors_all = ['#7F8C8D', '#E74C3C', '#E67E22', '#F39C12', '#2980B9', '#27AE60']
-    colors_coexec = colors_all[1:]
+    colors_all = [color_map.get(d['Key'], '#34495E') for d in data]
+    colors_coexec = [color_map.get(d['Key'], '#34495E') for d in coexec_data]
 
     # Subplot 1: Host Aggregate IPC
     ax1 = axs[0, 0]
@@ -174,7 +183,7 @@ def generate_plots(output_dir=None):
     # PREA Overhead Reduction vs FR-FCFS
     frfcfs_prea = data[1]['PREA_Commands']
     prea_reduction_pct = [((frfcfs_prea - d['PREA_Commands']) / float(frfcfs_prea) * 100.0) if frfcfs_prea > 0 else 0.0 for d in coexec_data]
-    bp = ax_p.bar(range(len(coexec_labels)), prea_reduction_pct, color=['#95A5A6', '#E67E22', '#F39C12', '#2980B9', '#27AE60'], width=0.5, edgecolor='black', linewidth=0.8)
+    bp = ax_p.bar(range(len(coexec_labels)), prea_reduction_pct, color=colors_coexec, width=0.5, edgecolor='black', linewidth=0.8)
     ax_p.set_title('PREA Reduction vs. FR-FCFS (%)', fontsize=11, fontweight='bold')
     ax_p.set_xticks(range(len(coexec_labels)))
     ax_p.set_xticklabels(coexec_labels, fontsize=8)
@@ -278,37 +287,44 @@ def generate_plots(output_dir=None):
         print(f"[SUCCESS] Saved latency & bandwidth plots: {out_lat_png} and {out_lat_pdf}")
 
     # 3. Dynamic N(t) Adaptation Plot if timeline log exists
-    timeline_csv = os.path.join(out_dir, 'atblc_N_timeline_ch0.csv')
-    if not os.path.exists(timeline_csv):
-        timeline_csv = os.path.join(results_dir, 'atblc_N_timeline_ch0.csv')
-    if os.path.exists(timeline_csv):
-        cycles = []
-        n_vals = []
-        with open(timeline_csv, 'r') as f:
-            r = csv.DictReader(f)
-            for row in r:
-                c_val = int(row.get('Cycle') or row.get('cycle', 0))
-                n_val = int(row.get('N_limit') or row.get('n_limit', 64))
-                cycles.append(c_val / 1e6)
-                n_vals.append(n_val)
-        if cycles:
-            plt.figure(figsize=(9, 4.5))
-            plt.plot(cycles, n_vals, color='#2980B9', linewidth=2.0, label='AT-BLC Host Quota $N(t)$')
-            plt.axhline(64, color='#E67E22', linestyle='--', linewidth=1.5, label='ST-BLC Static $N=64$')
-            plt.axhline(16, color='red', linestyle=':', label='$N_{\\mathrm{min}}=16$')
-            plt.axhline(128, color='green', linestyle=':', label='$N_{\\mathrm{max}}=128$')
-            plt.title('Dynamic Turn Slot Adaptation $N(t)$ Under 50% Slot Rule and $\\lambda=0.01$', fontsize=11, fontweight='bold')
-            plt.xlabel('Simulation Cycles ($10^6$)', fontsize=10)
-            plt.ylabel('Host Turn Quota $N$', fontsize=10)
-            plt.legend(loc='upper right', frameon=True)
-            plt.tight_layout()
-            out_nt_png = os.path.join(out_dir, 'atblc_N_adaptation.png')
-            out_nt_pdf = os.path.join(out_dir, 'atblc_N_adaptation.pdf')
-            plt.savefig(out_nt_png, dpi=300)
-            plt.savefig(out_nt_pdf)
-            plt.close()
-            print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
+    def _load_tl(fname):
+        p = os.path.join(out_dir, fname)
+        if not os.path.exists(p):
+            p = os.path.join(results_dir, fname)
+        if not os.path.exists(p):
+            return [], []
+        cyc_l, nv_l = [], []
+        with open(p, 'r') as f:
+            for row in csv.DictReader(f):
+                c_val = int(float(row.get('Cycle') or row.get('cycle', 0)))
+                n_val = int(float(row.get('base_N') or row.get('effective_N') or row.get('N_limit') or row.get('n_limit', 64)))
+                cyc_l.append(c_val / 1e6)
+                nv_l.append(n_val)
+        return cyc_l, nv_l
+
+    at_cyc, at_n = _load_tl('atblc_N_timeline_ch0.csv')
+    eb_cyc, eb_n = _load_tl('eblc_N_timeline_ch0.csv')
+    if at_cyc or eb_cyc:
+        plt.figure(figsize=(9, 4.5))
+        if at_cyc:
+            plt.plot(at_cyc, at_n, color='#2980B9', linewidth=2.0, label='AT-BLC Host Quota $N(t)$')
+        if eb_cyc:
+            plt.plot(eb_cyc, eb_n, color='#27AE60', linewidth=1.8, linestyle='-.', label='E-BLC Base Quota $N(t)$')
+        plt.axhline(64, color='#E67E22', linestyle='--', linewidth=1.5, label='ST-BLC Static $N=64$')
+        plt.axhline(16, color='red', linestyle=':', label='$N_{\\mathrm{min}}=16$')
+        plt.axhline(128, color='green', linestyle=':', label='$N_{\\mathrm{max}}=128$')
+        plt.title('Dynamic Turn Slot Adaptation $N(t)$ Under 50% Slot Rule and $\\lambda=0.01$', fontsize=11, fontweight='bold')
+        plt.xlabel('Simulation Cycles ($10^6$)', fontsize=10)
+        plt.ylabel('Host Turn Quota $N$', fontsize=10)
+        plt.legend(loc='upper right', frameon=True)
+        plt.tight_layout()
+        out_nt_png = os.path.join(out_dir, 'atblc_N_adaptation.png')
+        out_nt_pdf = os.path.join(out_dir, 'atblc_N_adaptation.pdf')
+        plt.savefig(out_nt_png, dpi=300)
+        plt.savefig(out_nt_pdf)
+        plt.close()
+        print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
 
 if __name__ == '__main__':
-    target_dir = sys.argv[1] if len(sys.argv) > 1 else 'results'
+    target_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join('results', 'spec2006', 'target2.15')
     generate_plots(output_dir=target_dir)

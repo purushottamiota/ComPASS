@@ -15,6 +15,8 @@ class Request
 public:
     bool is_first_command;
     bool is_pim = false;
+    bool is_blp_bypass = false;
+    bool is_line_first_half = false;
     uint8_t optype = 0;
     int batch_id = 0;
     long addr;
@@ -39,6 +41,7 @@ public:
     bool is_pim_req() const { return is_pim || type == Type::PIM_READ || type == Type::PIM_WRITE; }
 
     long arrive = -1;
+    long first_cmd_clk = -1;
     long depart = -1;
     function<void(Request&)> callback; // call back with more info
 
@@ -53,7 +56,7 @@ public:
         : is_first_command(true), addr_vec(addr_vec), coreid(coreid), type(type), callback(callback) {}
 
     Request()
-        : is_first_command(true), coreid(0) {}
+        : is_first_command(true), addr(0), coreid(0), type(Type::MAX) {}
 };
 
 } /*namespace ramulator*/
