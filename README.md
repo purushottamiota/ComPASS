@@ -4,8 +4,8 @@
 > *"ComPASS: A Compatible PIM Protocol Architecture and Scheduling Solution for Processor-PIM Collaboration"* (MICRO 2025).
 
 This repository contains the end-to-end implementation, architectural extensions, experimental validation, and evaluation suite for the **ComPASS** architecture across two cycle-level simulators:
-1. **Samsung PIMSimulator (Part A)**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) timing sensitivity calibration (`aao_sensitivity.py`).
-2. **Ramulator (Part B)**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with periodic PIM micro-request streams (`pim_duty_cycle = 0.83`) over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default = `8 GiB` + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS` and `Batch (PAR-BS)` over a `64`-entry shared queue (`<= 50%` PIM cap), strict turn `ST-BLC` / `AT-BLC` (fixed `0.90T`, `d=8`), and `E-BLC`, with corrected address mapping (`addr_map_fix`, `64 B` split bursts), uniform ComPASS §4.1/§5.1 `PIM-ACT` + channel-wide `Command::PREA` enforcement (mode-switch `PREA` isolated from row-boundary and refresh `PREA`), multi-job QoS tracking (`pim_only = 700,102` ticks vs. dynamic `2.15× PIM-Only = 1,505,219`-tick SLA at `2.40 GHz` / `3:4`), and unified `0.3125 ns` clock accounting.
+1. **Samsung PIMSimulator**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) timing sensitivity calibration (`aao_sensitivity.py`).
+2. **Ramulator**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with periodic PIM micro-request streams (`pim_duty_cycle = 0.83`) over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default = `8 GiB` + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS` and `Batch (PAR-BS)` over a `64`-entry shared queue (`<= 50%` PIM cap), strict turn `ST-BLC` / `AT-BLC` (fixed `0.90T`, `d = 8`, `lambda = 0.01`), and `E-BLC`, with corrected address mapping (`addr_map_fix`, `64 B` split bursts), deterministic 4 KB random page translation (`srand(0)`), uniform ComPASS §4.1/§5.1 `PIM-ACT` + channel-wide `Command::PREA` enforcement (mode-switch `PREA` isolated from row-boundary and refresh `PREA`), system-level and per-channel per-job QoS tracking (`Jobs_Meeting_QoS_Pct`, `Ch_Jobs_Meeting_QoS_Pct`, `pim_job_log`, `pim_only = 700,102` ticks vs. dynamic `2.15× PIM-Only = 1,505,219`-tick SLA at `2.40 GHz` / `3:4`), tighter-target QoS sweeps (`1.75×`, `1.50×`, `1.25×`), archived raw `.stats`, and unified `0.3125 ns` clock accounting.
 
 
 ---
@@ -159,11 +159,21 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | E-BLC† *(Section 4 stub)* | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | `0.236` | `20.44` (`21.42ns`) | `56,954` (`11,422.9`) | `1,314,550` (`0.873x`) | `0.912x` (`100.0%`) | `936,841` |
 | *(†`E-BLC` enables only `eblc_lending=on` with `eblc_blp=off`, `eblc_qos=off`, and `eblc_prea_look=off`, yielding `~0%` gain under channel scope (`blp_bypasses=0`); all `eblc_*` flags default `off` in `LPDDR5-PIM.cfg`.)* |
 
-### Parameter Sweeps (Figure 10–11, $N \times P$ & $d \times \lambda$)
+#### (C) SPEC CPU2026 Tighter-Target QoS Sweep & Iso-QoS Summary (`2.40 GHz / 3:4`, `PIM-Only = 700,102` ticks)
+
+| Target (`Multiplier`) | Target (`ticks`) | Eff. PIM Duty | `FR-FCFS` QoS / SD | `Batch` QoS / SD | `ST-BLC` QoS / SD | `AT-BLC` QoS / SD (`Wrst/Tgt`) | `E-BLC` QoS / SD |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`2.15x` (Nominal)** | `1,505,219` | `38.6%` | `72.73%` / `16.18%` | `83.33%` / `19.62%` | `33.33%` / `13.37%` | **`100.00%`** / **`12.54%`** (`0.921x`) | `100.00%` / `12.64%` |
+| **`1.75x`** | `1,225,178` | `47.4%` | `16.67%` (`Ch=24.00%`) / `17.83%` | `10.53%` (`Ch=17.11%`) / `21.59%` | `7.69%` (`Ch=12.73%`) / `14.53%` | **`100.00%`** (`Ch=100.00%`) / `16.09%` (`0.916x`) | `100.00%` (`Ch=100.00%`) / `15.94%` |
+| **`1.50x`** | `1,050,153` | `55.3%` | `0.00%` (`Ch=1.01%`) / `18.67%` | `0.00%` (`Ch=0.00%`) / `22.63%` | `0.00%` (`Ch=0.00%`) / `15.42%` | **`100.00%`** (`Ch=100.00%`) / `21.26%` (`0.978x`) | `100.00%` (`Ch=100.00%`) / `21.26%` |
+| **`1.25x` (Infeasible Floor)** | `875,128` | `66.4%` | `0.00%` / `18.90%` | `0.00%` / `23.05%` | `0.00%` / `15.84%` | `0.00%` / `22.99%` (`1.175x`, `N_min=16`) | `0.00%` / `—` |
+
+- **Iso-QoS & Per-Core Fairness (`SPEC CPU2006`, `2.15x`):** Comparing strictly across policies achieving `100.0%` QoS, **`AT-BLC`** delivers `38.85%` host slowdown versus `45.57%` for `FR-FCFS (100% Cap)` (`0.05 GB/s` active `WinHostBW`) and `51.25%` for `Batch (100% Cap)` (`0.02 GB/s`). Worst-core slowdown is `53.25%` (`AT-BLC`) vs. `56.44%` (`FR-FCFS`) and `65.82%` (`Batch`); on `SPEC CPU2026`, the top-3 worst-hit benchmarks under `AT-BLC` are `736.ocio_r` (`54.89%`), `782.lbm_r` (`52.12%`), and `722.palm_r` (`51.99%`).
+
+### Parameter Sweeps (Figure 10–11, $N \times P$, $d \times \lambda$, & Target Tightness)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,505,219`-tick target; `parameter_sweep.py` supports `--n-limit`, `--p-limit`, and `--grid-dl` using CLI flags on `./ramulator`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
-- **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.1340` IPC, `Stdy/Tgt = 0.8989x`, `Max/Tgt = 0.9107x`).
-- **Tighter-Target QoS Sweep (`SPEC CPU2026`, `spec2026/qos_target_sweep/`):** Swept `2.15x -> 1.75x -> 1.50x -> 1.25x` (`PIM-Only = 700,102` ticks verified across all runs). `FR-FCFS` (`72.7% -> 16.7% -> 0.0%`), `Batch` (`83.3% -> 10.5% -> 0.0%`), and `ST-BLC` (`33.3% -> 7.7% -> 0.0%`) collapse rapidly as `T` tightens, whereas **`AT-BLC`** holds **`100.0%` system & channel QoS** through `1.75x` (`16.09%` slowdown) and `1.50x` (`21.26%`), hitting the physical infeasibility floor at `1.25x` (`66.4%` duty, clamped at `N_min = 16`, `0.0%` QoS).
-- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/` and `ramulator/results/spec2026/{target2.15,target1.75,target1.5,target1.25,qos_target_sweep}/`.
+- **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.2275` IPC, `Stdy/Tgt = 0.9011x`, `Max/Tgt = 0.9180x`).
+- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, and `ramulator/results/_raw_stats/`.
 
 ---
 
@@ -200,7 +210,7 @@ PIM_TRACE_MODE_SWITCH=1 ./sim --gtest_filter="PIMKernelFixture.*" > results/mode
 python3 scripts/analyze_mode_switch.py results/mode_switch/raw_mode_switch.txt
 ```
 
-### 2. Ramulator Policy Evaluation & Parameter Sweeps (Part B)
+### 2. Ramulator Policy Evaluation & Parameter Sweeps
 
 #### SPEC CPU2006 (Traces included in Git)
 ```bash
@@ -212,28 +222,39 @@ make -j$(nproc)
 # 2. Run full 6-policy evaluation suite and generate CSVs (outputs to results/spec2006/target2.15/)
 python3 evaluate_policies.py
 
+# Optional: relaxed QoS target (3.0x), host-intensity mixes, parity check, or stats reparse
+python3 evaluate_policies.py --target-multiplier 3.0
+python3 evaluate_policies.py --mix low   # or medium | high
+python3 evaluate_policies.py --eblc-parity-check
+python3 evaluate_policies.py --reparse results/spec2006/target2.15
+
 # 3. Generate publication-quality comparison charts (PNG and PDF)
 python3 plot_results.py
 python3 generate_separate_plots.py
 
-# 4. Run 1D & 2D N x P parameter sweeps (outputs to results/spec2006/parameter_sweep/)
+# 4. Run 1D & 2D N x P parameter sweeps and d x lambda grid
 python3 parameter_sweep.py
+python3 parameter_sweep.py --grid-dl
 ```
 
 #### SPEC CPU2026
 Because `ramulator/cputraces/spec2026_traces/*.trace` (~147 MB across 26 files) and `cpu2026-1.0.1.iso` are gitignored, you do **not** need to download the ISO or re-run Intel Pin:
 1. Extract the shared `spec2026_traces/` archive so all 26 `*.trace` files sit in `ramulator/cputraces/spec2026_traces/`.
-2. Compile Ramulator and run with `--suite spec2026` (outputs stay separated in `ramulator/results/spec2026/target2.15/`):
+2. Compile Ramulator and run with `--suite spec2026` (outputs stay separated in `ramulator/results/spec2026/`):
 ```bash
 cd ramulator
 make -j$(nproc)
 
-# Evaluates all 26 SPEC2026 traces across balanced 16-core mixes
+# Evaluates all 26 SPEC2026 traces across balanced 16-core mixes (2.15x nominal + tighter targets)
 python3 evaluate_policies.py --suite spec2026
+python3 evaluate_policies.py --suite spec2026 --target-multiplier 1.75
+python3 evaluate_policies.py --suite spec2026 --target-multiplier 1.5
+python3 evaluate_policies.py --suite spec2026 --target-multiplier 1.25
 
-# Generate separated plots in results/spec2026/target2.15/
+# Generate separated plots and tighter-target QoS sweep charts
 python3 plot_results.py results/spec2026/target2.15
 python3 generate_separate_plots.py results/spec2026/target2.15 --label SPEC2026-26Bench
+python3 plot_qos_target_sweep.py
 
 # Optional: run 2D (N x P) parameter sweep on SPEC2026
 python3 parameter_sweep.py --suite spec2026
@@ -275,9 +296,9 @@ ComPASS/
 │       ├── step3_matrix/                   # Ground-truth matrix logs (final.txt, README.md)
 │       └── mode_switch/                    # Raw 6-phase mode-switch logs & analysis tables
 └── ramulator/                              # Ramulator with ComPASS LPDDR5-6400, Balancers & E-BLC
-    ├── src/                                # LPDDR5 8Gb/12Gb presets, Controller QoS/lat stats, Memory mapping
+    ├── src/                                # LPDDR5 8Gb/12Gb presets, Controller QoS/pim_job_log stats, Memory mapping
     ├── configs/
-    │   ├── LPDDR5-PIM.cfg                  # 16-core, 4-channel LPDDR5-6400 configuration (pim_target_time=1501700)
+    │   ├── LPDDR5-PIM.cfg                  # 16-core, 4-channel LPDDR5-6400 config (target computed dynamically as 2.15x PIM-Only)
     │   ├── exp_*.cfg / sweep_*.cfg         # Generated SPEC CPU2006 & sweep configurations
     │   └── spec2026_*.cfg                  # Generated SPEC CPU2026 experiment & sweep configurations
     ├── cputraces/
@@ -286,11 +307,13 @@ ComPASS/
     ├── trace_generator/src/
     │   ├── gettrace.cpp                    # Pin 3.30 L3-filtered trace generator (-skip_insts / -max_lines)
     │   └── spec2026_tracegen.sh            # Parallel SPEC CPU2026 batch trace generator
-    ├── evaluate_policies.py                # 6-policy evaluator + pim_only reference (--suite spec2006 | spec2026)
+    ├── evaluate_policies.py                # 6-policy evaluator + pim_only reference (--suite spec2006 | spec2026, --reparse)
     ├── generate_separate_plots.py          # Separated baseline & contribution 4-panel plot generator
-    ├── parameter_sweep.py                  # 1D & 2D (N x P) parameter sweep script (--suite spec2006 | spec2026)
+    ├── parameter_sweep.py                  # 1D & 2D (N x P) and d x lambda grid sweep script (--suite spec2006 | spec2026)
+    ├── plot_qos_target_sweep.py            # Tighter-target QoS sweep chart generator (2.15x -> 1.25x)
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
     └── results/                            # Categorized outputs by benchmark suite & QoS target
+        ├── _raw_stats/                     # Archived raw .stats bundle (section3_freeze_stats.tar.gz)
         ├── spec2006/
         │   ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2006 (2.15x) summary, CSVs, stats & plots
         │   ├── target3.0/                  # Primary 2.4 GHz (3:4) SPEC2006 (3.0x) summary, CSVs, stats & plots
@@ -301,5 +324,9 @@ ComPASS/
         │   └── intensity_{low,medium,high}/# Host-intensity tier mixes @ 2.4 GHz
         └── spec2026/
             ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2026 (2.15x) summary, multi-mix CSVs, stats & plots
+            ├── target1.75/                 # Tighter-target 1.75x (47.4% eff. duty) CSVs, pim_jobs_ch*.csv & stats
+            ├── target1.5/                  # Tighter-target 1.50x (55.3% eff. duty) CSVs, pim_jobs_ch*.csv & stats
+            ├── target1.25/                 # Tighter-target 1.25x (66.4% eff. duty, N_min floor) CSVs & stats
+            ├── qos_target_sweep/           # Cross-target QoS & iso-QoS summary CSV and PDF/PNG plots
             └── parameter_sweep/            # SPEC2026 1D & 2D (N x P) sweep stats, CSVs & heatmaps
 ```
