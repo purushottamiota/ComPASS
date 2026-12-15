@@ -162,7 +162,8 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 ### Parameter Sweeps (Figure 10–11, $N \times P$ & $d \times \lambda$)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,505,219`-tick target; `parameter_sweep.py` supports `--n-limit`, `--p-limit`, and `--grid-dl` using CLI flags on `./ramulator`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
 - **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.1340` IPC, `Stdy/Tgt = 0.8989x`, `Max/Tgt = 0.9107x`).
-- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/` and `ramulator/results/spec2026/target2.15/`.
+- **Tighter-Target QoS Sweep (`SPEC CPU2026`, `spec2026/qos_target_sweep/`):** Swept `2.15x -> 1.75x -> 1.50x -> 1.25x` (`PIM-Only = 700,102` ticks verified across all runs). `FR-FCFS` (`72.7% -> 16.7% -> 0.0%`), `Batch` (`83.3% -> 10.5% -> 0.0%`), and `ST-BLC` (`33.3% -> 7.7% -> 0.0%`) collapse rapidly as `T` tightens, whereas **`AT-BLC`** holds **`100.0%` system & channel QoS** through `1.75x` (`16.09%` slowdown) and `1.50x` (`21.26%`), hitting the physical infeasibility floor at `1.25x` (`66.4%` duty, clamped at `N_min = 16`, `0.0%` QoS).
+- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/` and `ramulator/results/spec2026/{target2.15,target1.75,target1.5,target1.25,qos_target_sweep}/`.
 
 ---
 

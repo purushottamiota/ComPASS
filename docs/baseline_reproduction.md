@@ -92,9 +92,16 @@ Source: [`ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv`]
 - **Per-Core Fairness Callout (`per_core_time_to_limit.csv` / `per_benchmark_ipc.csv`):**
   - `SPEC2006 (2.15x)`: `AT-BLC` improves harmonic speedup (`0.5416x` vs `0.5191x` `FR-FCFS`, `0.4155x` `Batch`) and caps worst-core slowdown at **`53.25%`** (Core 6; followed by Core 1 at `52.00%`, Core 2 at `51.36%`) vs. `56.44%` in `FR-FCFS` and `65.82%` in `Batch`.
   - `SPEC2026 (2.15x)`: `AT-BLC` achieves the lowest average slowdown (`12.54%`), highest harmonic speedup (**`0.7892x`** vs `0.7354x` `FR-FCFS`, `0.6924x` `Batch`), and lowers worst-core slowdown to **`53.51%`** (vs `58.36%` `FR-FCFS`, `61.90%` `Batch`). Across unique `cpu2026-1.0.1` benchmarks (`per_benchmark_ipc.csv`), the top-3 worst-hit benchmarks under `AT-BLC` are `736.ocio_r` (`54.89%` vs `61.64%` `FR-FCFS`), `782.lbm_r` (`52.12%` vs `55.08%`), and `722.palm_r` (`51.99%` vs `58.87%`).
-- **Iso-QoS Host Slowdown Comparison (`Jobs_Meeting_QoS_Pct == 100%`):**
+- **Iso-QoS Host Slowdown Comparison (`Jobs_Meeting_QoS_Pct >= 99%`):**
   - On `SPEC2006 (2.15x)`, `FR-FCFS (50%)`, `Batch (50%)`, and `ST-BLC` achieve **`0.0%` QoS** (`0/8`, `0/10`, `0/7` jobs) and fail iso-QoS filtering. Comparing strictly among policies meeting **`100.0%` QoS**, **`AT-BLC`** (**`38.85%`** slowdown, `11.91 GB/s` active `WinHostBW`) beats **`FR-FCFS (100% Cap)`** (`45.57%` slowdown = `+6.72 pp` worse, `0.05 GB/s` `WinHostBW`) and **`Batch (100% Cap)`** (`51.25%` slowdown = `+12.40 pp` worse, `0.02 GB/s` `WinHostBW`).
-  - On `SPEC2026 (2.15x)`, **`AT-BLC`** (`12.54%`) is the only Section 3 baseline achieving **`100.0%` QoS** (`Worst = 0.921x`), vs. `FR-FCFS` (`72.7%`, `1.039x`), `Batch` (`83.3%`, `1.082x`), and `ST-BLC` (`33.3%`, `1.033x`). *(Tighter-target QoS curves at `1.75x`/`1.50x` are reported in `ramulator/results/spec2026/qos_target_sweep/`.)*
+  - On `SPEC2026` across tightening targets (`2.15x -> 1.75x -> 1.50x -> 1.25x`, generated in [`ramulator/results/spec2026/qos_target_sweep/`](../ramulator/results/spec2026/qos_target_sweep/README.md) with `PIM-Only = 700,102` verified at every point), shortening `T` also shortens `period = T / 0.83`, raising effective PIM duty cycle (`38.6% -> 47.4% -> 55.3% -> 66.4%`):
+
+| Target (`PIM_Target_Ticks`, Eff. Duty) | `FR-FCFS` Sys `QoS%` | `Batch` Sys `QoS%` | `ST-BLC` Sys `QoS%` | `AT-BLC` Sys `QoS%` (`Ch QoS%`) | `AT-BLC` `MeanH_T` / `Wrst/Tgt` | `AT-BLC` Host Slowdown @ Iso-QoS |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`2.15x`** (`1,505,219`, `38.6%`) | `72.73%` | `83.33%` | `33.33%` | **`100.00%`** (`—`) | `42.1` / **`0.921x`** | **`AT-BLC` (`12.54%`)** *(sole Sec.3 `>=99%`)* |
+| **`1.75x`** (`1,225,178`, `47.4%`) | `16.67%` | `10.53%` | `7.69%` | **`100.00%`** (**`100.00%`**) | `24.8` / **`0.916x`** | **`AT-BLC` (`16.09%`)** *(sole Sec.3 `>=99%`)* |
+| **`1.50x`** (`1,050,153`, `55.3%`) | `0.00%` | `0.00%` | `0.00%` | **`100.00%`** (**`100.00%`**) | `15.9` / **`0.978x`** | **`AT-BLC` (`21.26%`)** *(sole Sec.3 `>=99%`)* |
+| **`1.25x`** (`875,128`, `66.4%`) | `0.00%` | `0.00%` | `0.00%` | `0.00%` (`0.00%`) | `15.8` / `1.175x` | *Infeasible floor (clamped at `N_min = 16`)* |
 
 ### 2.3 `SPEC CPU2006` Lighter QoS Regime (`2.40 GHz`, `3.0x` Target = `2,100,306` ticks)
 
