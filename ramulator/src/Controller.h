@@ -1,6 +1,7 @@
 #ifndef __CONTROLLER_H
 #define __CONTROLLER_H
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -370,6 +371,7 @@ public:
         double slack;
     };
     vector<TimelineSample> N_timeline;
+    vector<array<long, 3>> pim_job_log;
     int eblc_elastic_quota = 0;
     int turn_base_N = 64;
     int cur_host_turn_bursts = 0;
@@ -1405,6 +1407,17 @@ public:
               n_out.close();
           }
       }
+      if (!pim_job_log.empty()) {
+          string jname = "results/pim_jobs_ch" + to_string(channel->id) + ".csv";
+          ofstream j_out(jname);
+          if (j_out.is_open()) {
+              j_out << "job,start_clk,dur\n";
+              for (const auto& entry : pim_job_log) {
+                  j_out << entry[0] << "," << entry[1] << "," << entry[2] << "\n";
+              }
+              j_out.close();
+          }
+      }
       if (pim_enabled && pim_t0 >= 0 && pim_job_work_completed > 0) {
           long cur_start = (pim_job_start_clk >= 0) ? pim_job_start_clk : pim_t0;
           long elapsed_cur = max(0L, clk - cur_start);
@@ -1501,6 +1514,7 @@ public:
                     pim_win_done_dram_cycles = clk - post_warmup_start_clk;
                 }
             }
+            pim_job_log.push_back({ (long)pim_jobs_done.value(), job_start, job_dur });
             ++pim_jobs_done;
             pim_job_work_completed = 0;
             pim_job_work_issued = 0;
@@ -1577,6 +1591,7 @@ public:
             current_batch_id = 0;
             batch_remaining = 0;
             N_timeline.clear();
+            pim_job_log.clear();
         }
         req_queue_length_sum += readq.size() + writeq.size() + pending.size() + pim_q.size();
         read_req_queue_length_sum += readq.size() + pending.size();
