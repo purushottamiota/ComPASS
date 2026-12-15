@@ -11,37 +11,37 @@ Ref: `PIM_Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`), `2.15x 
 
 ### 1.1 `SPEC CPU2006` (`2.15x` Default Target, `2.40 GHz`) — [`spec2006/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv)
 
-| Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` (`WstACT/Sw`) | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `MeanH_T` | `ChPIMStd` | `SteadyMn` (`Stdy/Tgt`, `Miss`) | `PerJobXtra` (DRAM) | Total CPU Cyc |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Baseline`** | `16.7262` | `0.00%` | `1.0000x` (`1.0000x`) | `32.09` (`—`) | `0.928` (`0.00`) | `—` | `0` (`—`) | `—` | `—` | `—` | `0` | `5,088,456` |
-| **`FR-FCFS` (`50%`)** | `9.9712` | `40.39%` | `0.5316x` (`0.5191x`) | `15.67` (`14.98`) | `1.026` (`1.04`) | `14.77` (`23.89`) | `106,931` (`14,823.1`) | `—` | `43,115.8` | `1,817,249` (`1.207x`, `True`) | `988,057` | `11,031,256` |
-| **`Batch` (`50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `12.90` (`11.48`) | `1.009` (`0.63`) | `16.14` (`22.74`) | `147,985` (`16,281.8`) | `—` | `30,125.3` | `1,662,690` (`1.105x`, `True`) | `1,142,735` | `13,812,147` |
-| **`ST-BLC`** | `10.6735` | `36.19%` | `0.5674x` (`0.5544x`) | `16.99` (`15.64`) | `0.988` (`0.76`) | `16.19` (`21.41`) | `87,818` (`11,771.7`) | `62.0` | `4,928.1` | `1,658,377` (`1.102x`, `True`) | `896,561` | `10,107,819` |
-| **`AT-BLC`** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** (**`0.47`**) | `19.79` (`21.40`) | **`86,190`** (**`11,539.8`**) | `39.9` | **`1,729.2`** | `1,356,306` (`0.901x`, `False`) | `882,138` | `10,077,907` |
-| **`E-BLC`†** | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` (`0.47`) | **`19.81`** (`21.40`) | `86,834` (`11,602.0`) | `39.6` | `1,818.5` | **`1,355,049`** (**`0.900x`, `False`**) | **`879,384`** | `10,061,094` |
+| Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` (`WstACT/Sw`) | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `MeanH_T` | `ChPIMStd` | `SteadyMn` (`Stdy/Tgt`) | `Wrst/Tgt` (`P95/Tgt`, `QoS%`) | `PerJobXtra` (DRAM) | Total CPU Cyc |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline`** | `16.7262` | `0.00%` | `1.0000x` (`1.0000x`) | `32.09` (`—`) | `0.928` (`0.00`) | `—` | `0` (`—`) | `—` | `—` | `—` | `—` | `0` | `5,088,456` |
+| **`FR-FCFS` (`50%`)** | `9.9712` | `40.39%` | `0.5316x` (`0.5191x`) | `15.67` (`14.98`) | `1.026` (`1.04`) | `14.77` (`23.89`) | `106,931` (`14,823.1`) | `—` | `43,115.8` | `1,817,249` (`1.207x`) | `1.250x` (`1.245x`, `0.0%`) | `988,057` | `11,031,256` |
+| **`Batch` (`50%`)** | `8.0821` | `51.68%` | `0.4265x` (`0.4155x`) | `12.90` (`11.48`) | `1.009` (`0.63`) | `16.14` (`22.74`) | `147,985` (`16,281.8`) | `—` | `30,125.3` | `1,662,690` (`1.105x`) | `1.213x` (`1.205x`, `0.0%`) | `1,142,735` | `13,812,147` |
+| **`ST-BLC`** | **`10.6735`** | **`36.19%`** | **`0.5674x`** (**`0.5544x`**) | **`16.99`** (**`15.64`**) | `0.988` (`0.76`) | `16.19` (`21.41`) | `87,818` (`11,771.7`) | `62.0` | `4,928.1` | `1,658,377` (`1.102x`) | `1.114x` (`1.112x`, `0.0%`) | `896,561` | `10,107,819` |
+| **`AT-BLC`** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** (**`0.47`**) | **`19.79`** (**`21.40`**) | **`86,190`** (**`11,539.8`**) | `39.9` | **`1,729.2`** | **`1,356,306`** (**`0.901x`**) | **`0.918x`** (**`0.918x`**, **`100.0%`**) | **`882,138`** | `10,077,907` |
+| `E-BLC`† *(stub)* | `10.2282` | `38.85%` | `0.5522x` (`0.5419x`) | `16.73` (`12.03`) | `0.965` (`0.47`) | `19.81` (`21.40`) | `86,834` (`11,602.0`) | `39.6` | `1,818.5` | `1,355,049` (`0.900x`) | `0.909x` (`0.909x`, `100.0%`) | `879,384` | `10,061,094` |
 
 ### 1.2 `SPEC CPU2026` (`2.15x` Target, `2.40 GHz`, 2-Mix Avg) — [`spec2026/target2.15/compass_evaluation_metrics.csv`](../ramulator/results/spec2026/target2.15/compass_evaluation_metrics.csv)
 
-| Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` (`WstACT/Sw`) | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `MeanH_T` | `ChPIMStd` | `SteadyMn` (`Stdy/Tgt`, `Miss`) | `PerJobXtra` (DRAM) | Total CPU Cyc |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Baseline`** | `45.5088` | `0.00%` | `1.0000x` (`1.0000x`) | `39.35` (`—`) | `0.133` (`0.00`) | `—` | `0` (`—`) | `—` | `—` | `—` | `0` | `3,007,124` |
-| **`FR-FCFS` (`50%`)** | `38.1648` | `16.18%` | `0.7808x` (`0.7354x`) | `17.80` (`10.62`) | `0.258` (`1.35`) | `20.14` (`22.84`) | `79,742` (`15,277.3`) | `—` | `14,618.1` | `1,336,297` (`0.888x`, `1/2`) | `1,058,574` | `7,373,740` |
-| **`Batch` (`50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `16.42` (`10.23`) | `0.253` (`1.16`) | `20.17` (`22.24`) | `88,078` (`15,474.3`) | `—` | `19,872.9` | `1,335,670` (`0.887x`, `1/2`) | `1,089,928` | `7,911,799` |
-| **`ST-BLC`** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | `19.92` (`15.90`) | `0.246` (`1.65`) | `18.21` (`21.43`) | `57,886` (`11,654.5`) | `53.4` | **`2,310.3`** | `1,476,728` (`0.981x`, `2/2`) | `936,458` | `6,490,226` |
-| **`AT-BLC`** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | `0.237` (`1.55`) | `20.29` (`21.42`) | **`56,872`** (**`11,407.0`**) | `42.1` | `4,582.1` | `1,323,888` (`0.880x`, `0/2`) | **`934,094`** | `6,509,976` |
-| **`E-BLC`†** | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | **`0.236`** (`1.54`) | **`20.44`** (`21.42`) | `56,954` (`11,422.9`) | `41.5` | `3,122.1` | **`1,314,550`** (**`0.873x`, `0/2`**) | `936,841` | `6,520,279` |
+| Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` (`WstACT/Sw`) | ActPIM BW (`ExecLat`) | Mode PREAs (`PREA/Job`) | `MeanH_T` | `ChPIMStd` | `SteadyMn` (`Stdy/Tgt`) | `Wrst/Tgt` (`P95/Tgt`, `QoS%`) | `PerJobXtra` (DRAM) | Total CPU Cyc |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline`** | `45.5088` | `0.00%` | `1.0000x` (`1.0000x`) | `39.35` (`—`) | `0.133` (`0.00`) | `—` | `0` (`—`) | `—` | `—` | `—` | `—` | `0` | `3,007,124` |
+| **`FR-FCFS` (`50%`)** | `38.1648` | `16.18%` | `0.7808x` (`0.7354x`) | `17.80` (`10.62`) | `0.258` (`1.35`) | `20.14` (`22.84`) | `79,742` (`15,277.3`) | `—` | `14,618.1` | `1,336,297` (`0.888x`) | `1.039x` (`1.028x`, `72.7%`) | `1,058,574` | `7,373,740` |
+| **`Batch` (`50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `16.42` (`10.23`) | `0.253` (**`1.16`**) | `20.17` (`22.24`) | `88,078` (`15,474.3`) | `—` | `19,872.9` | `1,335,670` (`0.887x`) | `1.082x` (`1.038x`, `83.3%`) | `1,089,928` | `7,911,799` |
+| **`ST-BLC`** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | **`19.92`** (**`15.90`**) | `0.246` (`1.65`) | `18.21` (`21.43`) | `57,886` (`11,654.5`) | `53.4` | **`2,310.3`** | `1,476,728` (`0.981x`) | `1.033x` (`1.032x`, `33.3%`) | `936,458` | `6,490,226` |
+| **`AT-BLC`** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | **`0.237`** (`1.55`) | **`20.29`** (**`21.42`**) | **`56,872`** (**`11,407.0`**) | `42.1` | `4,582.1` | **`1,323,888`** (**`0.880x`**) | **`0.921x`** (**`0.916x`**, **`100.0%`**) | **`934,094`** | `6,509,976` |
+| `E-BLC`† *(stub)* | `39.7585` | `12.64%` | `0.8233x` (`0.7885x`) | `19.89` (`12.85`) | `0.236` (`1.54`) | `20.44` (`21.42`) | `56,954` (`11,422.9`) | `41.5` | `3,122.1` | `1,314,550` (`0.873x`) | `0.912x` (`0.912x`, `100.0%`) | `936,841` | `6,520,279` |
 
 ### 1.3 `SPEC CPU2006` (`3.0x` Lighter QoS Regime, `2.40 GHz`, `Target = 2,100,306` ticks) — [`spec2006/target3.0/compass_evaluation_metrics.csv`](../ramulator/results/spec2006/target3.0/compass_evaluation_metrics.csv)
 
-| Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` | Mode PREAs (`PREA/Job`) | `MeanH_T` | `SteadyMn` (`Stdy/Tgt`, `Miss`) | Total CPU Cyc |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`FR-FCFS` (`50%`)** | `11.0035` | `34.21%` | `0.6221x` (`0.6182x`) | `19.06` (`14.16`) | `0.992` | `64,495` (`14,450.5`) | `—` | `1,859,307` (`0.885x`, `True`) | `8,788,898` |
-| **`Batch` (`50%`)** | `9.6079` | `42.56%` | `0.5351x` (`0.5299x`) | `16.29` (`11.49`) | `0.970` | `87,897` (`16,376.7`) | `—` | `1,654,656` (`0.788x`, `False`) | `10,797,384` |
-| **`ST-BLC`** | **`11.6783`** | **`30.18%`** | **`0.6607x`** (**`0.6570x`**) | `21.09` (`15.57`) | **`0.967`** | **`50,108`** (`11,770.2`) | `61.9` | **`1,659,811`** (`0.790x`, `False`) | `7,917,929` |
-| **`AT-BLC`** | `11.6362` | `30.43%` | `0.6504x` (`0.6448x`) | `20.30` (`16.84`) | `0.973` | `53,342` (`11,713.9`) | `77.1` | `1,909,192` (`0.909x`, `False`) | `8,391,956` |
-| **`E-BLC`†** | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`, `False`) | `8,370,492` |
+| Policy | Host IPC | Slowdown | Wt Spd (`Hrm Spd`) | Host BW (`WinHostBW`) | `ACT/HLine` | Mode PREAs (`PREA/Job`) | `MeanH_T` | `SteadyMn` (`Stdy/Tgt`) | `Wrst/Tgt` (`QoS%`) | Total CPU Cyc |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`FR-FCFS` (`50%`)** | `11.0035` | `34.21%` | `0.6221x` (`0.6182x`) | `19.06` (`14.16`) | `0.992` | `64,495` (`14,450.5`) | `—` | `1,859,307` (`0.885x`) | `1.003x` (`75.0%`) | `8,788,898` |
+| **`Batch` (`50%`)** | `9.6079` | `42.56%` | `0.5351x` (`0.5299x`) | `16.29` (`11.49`) | `0.970` | `87,897` (`16,376.7`) | `—` | **`1,654,656`** (**`0.788x`**) | `0.934x` (`100.0%`) | `10,797,384` |
+| **`ST-BLC`** | **`11.6783`** | **`30.18%`** | **`0.6607x`** (**`0.6570x`**) | **`21.09`** (`15.57`) | **`0.967`** | **`50,108`** (`11,770.2`) | `61.9` | `1,659,811` (`0.790x`) | **`0.792x`** (**`100.0%`**) | `7,917,929` |
+| **`AT-BLC`** | `11.6362` | `30.43%` | `0.6504x` (`0.6448x`) | `20.30` (**`16.84`**) | `0.973` | `53,342` (**`11,713.9`**) | `77.1` | `1,909,192` (`0.909x`) | `0.912x` (`100.0%`) | `8,391,956` |
+| `E-BLC`† *(stub)* | `11.5624` | `30.87%` | `0.6491x` (`0.6441x`) | `20.36` (`16.87`) | `0.974` | `53,334` (`11,748.9`) | `76.8` | `1,900,489` (`0.905x`) | `0.910x` (`100.0%`) | `8,370,492` |
 
-*(†Under the 6-policy evaluation, `E-BLC` enables `eblc_lending=on` with `eblc_blp=off`, `eblc_qos=off`, and `eblc_prea_look=off`. `[PARITY-PASS]` verifies `E-BLC` with all 4 flags `off` matches `AT-BLC` bit-for-bit on both `SPEC2006` and `SPEC2026`.)*
+*(†Each metric bolds best-in-column across the Section 3 policies (`FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`). `ST-BLC` has the lowest raw slowdown on `SPEC2006` (`36.19%` while missing QoS at `2.15x`; `30.18%` while meeting QoS at `3.0x`), while `AT-BLC` is the only policy meeting `100.0%` QoS at `2.15x` on `SPEC2006` and achieves the lowest slowdown (`12.54%` vs `13.37%` `ST-BLC`) and `100.0%` QoS on `SPEC2026`. `E-BLC` enables `eblc_lending=on` with `eblc_blp=off`, `eblc_qos=off`, and `eblc_prea_look=off`, yielding `~0%` gain under channel scope (`blp_bypasses = 0`) and serving only as the parity-verified Section 4 starting stub.)*
 
 ---
 
@@ -68,15 +68,15 @@ Ref: `PIM_Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`), `2.15x 
 
 ## 3. Open Architectural Questions & Next-Phase Hypotheses (Section 4 Roadmap)
 
-1. **Physical DQ Occupancy vs. In-Memory Compute (`PIM-ACT` + `nBL=8`):** Current modeling charges *both* `524,288` DQ burst ticks *and* `342K` rank-wide row-boundary `PREA` stall ticks per PIM job (`699,394` `PIM-Only` ticks), consuming ~46% of channel time even in `PIM-Only`. Evaluating DQ-free MAC bursts (`PIM-Only ~ 350K–420K` ticks per ComPASS §4.1/§5.1) vs. DQ-read PIM is an important architectural sensitivity axis.
-2. **Per-Bank / Bank-Group (`4 BG`) Mode Isolation + `PREA` Lookahead (Section 4 Extensions):** Under strict channel-wide mode (`pim_scope = channel`), `AT-BLC` & `E-BLC` pay `90K–92K` (`SPEC2006`) and `67K–68K` (`SPEC2026`) Mode `PREA`s (`8M` stall cycles on `SPEC2006`). Enabling `E-BLC`'s rank (`CS0`/`CS1`) and bank-group (`4 BG`, Substrate 1) isolation (`pim_scope = rank` / BG-level `PRE` lookahead) with slack-aware quota control is expected to recover row-buffer locality and break below the serial bound.
-3. **`1:1` (`3.20 GHz` CPU) vs. `3:4` (`2.40 GHz` CPU):** Re-testing `SPEC2006` at `2.4 GHz` CPU reduces baseline host BW pressure from `60.6%` to ~`45%` of `51.2 GB/s`, giving adaptivity (`AT-BLC`/`E-BLC`) more headroom to hold `N >= 64`.
+1. **Physical DQ Occupancy vs. In-Memory Compute (`PIM-ACT` + `nBL=8`):** Current modeling charges *both* `524,288` DQ burst ticks *and* `339,052` rank-wide row-boundary `PREA` stall ticks per PIM job (`700,102` `PIM-Only` ticks at `3:4`), consuming ~46% of channel time even in `PIM-Only`. Consequently, `Beats_Serial_Bound = False` holds across Section 3 (`PerJobXtra` `882K–934K > 700,102`, except `LOW` intensity `554,655`) as a structural property of the channel-wide, bus-bound (`nBL = 8`) PIM baseline. Evaluating DQ-free MAC bursts (`PIM-Only ~ 350K–420K` ticks per ComPASS §4.1/§5.1) vs. DQ-read PIM is an important Section 4 sensitivity axis.
+2. **Per-Bank / Bank-Group (`4 BG`) Mode Isolation + `PREA` Lookahead (Section 4 Extensions):** Under strict channel-wide mode (`pim_scope = channel`), `AT-BLC` & `E-BLC` pay `86.2K–86.8K` (`SPEC2006`) and `56.9K–57.0K` (`SPEC2026`) Mode `PREA`s (`7.5M` stall cycles on `SPEC2006`, `4.9M` on `SPEC2026`). Enabling `E-BLC`'s rank (`CS0`/`CS1`) and bank-group (`4 BG`, Substrate 1) isolation (`pim_scope = rank` / BG-level `PRE` lookahead) with slack-aware quota control is expected to recover row-buffer locality and break below the serial bound.
+3. **`1:1` (`3.20 GHz` CPU) vs. `3:4` (`2.40 GHz` CPU) Host Pressure:** Under `3:4` (`2.40 GHz` CPU) + `translation = Random` (`srand(0)`), measured standalone host bandwidth is **`32.09 GB/s` (`62.7%` of `51.2 GB/s` peak)** on `SPEC CPU2006` (`32.40 GB/s` / `63.3%` at `1:1`; earlier pre-fix `translation = None` runs reported `31.04 GB/s` with `~64%` virtual-address aliasing) and **`39.35 GB/s` (`76.9%` of peak)** on `SPEC CPU2026` (`Low = 13.99 GB/s / 27.3%`, `Medium = 32.28 GB/s / 63.0%`, `High = 35.88 GB/s / 70.1%`). Stepping down from `1:1` to `3:4` reduces `AT-BLC` slowdown (`39.80% -> 38.85%`) while high-intensity `SPEC2006` still exercises the tight `N_limit` headroom regime.
 
 ---
 
 ## 4. Key Implementation & Result References
 
 1. [`ramulator/configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg)
-2. [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) (`383–482`, `624–670`, `1525–1555`, `1687–2180`, `2365–2385`)
+2. [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) (`Controller::tick`, `find_best_req`, `get_mode_aware_cmd`, `issue_cmd`, `compute_host_turn_quota`, `record_pim_completion`, `finish`)
 3. [`ramulator/src/Main.cpp`](../ramulator/src/Main.cpp) & [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py)
 4. [`ramulator/results/spec2006/target2.15/summary_table.txt`](../ramulator/results/spec2006/target2.15/summary_table.txt), [`ramulator/results/spec2026/target2.15/summary_table.txt`](../ramulator/results/spec2026/target2.15/summary_table.txt), & [`ramulator/results/spec2006/target3.0/summary_table.txt`](../ramulator/results/spec2006/target3.0/summary_table.txt)

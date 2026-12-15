@@ -19,7 +19,7 @@ All values below reflect the verified configuration in [`configs/LPDDR5-PIM.cfg`
 
 ## 2. Host Processor, Trace Limits & Address Mapping
 
-Configured via [`src/Processor.h`](../ramulator/src/Processor.h#L38-L98), [`src/Memory.h`](../ramulator/src/Memory.h#L158-L178), and [`configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg):
+Configured via `Core` / `Window` ([`src/Processor.h`](../ramulator/src/Processor.h)), `Memory` ([`src/Memory.h`](../ramulator/src/Memory.h)), and [`configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg):
 
 | Parameter | Value | Notes |
 | :--- | :--- | :--- |
@@ -36,7 +36,7 @@ Configured via [`src/Processor.h`](../ramulator/src/Processor.h#L38-L98), [`src/
 
 ## 3. Unified Clock Domain Model
 
-Defined in [`src/Main.cpp`](../ramulator/src/Main.cpp#L123-L152), [`src/LPDDR5.h`](../ramulator/src/LPDDR5.h#L180-L196), and [`evaluate_policies.py`](../ramulator/evaluate_policies.py#L32-L90):
+Defined in `run_cputrace()` ([`src/Main.cpp`](../ramulator/src/Main.cpp)), `LPDDR5::init_speed()` ([`src/LPDDR5.h`](../ramulator/src/LPDDR5.h)), and `read_cfg_clock()` ([`evaluate_policies.py`](../ramulator/evaluate_policies.py)):
 
 | Parameter | Value | Derivation / Notes |
 | :--- | :--- | :--- |
@@ -51,7 +51,7 @@ Defined in [`src/Main.cpp`](../ramulator/src/Main.cpp#L123-L152), [`src/LPDDR5.h
 
 ## 4. LPDDR5-6400 Memory Organization & Peak Bandwidth
 
-Defined in [`src/LPDDR5.h`](../ramulator/src/LPDDR5.h#L140-L177) and [`configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg#L6-L10):
+Defined in `LPDDR5::init_org()` ([`src/LPDDR5.h`](../ramulator/src/LPDDR5.h)) and [`configs/LPDDR5-PIM.cfg`](../ramulator/configs/LPDDR5-PIM.cfg):
 
 | Parameter | Default (`LPDDR5_8Gb_x16`) | Added Datasheet Org (`LPDDR5_12Gb_x16`) |
 | :--- | :--- | :--- |
@@ -116,7 +116,7 @@ All tick counts below are expressed in **`0.3125 ns`** simulator DRAM ticks (`1 
 
 ## 6. Controller Queues, PIM Stream & Scheduling Parameters
 
-Defined in [`src/Controller.h`](../ramulator/src/Controller.h#L123-L274) and [`src/Controller.h`](../ramulator/src/Controller.h#L575-L632):
+Defined in `Controller` / `PIMRequestGenerator` ([`src/Controller.h`](../ramulator/src/Controller.h)):
 
 | Component | Parameter | Value | Description |
 | :--- | :--- | :--- | :--- |
@@ -129,7 +129,7 @@ Defined in [`src/Controller.h`](../ramulator/src/Controller.h#L123-L274) and [`s
 | **Static Balancer (`ST_BLC`)** | `N_limit` / `P_limit` | `64` / `64` | Symmetric `32 B` burst quotas (`1:1` vs `P = 64`), `64 B` `(type, line)` pairing in `turn_started_host_lines`, `actq`-aware drain-only `only_started`, `altq` fallback on `write_mode`, and per-channel turn-length counters + 6-bin histograms (`host_turn_len_hist`, `pim_turn_len_hist`) |
 | **Adaptive Balancer (`AT_BLC`)** | `N_limit` (`N_min..N_max`) | `64` (init), `16..128`, `P_limit = 64` | ComPASS §5.4 Eq. (1)-(2): `current_rate = pim_job_work_issued / elapsed_in_job` (`W_cur` issued requests), `expected_rate = total_pim_work / (0.90*T)`, fixed `blc_step = 8`, `blc_lambda = 0.01` (`d × λ` validated), `ref_interval = 12,480`, `host_util > 0.50` gate, `last_epoch_delta = 0.0` reset at every job release, isolated from `eblc_*` lending |
 | **Elastic Balancer (`E-BLC`)** | `eblc_lending`, `eblc_blp`, `eblc_qos`, `eblc_prea_look` | All default `off` (`eblc_lending = on` in 6-policy eval) | Unified BLC core with single `compute_host_turn_quota()` entry point and logged slack inputs (`pim_issued`, `pim_remaining`, `recent_rate`, `slack`); verified **bit-for-bit identical to `AT-BLC`** when all flags are `off` (`PARITY-PASS`). `eblc_qos` and `eblc_prea_look` remain unimplemented Section 4 placeholders. |
-| **QoS SLA Target** | `pim_target_time` | **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms`) at `3:4` (`1,503,697` at `1:1`) | Dynamically scaled from **`PIM-Only` reference (`700,102` ticks at `3:4` / `699,394` ticks at `1:1`)**; `2.15×` (`GPT-3 6.7B`-like tight regime where `ST-BLC` fails) vs. `3.0×` (`GPT-3 XL`-like lighter regime where `ST-BLC` passes) |
+| **QoS SLA Target** | `pim_target_time` | **`2.15 × PIM-Only` = `1,505,219` ticks** (`0.4704 ms`) at `3:4` (`1,503,697` at `1:1`) | Dynamically scaled from **`PIM-Only` reference (`700,102` ticks at `3:4`; `699,394` at `1:1` sensitivity)**; `2.15×` (`GPT-3 6.7B`-like tight regime where `ST-BLC` fails) vs. `3.0×` (`GPT-3 XL`-like lighter regime where `ST-BLC` passes) |
 
 > *(All 6 policies — `Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, and `E-BLC` — run by default in `evaluate_policies.py`, writing separate `atblc_N_timeline_ch*.csv` and `eblc_N_timeline_ch*.csv` files. For the correction log see [`docs/modelling_bug_fixes_and_reasons.md`](./modelling_bug_fixes_and_reasons.md); for consolidated modeling design decisions see [`docs/modeling_design_decisions.md`](./modeling_design_decisions.md).)*
 

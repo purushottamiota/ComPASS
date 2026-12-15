@@ -36,7 +36,7 @@ Generated in [`PIMSimulator/results/aao_parameter_classification.csv`](../PIMSim
 | **GEMV AAO-Eligible Activations** | **`2,048` / `6,464` `PIM_ACT`s** (`optype=32`) | `[AAO-HIST]` runtime histogram (`OP_MOV_HOST_TO_RF`, default factors) |
 | **Elementwise AAO Activations** | **`0`** across `ADD`, `MUL`, `ReLU` | `[AAO-HIST] total=0`; all ops read/write DRAM bank arrays |
 
-### 2.3 Assumed AAO Model Parameters ([`src/PimActTiming.h`](../PIMSimulator/src/PimActTiming.h#L31-L50) & [`src/PrintMacros.cpp`](../PIMSimulator/src/PrintMacros.cpp#L31-L35))
+### 2.3 Assumed AAO Model Parameters (`PimActTiming` in [`src/PimActTiming.h`](../PIMSimulator/src/PimActTiming.h) & `InitAaoFactors` in [`src/PrintMacros.cpp`](../PIMSimulator/src/PrintMacros.cpp))
 Because the ComPASS MICRO 2025 paper (Sec. 4.5 & 4.7) states that register-level PIM ops (`isAAORegisterOp`) bypass bitline sensing/restoration without publishing exact cycle counts, the current simulator assumes four multiplicative factors and four minimum cycle clamps:
 
 | Assumed Parameter | Default Factor | Resulting `GEMV` Cycles | Assumed Clamp Floor |
