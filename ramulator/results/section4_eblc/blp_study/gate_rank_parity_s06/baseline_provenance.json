@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-12-16T14:29:20.645051",
+  "git_commit": "d03fb35",
+  "pim_scope": "rank",
+  "rerun_keys": [
+    "atblc",
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2006/target2.15",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/section4_eblc/blp_study/gate_rank_parity_s06"
+}
