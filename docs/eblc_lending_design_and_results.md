@@ -1,0 +1,110 @@
+# `E-BLC` Row-Hit Lending: Design Decisions, Verification & Results Summary
+
+This document records the architecture, design decisions, invariant verification, and experimental results of the **`E-BLC` (`eblc_lending`)** row-hit lending extension implemented in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) and evaluated via [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py) under [`ramulator/results/eblc_lending/`](../ramulator/results/eblc_lending/).
+
+> **Isolation Scope:** In [`ramulator/src/Controller.h`](../ramulator/src/Controller.h), the `E-BLC` lending logic is gated behind `policy_type == PolicyType::E_BLC && eblc_lending`. The five baseline configurations (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`) and `E-BLC` with all flags `off` were not modified or re-run; all `E-BLC` evaluations reuse the existing baseline `.stats` and job logs read-only via `--baseline-dir` (`baseline_provenance.json` recorded against commit `6c076cc`).
+
+---
+
+## 1. Key Design Decisions & Mechanics
+
+| Component | Design Choice | Rationale & Hardware Behavior |
+|---|---|---|
+| **Trigger Mechanism** | **Demand-driven mid-turn extension only** (removed blind `compute_turn_boundary_lend()` pre-lending) | Unconditional turn-boundary pre-grants added unused quota into `epoch_host_budget` when host queues drained early (e.g., `SPEC2026`), lowering `host_util` and shrinking subsequent host turns (`~87%` of pre-grants went unused). Demand-driven mid-turn lending only grants bursts when a ready open-row hit actually exists. |
+| **Extension Granularity** | **`lend_step = 2` (`64 B` cache line)** | Because `host_line_bursts = 2` splits every `64 B` host line into two `32 B` bursts paired via `draining_host`, `+1`-burst grants drifted progressively out of sync (`consecutive_host` ran `+2` while `host_quota` moved `+1`). Incrementing by `+2` keeps burst accounting and 2-burst pairing in exact lockstep. |
+| **Row-Hit Eligibility Predicate** | `has_same_mode_hit_in_q(hostq) \|\| (hostq->q.empty() && has_same_mode_hit_in_q(altq))` | Checking `is_ready(CAS)` via `has_ready_same_mode_hit` immediately after burst `N` issued its CAS returned `false` during the 7 busy ticks of `nCCD = 8`, suppressing ~98.5% of first lends and blocking every second extend (`+4..+32`). Checking queued same-mode row hits (plus `altq` fallback when `hostq` empties) captures queued hits waiting out `nCCD` without causing a mode switch. |
+| **Two-Level Safety Caps** | `eblc_max_turn_lend = 16` + `eblc_max_epoch_lend = 32` | Bounds burst borrowing to at most `16` bursts per host turn (clamped by `N_max = 128`) and `32` bursts per `12,480`-tick `tREFI` epoch (`epoch_lent_bursts`), preventing multi-turn overshoot between once-per-epoch `last_epoch_delta` updates. Both caps are CLI/config-configurable. |
+| **Orthogonal `host_util` Accounting** | Exclude `is_lent_burst` from `epoch_host_served`; match `cur_turn_base = min(consecutive_host, turn_base_N)` in `active_budget` and `min(N_max, N_limit)` at turn end | Keeps `AT-BLC`'s base `host_util > 0.50` adaptation independent of borrowed bursts. Clamping `host_util <= 1.0` alone would still allow lent bursts to push mixed busy/idle epochs across `0.50`; excluding lent bursts from numerator and turn-end budget keeps base utilization faithful (`util > 1` rows dropped from `6.0%–6.7%` to `0.00%–0.09%`, matching `AT-BLC`). |
+| **Lent Consumed Counter & Telemetry** | `consecutive_host > turn_base_N` (up to `eblc_elastic_quota`) + clamped `min(N_max, N_limit + lent_now)` in `N_timeline` | Avoids misclassifying base bursts as lent if `N_limit` drops mid-turn. Across `20,330` sampled `tREFI` rows, `N_limit` changed while `lent_quota > 0` in only `26` rows (`0.128%`), so latching `turn_base_N` per turn adds negligible drift without modifying shared `AT-BLC` accounting. |
+| **Zero-Re-Run Evaluation Harness** | `--baseline-dir <dir>` + `--reuse-existing` in [`evaluate_policies.py`](../ramulator/evaluate_policies.py) | Loads frozen `exp_pim_only.stats` and baseline `.stats`/`_pim_jobs`/`_N_timeline` read-only from `<dir>`, runs only `E-BLC` (and optional parity checks) into a separate `--out-dir`, and writes full comparative CSVs, `summary_table.txt`, and `baseline_provenance.json`. |
+
+---
+
+## 2. Verification & Parity Suite
+
+All checks below ran after the final edits on rebuilt `./ramulator`:
+
+1. **Dual Bit-for-Bit Parity (`--eblc-parity-check`, all mixes):**
+   - Verified **both** `E-BLC (all flags off) == AT-BLC` **and** `E-BLC (eblc_lending=on, eblc_max_epoch_lend=0) == AT-BLC` across `SPEC2006 2.15x` (Mix 0), `SPEC2006 3.0x` (Mix 0), and `SPEC2026 2.15x` (**both Mix 0 and Mix 1**).
+   - Asserts exact match across **all 16 cores' `record_cycs` (`core_cycs`)**, row-for-row **`_N_timeline_ch*.csv` equality**, `cpu_cycles`, `dram_cycles`, `ACT`/`PRE`/`PREA`/`RD`/`WR` counts, `Steady`, `MaxJob`, and aggregate IPC (`100%` `[PARITY-PASS]`).
+2. **Boundary & Invariant Checks:**
+   - `eblc_max_turn_lend = 0` and `eblc_max_epoch_lend = 0` with `eblc_lending = on` both match `AT-BLC` across all `1,669` `.stats` entries.
+   - `addr_overflow_requests == 0` and `eblc_blp_bypasses == 0` across all runs.
+   - **Lent-Burst Utilization:** `eblc_lent_consumed_bursts == eblc_lent_granted_bursts` (`100.00%`) across all cross-regime and 1-D sweep runs, and `99.99%` (`13,818 / 13,820`) at `(32, 128)` (`0 <= consumed <= granted` in all cases, vs. `12.7%` on `SPEC2026` prior to these fixes).
+   - **Timeline Bounds:** Across `20,330+` Wave-1 rows and `16,000+` sweep/interaction rows, `base_N ∈ [16, 128]`, `lent_quota` is even and `<= max_turn_lend`, and `effective_N == min(128, base_N + lent_quota)` (`bad = 0` on bounds checks); rows with `host_util > 1.0` match `AT-BLC`'s `0.00%–0.09%` (`<= 1.0039`, attributable to paired second-half `b1` completion at turn end).
+
+---
+
+## 3. Experimental Results Summary (`2.40 GHz / 3:4`, Channel Scope)
+
+### 3.1 Cross-Regime Comparison (`AT-BLC` vs. `E-BLC Lending Only`, `max_turn_lend=16`, `max_epoch_lend=32`)
+
+| Regime | `AT-BLC` IPC (`Slowdown`) | `E-BLC` IPC (`Slowdown`) | `Worst-Core` (`AT -> EB`) | `Mean Base N` (`AT -> EB`) | `Mode PREAs` (`AT -> EB`) | `Stdy/Tgt` (`Wrst/Tgt`) | `QoS%` | Lent Bursts (`Cons/Grnt`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`SPEC2006 2.15x`** | `10.2275` (`38.85%`) | `10.2189` (`38.90%`) | `53.25% -> 52.37%` (**`-0.88 pp`**) | `49.20 -> 42.08` | `86,190 -> 88,683` | `0.9058x` (`0.9090x`) | `100.0%` | `6,960 / 6,960` (`100%`) |
+| **`SPEC2006 3.0x`** | `11.6362` (`30.43%`) | `11.5947` (`30.68%`) | `42.10% -> 40.74%` (**`-1.36 pp`**) | `88.70 -> 80.19` | `53,342 -> 52,636` | `0.9018x` (`0.9074x`) | `100.0%` | `5,008 / 5,008` (`100%`) |
+| **`SPEC2006 Medium`** | `5.3214` (`46.72%`) | `5.3497` (`46.44%`) | `49.95% -> 48.85%` (**`-1.10 pp`**) | `48.17 -> 43.51` | `80,733 -> 79,737` | `0.9034x` (`0.9101x`) | `100.0%` | `6,048 / 6,048` (`100%`) |
+| **`SPEC2006 High`** | `2.6667` (`50.37%`) | **`2.7151`** (**`49.47%`**) | `52.72% -> 51.40%` (**`-1.32 pp`**) | `53.37 -> 43.83` | `121,581 -> 125,935` | `0.9055x` (`0.9089x`) | `100.0%` | `11,718 / 11,718` (`100%`) |
+| **`SPEC2026 2.15x`** *(2-mix)* | `39.7954` (`12.54%`) | `39.7687` (`12.60%`) | `53.51% -> 53.52%` (`+0.01 pp`) | `68.22 -> 64.47` | `56,872 -> 57,076` | `0.8803x` (`0.9115x`) | `100.0%` | `7,296 / 7,296` (`100%`) |
+
+- **Paired `t`-test across the 5 regimes (`N = 5`):**
+  - `Worst-Core Slowdown` change: **`-0.93 pp`** mean (`t = -3.717`) — lending row-hit extensions improves tail latency on memory-bound cores.
+  - Aggregate `IPC %` / `Slowdown pp` change: **`+0.37%`** (`t = +0.943`) / **`-0.16 pp`** (`t = -0.809`) — statistically neutral overall (`+1.81%` IPC gain on `SPEC2006 High` balanced by `±0.1%–0.3%` variations elsewhere), with **`Mean_Base_N` pulled down `-3.75` to `-9.54` bursts** and `Mean_Host_Turn_Bursts` slightly lower (`-0.50` bursts, `t = -3.562`).
+
+### 3.2 Per-Epoch Cap Sensitivity (`--eblc-max-epoch-lend` $\in \{0, 16, 32, 64, 128\}$, `max_turn_lend = 16`)
+
+#### SPEC CPU2026 (`2.15x`, 2-Mix Avg)
+| `max_epoch_lend` | Host IPC | Slowdown | Worst-Core | `Mean Base N` | `Mode PREAs` | `Stdy/Tgt` (`QoS%`) | Lent Bursts (`Cons/Grnt`) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0` *(Parity)* | `39.7954` | `12.54%` | `53.51%` | `68.22` | `56,872` | `0.8800x` (`100%`) | `0 / 0` |
+| `16` | `39.7519` | `12.64%` | `53.54%` | `67.93` | `56,904` | `0.8795x` (`100%`) | `5,357 / 5,357` |
+| `32` *(Default)* | `39.7687` | `12.60%` | `53.52%` | `64.47` | `57,076` | `0.8803x` (`100%`) | `7,296 / 7,296` |
+| `64` | `39.7678` | `12.60%` | `53.43%` | `65.25` | `57,171` | `0.8794x` (`100%`) | `9,059 / 9,059` |
+| `128` | `39.7762` | `12.58%` | `53.48%` | `64.54` | `57,318` | `0.8816x` (`100%`) | `10,549 / 10,549` |
+
+#### SPEC CPU2006 (`3.0x`)
+| `max_epoch_lend` | Host IPC | Slowdown | Worst-Core | `Mean Base N` | `Mode PREAs` | `Stdy/Tgt` (`QoS%`) | Lent Bursts (`Cons/Grnt`) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0` *(Parity)* | `11.6362` | `30.43%` | `42.10%` | `88.70` | `53,342` | `0.9105x` (`100%`) | `0 / 0` |
+| `16` | `11.6182` | `30.54%` | `41.02%` | `82.18` | `52,717` | `0.9059x` (`100%`) | `3,920 / 3,920` |
+| `32` *(Default)* | `11.5947` | `30.68%` | `40.74%` | `80.19` | `52,636` | `0.9018x` (`100%`) | `5,008 / 5,008` |
+| `64` | `11.5730` | `30.81%` | `40.92%` | `80.57` | `52,718` | `0.8983x` (`100%`) | `5,652 / 5,652` |
+| `128` | `11.5859` | `30.73%` | **`40.50%`** | `80.73` | **`52,163`** | `0.9037x` (`100%`) | `5,744 / 5,744` |
+
+### 3.3 Per-Turn Cap Sensitivity (`--eblc-max-turn-lend` $\in \{0, 4, 8, 16, 32\}$ on `SPEC2006 2.15x`, `max_epoch_lend = 32`)
+
+| `max_turn_lend` | Host IPC | Slowdown | Worst-Core | `Mode PREAs` | `Stdy/Tgt` (`Wrst/Tgt`, `QoS%`) | Lent Bursts (`Cons/Grnt`) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0` *(Parity)* | `10.2275` | `38.85%` | `53.25%` | `86,190` | `0.9058x` (`0.9180x`, `100%`) | `0 / 0` |
+| `4` | `10.0288` | `40.04%` | `52.68%` | `87,293` | `0.9059x` (`0.9115x`, `100%`) | `5,026 / 5,026` |
+| `8` | `10.1332` | `39.42%` | **`52.35%`** | `89,329` | `0.9055x` (`0.9090x`, `100%`) | `6,808 / 6,808` |
+| `16` *(Default)* | `10.2189` | `38.90%` | `52.37%` | `88,683` | `0.9058x` (`0.9090x`, `100%`) | `6,960 / 6,960` |
+| `32` | `10.1705` | `39.19%` | `52.44%` | `87,633` | `0.9051x` (`0.9089x`, `100%`) | `8,954 / 8,954` |
+
+### 3.4 Sparse 2-D Interaction Check (`max_turn_lend` $\times$ `max_epoch_lend` on `SPEC2006 2.15x`)
+
+Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdown, `86,190` Mode PREAs, `100.0%` QoS.
+
+| `(max_turn_lend, max_epoch_lend)` | Host IPC | Slowdown | Worst-Core | `Mean Base N` | `Mode PREAs` | `Stdy/Tgt` (`Wrst/Tgt`, `QoS%`) | Lent Bursts (`Cons/Grnt`) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `(8, 32)` | `10.1332` | `39.42%` | `52.35%` | `42.51` | `89,329` | `0.9055x` (`0.9090x`, `100%`) | `6,808 / 6,808` |
+| `(8, 64)` | `10.1148` | `39.53%` | `52.82%` | `42.48` | `88,332` | `0.9045x` (`0.9079x`, `100%`) | `7,136 / 7,136` |
+| `(8, 128)` | `10.1148` | `39.53%` | `52.82%` | `42.48` | `88,332` | `0.9045x` (`0.9079x`, `100%`) | `7,136 / 7,136` |
+| `(16, 32)` *(Default)* | `10.2189` | `38.90%` | `52.37%` | `42.08` | `88,683` | `0.9058x` (`0.9090x`, `100%`) | `6,960 / 6,960` |
+| `(16, 64)` | **`10.2567`** | **`38.68%`** | **`52.17%`** | `41.62` | `88,903` | `0.9003x` (`0.9071x`, `100%`) | `10,026 / 10,026` |
+| `(32, 32)` | `10.1705` | `39.19%` | `52.44%` | `42.62` | `87,633` | `0.9051x` (`0.9089x`, `100%`) | `8,954 / 8,954` |
+| `(32, 64)` | `10.2141` | `38.93%` | `52.49%` | `42.13` | `89,509` | `0.9025x` (`0.9090x`, `100%`) | `13,034 / 13,034` |
+| `(32, 128)` | `10.0466` | `39.94%` | `53.08%` | `41.15` | `89,728` | `0.9056x` (`0.9088x`, `100%`) | `13,818 / 13,820` |
+
+*(At `max_turn_lend = 8`, raising `max_epoch_lend` from `64` to `128` has zero effect because epochs hit the per-turn bound before reaching `64`.)*
+
+---
+
+## 4. Key Takeaways & Next Extensions
+
+1. **Measured lending behavior & parity:** Removing blind pre-lending, aligning extensions to 2-burst `64 B` lines, gating on queued row hits (`has_same_mode_hit_in_q`), isolating `epoch_host_served`, and bounding per-epoch grants (`eblc_max_epoch_lend = 32`) achieved **`99.99%–100.00%`** lent-burst consumption across all tested runs, exact dual parity against `AT-BLC` (`flags off` and `cap = 0`), `100.0%` QoS across every regime, and `-0.88` to `-1.60 pp` lower worst-core slowdown across the `SPEC2006` mixes (`t = -3.72` across all 5 regimes).
+2. **Closed-loop cancellation limits aggregate throughput gains:** Whenever `E-BLC` borrows bursts during positive-slack turns (`delta > blc_lambda`), `AT-BLC`'s fixed `0.90T` `tREFI` control loop lowers `base_N` proportionally (`49.20 -> 42.08` on `SPEC2006 2.15x`, `88.70 -> 80.19` on `SPEC2006 3.0x`), keeping average host bandwidth roughly constant (`±0.1%–0.4%` outside `SPEC2006 High` `+1.81%`) across both 1-D sweeps and the 2-D interaction points (`38.68%–39.94%` slowdown).
+3. **Next levers for aggregate speedup:** Achieving consistent net IPC gains over `AT-BLC` requires combining row-hit lending with mechanisms that do not merely trade against `base_N`:
+   - **Slack-aware QoS control (`eblc_qos`):** Reclaiming `AT-BLC`'s ~10% `0.90T` safety margin using the already-logged slack telemetry (`predicted_comp` vs `target_time_T`).
+   - **Adaptive `P` / `PREA` lookahead (`eblc_prea_look`):** Cutting the channel-wide `ModePRA` overhead (~11.4K–11.5K PREAs per PIM job at fixed `P = 64`).
+   - **Bank-group / cross-rank parallelism (`eblc_blp`):** Overlapping host accesses on idle ranks/bank groups during PIM execution.

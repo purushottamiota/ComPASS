@@ -376,6 +376,9 @@ public:
     // {job_id, completed(1/0), actual_start_clk, actual_dur, sched_start_clk, end_clk, sched_dur}
     vector<array<long, 7>> pim_job_log;
     int eblc_elastic_quota = 0;
+    int eblc_max_turn_lend = 16;
+    int eblc_max_epoch_lend = 32;
+    int epoch_lent_bursts = 0;
     int turn_lent_consumed = 0;
     int turn_base_N = 64;
     int cur_host_turn_bursts = 0;
@@ -449,10 +452,8 @@ public:
     }
 
     int compute_turn_boundary_lend() const {
-        if (policy_type != PolicyType::E_BLC || !eblc_lending) return 0;
-        if (last_epoch_delta > blc_lambda && N_limit < N_max) {
-            return min(N_max - N_limit, max(2, min(blc_step, (int)(last_epoch_delta * 100))));
-        }
+        // Blind turn-boundary pre-lending removed: unused grants inflated epoch_host_budget
+        // and depressed host_util. Row-hit lending now extends dynamically mid-turn (+2 bursts).
         return 0;
     }
 
@@ -1324,6 +1325,12 @@ public:
             eblc_blp = parse_flag("eblc_blp");
             eblc_qos = parse_flag("eblc_qos");
             eblc_prea_look = parse_flag("eblc_prea_look");
+            if (configs["eblc_max_turn_lend"] != "") {
+                eblc_max_turn_lend = max(0, stoi(configs["eblc_max_turn_lend"]));
+            }
+            if (configs["eblc_max_epoch_lend"] != "") {
+                eblc_max_epoch_lend = max(0, stoi(configs["eblc_max_epoch_lend"]));
+            }
         }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
@@ -1337,11 +1344,12 @@ public:
             pim_scope_per_rank = false;
         }
         // Gate 1 evidence: print the quota parameters actually in force for this channel
-        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g rq_cap=%g eblc_flags=%d,%d,%d,%d\n",
+        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g rq_cap=%g eblc_flags=%d,%d,%d,%d max_lend=%d max_ep_lend=%d\n",
                (int)channel->id, pol_str.c_str(), pim_scope_per_rank ? "rank" : "channel",
                (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
                (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle,
-               (double)pim_readq_cap, (int)eblc_lending, (int)eblc_blp, (int)eblc_qos, (int)eblc_prea_look);
+               (double)pim_readq_cap, (int)eblc_lending, (int)eblc_blp, (int)eblc_qos, (int)eblc_prea_look,
+               (int)eblc_max_turn_lend, (int)eblc_max_epoch_lend);
 
         int init_ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
         int init_banks = channel->spec->org_entry.count[int(T::Level::Bank)];
@@ -1573,6 +1581,7 @@ public:
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
+                    epoch_lent_bursts = 0;
                 }
             } else {
                 pim_job_paused = true;
@@ -1605,6 +1614,7 @@ public:
             epoch_host_served = 0;
             epoch_host_budget = 0;
             epoch_pim_served = 0;
+            epoch_lent_bursts = 0;
             pim_job_work_completed = 0;
             pim_job_work_generated = 0;
             pim_job_work_issued = 0;
@@ -1649,6 +1659,7 @@ public:
                 epoch_host_served = 0;
                 epoch_host_budget = 0;
                 epoch_pim_served = 0;
+                epoch_lent_bursts = 0;
                 consecutive_pim = 0;
                 consecutive_host = 0;
                 eblc_elastic_quota = 0;
@@ -1769,11 +1780,15 @@ public:
                     double delta = (expected_rate > 0.0) ? ((current_rate - expected_rate) / expected_rate) : 1.0;
                     last_epoch_delta = delta;
 
-                    long active_budget = epoch_host_budget + (tb_pim_turn ? 0L : (long)consecutive_host);
+                    long cur_turn_base = (policy_type == PolicyType::E_BLC && eblc_lending)
+                        ? (long)min((int)consecutive_host, turn_base_N)
+                        : (long)consecutive_host;
+                    long active_budget = epoch_host_budget + (tb_pim_turn ? 0L : cur_turn_base);
                     double host_util = (double)epoch_host_served / (double)max(1L, active_budget);
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
+                    epoch_lent_bursts = 0;
 
                     if (delta > blc_lambda && host_util > 0.50) {
                         N_limit = min(N_max, N_limit + blc_step);
@@ -1796,7 +1811,7 @@ public:
 
                     int lent_now = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
                     N_timeline.push_back(TimelineSample{
-                        clk, N_limit, lent_now, N_limit + lent_now,
+                        clk, N_limit, lent_now, min(N_max, N_limit + lent_now),
                         delta, host_util, pim_job_work_issued, pim_rem, elapsed_in_job, recent_rate, slack
                     });
                 }
@@ -2053,38 +2068,39 @@ public:
                         turn_base_N = N_limit;
                         turn_lent_consumed = 0;
                         turn_started_host_lines.clear();
-                        if (enable_lending) {
-                            eblc_elastic_quota = compute_turn_boundary_lend();
-                            if (eblc_elastic_quota > 0) {
-                                eblc_quota_lends++;
-                                eblc_lent_granted_bursts += eblc_elastic_quota;
-                            }
-                        } else {
-                            eblc_elastic_quota = 0;
-                        }
+                        eblc_elastic_quota = 0;
                     }
                 } else {
+                    if (enable_lending && eblc_elastic_quota == 0) {
+                        turn_base_N = min(N_max, N_limit);
+                    }
                     int host_quota_now = compute_host_turn_quota();
                     if ((pim_resume_pending && !host_started) || all_host_empty) {
                         record_host_turn_end();
                         tb_pim_turn = true;
                         pim_resume_pending = false;
                         consecutive_pim = 0;
-                        epoch_host_budget += host_quota_now;
+                        epoch_host_budget += (enable_lending ? min(N_max, N_limit) : host_quota_now);
                         eblc_elastic_quota = 0;
                         turn_lent_consumed = 0;
                         turn_started_host_lines.clear();
                     } else if (consecutive_host >= host_quota_now && !host_started) {
-                        if (enable_lending && last_epoch_delta > blc_lambda && host_quota_now < N_max && has_ready_same_mode_hit(hostq)) {
-                            eblc_elastic_quota++;
+                        const int lend_step = 2; // full 64B cache line (2 x 32B bursts) to stay paired with draining_host
+                        if (enable_lending && last_epoch_delta > blc_lambda &&
+                            eblc_elastic_quota + lend_step <= eblc_max_turn_lend &&
+                            epoch_lent_bursts + lend_step <= eblc_max_epoch_lend &&
+                            host_quota_now + lend_step <= N_max &&
+                            (has_same_mode_hit_in_q(hostq) || (hostq->q.empty() && has_same_mode_hit_in_q(altq)))) {
+                            eblc_elastic_quota += lend_step;
+                            epoch_lent_bursts += lend_step;
                             eblc_quota_lends++;
-                            eblc_lent_granted_bursts++;
+                            eblc_lent_granted_bursts += lend_step;
                         } else {
                             record_host_turn_end();
                             tb_pim_turn = true;
                             pim_resume_pending = false;
                             consecutive_pim = 0;
-                            epoch_host_budget += host_quota_now;
+                            epoch_host_budget += (enable_lending ? min(N_max, N_limit) : host_quota_now);
                             eblc_elastic_quota = 0;
                             turn_lent_consumed = 0;
                             turn_started_host_lines.clear();
@@ -2363,14 +2379,16 @@ public:
             } else if (!req->is_blp_bypass) {
                 if (is_blc_policy() && !tb_pim_turn && !pim_job_paused) {
                     consecutive_host++;
-                    epoch_host_served++;
                     cur_host_turn_bursts++;
                     if (!req->is_line_first_half) cur_host_turn_lines++;
-                    if (policy_type == PolicyType::E_BLC && eblc_lending &&
-                        eblc_elastic_quota > 0 && consecutive_host > N_limit &&
-                        turn_lent_consumed < eblc_elastic_quota) {
+                    bool is_lent_burst = (policy_type == PolicyType::E_BLC && eblc_lending &&
+                                          eblc_elastic_quota > 0 && consecutive_host > turn_base_N &&
+                                          turn_lent_consumed < eblc_elastic_quota);
+                    if (is_lent_burst) {
                         eblc_lent_consumed_bursts++;
                         turn_lent_consumed++;
+                    } else {
+                        epoch_host_served++;
                     }
                 }
             }

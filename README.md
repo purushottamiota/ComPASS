@@ -156,7 +156,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | **ST-BLC (`N=64, P=64`)** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | **`19.92`** (**`15.90`**) | `0.246` | `18.21` (`21.43ns`) | `57,886` (`11,654.5`) | `1,481,124` (`0.984x`) | `1.033x` (`33.3%`) | `936,458` |
 | **AT-BLC (Adaptive)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | **`0.237`** | **`20.29`** (**`21.42ns`**) | **`56,872`** (**`11,407.0`**) | **`1,324,528`** (**`0.880x`**) | **`0.921x`** (**`100.0%`**) | **`934,094`** |
 
-*(Note: Unified `E-BLC` hooks in `Controller.h` keep all `eblc_*` flags `off` by default, matching `AT-BLC` bit-for-bit via `--eblc-parity-check`, and can be included in `evaluate_policies.py` runs via `--include-eblc`.)*
+*(Note: Unified `E-BLC` hooks in `Controller.h` keep all `eblc_*` flags `off` by default, matching `AT-BLC` bit-for-bit across all mixes via `--eblc-parity-check`, and can be included in `evaluate_policies.py` via `--include-eblc` or evaluated separately without re-running baselines via `--baseline-dir`. See [docs/eblc_lending_design_and_results.md](docs/eblc_lending_design_and_results.md) for the `E-BLC` lending design, parity/invariant checks, and 1-D/2-D cap sweeps: `99.99%–100.00%` lent-burst utilization, `-0.93 pp` mean worst-core slowdown change across 5 regimes, `+1.81%` IPC on `SPEC2006 High`, and closed-loop `base_N` equilibrium with `AT-BLC`.)*
 
 #### (C) SPEC CPU2026 Tighter-Target QoS Sweep & Iso-QoS Summary (`2.40 GHz / 3:4`, `PIM-Only = 700,102` ticks)
 
@@ -172,7 +172,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 ### Parameter Sweeps (Figure 10–11, $N \times P$, $d \times \lambda$, & Target Tightness)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,505,219`-tick target; `parameter_sweep.py` supports `--n-limit`, `--p-limit`, and `--grid-dl` using CLI flags on `./ramulator`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
 - **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.2275` IPC, `Stdy/Tgt = 0.906x`, `Max/Tgt = 0.9180x` in `spec2006/target2.15/`).
-- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, and `ramulator/results/_raw_stats/`.
+- **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, `ramulator/results/eblc_lending/`, and `ramulator/results/_raw_stats/`.
 
 ---
 
@@ -225,7 +225,7 @@ python3 evaluate_policies.py
 python3 evaluate_policies.py --target-multiplier 3.0
 python3 evaluate_policies.py --mix low   # or medium | high
 python3 evaluate_policies.py --eblc-parity-check
-python3 evaluate_policies.py --include-eblc
+python3 evaluate_policies.py --include-eblc --baseline-dir results/spec2006/target2.15 --out-dir results/eblc_lending/spec2006_target2.15
 python3 evaluate_policies.py --reparse --out-dir results/spec2006/target2.15
 
 # 3. Generate publication-quality comparison charts (PNG and PDF)
@@ -269,6 +269,7 @@ python3 parameter_sweep.py --suite spec2026
 ComPASS/
 ├── docs/                                   # Technical documentation, baselines & calibration reports
 │   ├── baseline_reproduction.md            # Verified baselines, command & per-channel tables, mismatch causes
+│   ├── eblc_lending_design_and_results.md  # E-BLC lending architecture, bug fixes, parity & sweep results
 │   ├── lpddr5_and_simulation_specs.md      # Unified LPDDR5-6400 (8Gb/12Gb), clock-domain & queue specifications
 │   ├── aao_calibration_and_sensitivity.md  # Standard vs assumed AAO timings & sensitivity analysis
 │   ├── deviations.md                       # HBM2-PIM & LPDDR5-PIM protocol deviations, PREA-aware & scope analysis
@@ -307,13 +308,14 @@ ComPASS/
     ├── trace_generator/src/
     │   ├── gettrace.cpp                    # Pin 3.30 L3-filtered trace generator (-skip_insts / -max_lines)
     │   └── spec2026_tracegen.sh            # Parallel SPEC CPU2026 batch trace generator
-    ├── evaluate_policies.py                # 5-policy baseline evaluator (+ optional --include-eblc) + pim_only reference (--suite spec2006 | spec2026, --reparse)
+    ├── evaluate_policies.py                # 5-policy baseline evaluator (--include-eblc, --baseline-dir, --eblc-parity-check, --reparse)
     ├── generate_separate_plots.py          # Separated baseline & contribution 4-panel plot generator
     ├── parameter_sweep.py                  # 1D & 2D (N x P) and d x lambda grid sweep script (--suite spec2006 | spec2026)
     ├── plot_qos_target_sweep.py            # Tighter-target QoS sweep chart generator (2.15x -> 1.25x)
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
     └── results/                            # Categorized outputs by benchmark suite & QoS target
         ├── _raw_stats/                     # Archived raw .stats bundle
+        ├── eblc_lending/                   # E-BLC (Lending Only) comparisons & turn/epoch-cap sweeps (reusing frozen baselines via --baseline-dir)
         ├── spec2006/
         │   ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2006 (2.15x) summary, CSVs, stats & plots
         │   ├── target3.0/                  # Primary 2.4 GHz (3:4) SPEC2006 (3.0x) summary, CSVs, stats & plots
