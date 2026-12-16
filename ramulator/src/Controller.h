@@ -359,6 +359,17 @@ public:
     bool eblc_blp = false;
     bool eblc_qos = false;
     bool eblc_prea_look = false;
+    // Step 4.2 hardware-simple QoS/slack predictor state (active only when E_BLC && eblc_qos)
+    double qos_smoothed_rate = 0.0;
+    bool qos_rate_valid = false;
+    double last_qos_slack = 0.0;
+    double last_qos_slack_ratio = 0.0;
+    int qos_slack_tier = 0;       // 1 = large slack, 0 = moderate slack, -1 = deadline at risk
+    bool qos_at_risk = false;
+    double qos_thresh_high = 0.12;
+    double qos_thresh_high_exit = 0.08;
+    double qos_thresh_low = 0.02;
+    double qos_thresh_recover = 0.05;
     struct TimelineSample {
         long cycle;
         int base_N;
@@ -371,6 +382,10 @@ public:
         long elapsed;
         double recent_rate;
         double slack;
+        double qos_rate;
+        double qos_slack_ratio;
+        int qos_tier;
+        int qos_at_risk;
     };
     vector<TimelineSample> N_timeline;
     // {job_id, completed(1/0), actual_start_clk, actual_dur, sched_start_clk, end_clk, sched_dur}
@@ -443,6 +458,15 @@ public:
             ++pim_turn_len_hist[turn_hist_bin(cur_pim_turn_reqs)];
             cur_pim_turn_reqs = 0;
         }
+    }
+
+    void reset_qos_slack_state() {
+        qos_smoothed_rate = 0.0;
+        qos_rate_valid = false;
+        last_qos_slack = 0.0;
+        last_qos_slack_ratio = 0.0;
+        qos_slack_tier = 0;
+        qos_at_risk = false;
     }
 
     // Single host-quota decision entry point (E-BLC QoS plugs in here later)
@@ -1323,7 +1347,7 @@ public:
         if (policy_type == PolicyType::E_BLC) {
             eblc_lending = parse_flag("eblc_lending");
             eblc_blp = parse_flag("eblc_blp");
-            eblc_qos = parse_flag("eblc_qos");
+            eblc_qos = parse_flag("eblc_qos") && !configs.is_pim_only();
             eblc_prea_look = parse_flag("eblc_prea_look");
             if (configs["eblc_max_turn_lend"] != "") {
                 eblc_max_turn_lend = max(0, stoi(configs["eblc_max_turn_lend"]));
@@ -1409,12 +1433,22 @@ public:
           string fname = "results/" + pol_tag + "_N_timeline_ch" + to_string(channel->id) + ".csv";
           ofstream n_out(fname);
           if (n_out.is_open()) {
-              n_out << "cycle,base_N,lent_quota,effective_N,last_epoch_delta,host_util,pim_issued,pim_remaining,elapsed,recent_rate,slack\n";
+              bool ext_qos_tl = (policy_type == PolicyType::E_BLC && eblc_qos);
+              n_out << "cycle,base_N,lent_quota,effective_N,last_epoch_delta,host_util,pim_issued,pim_remaining,elapsed,recent_rate,slack";
+              if (ext_qos_tl) {
+                  n_out << ",qos_rate,qos_slack_ratio,qos_tier,qos_at_risk";
+              }
+              n_out << "\n";
               for (const auto& s : N_timeline) {
                   n_out << s.cycle << "," << s.base_N << "," << s.lent_quota << ","
                         << s.effective_N << "," << s.delta << "," << s.host_util << ","
                         << s.pim_issued << "," << s.pim_remaining << "," << s.elapsed << ","
-                        << s.recent_rate << "," << s.slack << "\n";
+                        << s.recent_rate << "," << s.slack;
+                  if (ext_qos_tl) {
+                      n_out << "," << s.qos_rate << "," << s.qos_slack_ratio << ","
+                            << s.qos_tier << "," << s.qos_at_risk;
+                  }
+                  n_out << "\n";
               }
               n_out.close();
           }
@@ -1578,6 +1612,7 @@ public:
                     prev_epoch_clk = clk;
                     prev_epoch_pim_issued = 0;
                     last_epoch_delta = 0.0;
+                    reset_qos_slack_state();
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
@@ -1636,6 +1671,7 @@ public:
             pim_steady_jobs_cnt = 0;
             last_mode_or_pim_prea_clk = -10000;
             last_epoch_delta = 0.0;
+            reset_qos_slack_state();
             current_batch_id = 0;
             batch_remaining = 0;
             N_timeline.clear();
@@ -1656,6 +1692,7 @@ public:
                 prev_epoch_clk = clk;
                 prev_epoch_pim_issued = 0;
                 last_epoch_delta = 0.0;
+                reset_qos_slack_state();
                 epoch_host_served = 0;
                 epoch_host_budget = 0;
                 epoch_pim_served = 0;
@@ -1796,23 +1833,74 @@ public:
                         N_limit = max(N_min, N_limit - blc_step);
                     }
 
-                    // Log hardware-simple slack inputs for Section 4 analysis (unused in Section 3 control)
+                    // Hardware-simple slack predictor: issued PIM requests, remaining work, recent service rate
                     long pim_rem = max(0L, total_pim_work - pim_job_work_issued);
                     long d_issued = max(0L, pim_job_work_issued - prev_epoch_pim_issued);
                     double recent_rate = (double)d_issued / (double)epoch_dt;
                     double fallback_ticks_per_req = (effective_target_T > 0 && total_pim_work > 0)
                         ? ((double)effective_target_T / (double)total_pim_work)
                         : 10.68;
-                    double predicted_rem = (recent_rate > 1e-9) ? ((double)pim_rem / recent_rate) : ((double)pim_rem * fallback_ticks_per_req);
-                    double predicted_comp = (double)elapsed_in_job + predicted_rem;
-                    double slack = (target_time_T > 0) ? ((double)target_time_T - predicted_comp) : 0.0;
+                    long log_elapsed = elapsed_in_job;
+                    double log_slack = 0.0;
+                    double log_qos_rate = recent_rate;
+                    double log_slack_ratio = 0.0;
+
+                    if (policy_type == PolicyType::E_BLC && eblc_qos) {
+                        long sched_ref = (pim_job_sched_start_clk >= 0) ? pim_job_sched_start_clk : pim_job_start_clk;
+                        log_elapsed = max(1L, clk - sched_ref);
+                        double fallback_rate = 1.0 / max(1e-9, fallback_ticks_per_req);
+                        if (!qos_rate_valid) {
+                            if (d_issued > 0) {
+                                qos_smoothed_rate = recent_rate;
+                                qos_rate_valid = true;
+                            } else {
+                                qos_smoothed_rate = fallback_rate;
+                            }
+                        } else {
+                            // Lightweight EMA (alpha = 0.5, shift/add in hardware) over recent epoch service rate
+                            qos_smoothed_rate = 0.5 * recent_rate + 0.5 * qos_smoothed_rate;
+                        }
+                        log_qos_rate = max(qos_smoothed_rate, 1e-6);
+                        double predicted_rem = (pim_rem > 0) ? ((double)pim_rem / log_qos_rate) : 0.0;
+                        double predicted_comp = (double)log_elapsed + predicted_rem;
+                        log_slack = (target_time_T > 0) ? ((double)target_time_T - predicted_comp) : 0.0;
+                        log_slack_ratio = (target_time_T > 0) ? (log_slack / (double)target_time_T) : 0.0;
+                        last_qos_slack = log_slack;
+                        last_qos_slack_ratio = log_slack_ratio;
+
+                        if (qos_at_risk) {
+                            if (log_slack_ratio >= qos_thresh_recover) {
+                                qos_at_risk = false;
+                                qos_slack_tier = (log_slack_ratio >= qos_thresh_high) ? 1 : 0;
+                            } else {
+                                qos_slack_tier = -1;
+                            }
+                        } else if (log_slack_ratio <= qos_thresh_low) {
+                            qos_at_risk = true;
+                            qos_slack_tier = -1;
+                        } else if (qos_slack_tier == 1) {
+                            if (log_slack_ratio < qos_thresh_high_exit) {
+                                qos_slack_tier = 0;
+                            }
+                        } else {
+                            if (log_slack_ratio >= qos_thresh_high) {
+                                qos_slack_tier = 1;
+                            }
+                        }
+                    } else {
+                        double predicted_rem = (recent_rate > 1e-9) ? ((double)pim_rem / recent_rate) : ((double)pim_rem * fallback_ticks_per_req);
+                        double predicted_comp = (double)elapsed_in_job + predicted_rem;
+                        log_slack = (target_time_T > 0) ? ((double)target_time_T - predicted_comp) : 0.0;
+                    }
+
                     prev_epoch_clk = clk;
                     prev_epoch_pim_issued = pim_job_work_issued;
 
                     int lent_now = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
                     N_timeline.push_back(TimelineSample{
                         clk, N_limit, lent_now, min(N_max, N_limit + lent_now),
-                        delta, host_util, pim_job_work_issued, pim_rem, elapsed_in_job, recent_rate, slack
+                        delta, host_util, pim_job_work_issued, pim_rem, log_elapsed, recent_rate, log_slack,
+                        log_qos_rate, log_slack_ratio, qos_slack_tier, qos_at_risk ? 1 : 0
                     });
                 }
             }
