@@ -398,6 +398,7 @@ public:
     int epoch_lent_bursts = 0;
     int turn_lent_consumed = 0;
     int turn_base_N = 64;
+    int turn_P_limit = 64;
     int cur_host_turn_bursts = 0;
     int cur_host_turn_lines = 0;
     int cur_pim_turn_reqs = 0;
@@ -492,8 +493,10 @@ public:
     }
 
     int compute_pim_turn_quota() const {
-        // Keep PIM turn quota row-aligned (multiples of P_limit=64) to avoid mid-row PIM-Row PREA thrashing
-        if (policy_type == PolicyType::E_BLC && eblc_qos && qos_at_risk) {
+        // Keep PIM turn quota row-aligned (multiples of P_limit=64) and escalate to 2x only after
+        // startup transient settles when host quota is at floor (N_min) and slack deficit exceeds 6%.
+        if (policy_type == PolicyType::E_BLC && eblc_qos && qos_at_risk &&
+            qos_epoch_cnt >= 12 && N_limit <= N_min && last_qos_slack_ratio < -0.06) {
             return min(256, max(P_limit, P_limit * 2));
         }
         return P_limit;
@@ -1428,6 +1431,7 @@ public:
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
         turn_base_N = N_limit;
+        turn_P_limit = P_limit;
         string scope_str = configs["pim_scope"];
         if (scope_str == "rank") {
             pim_scope_per_rank = true;
@@ -1662,6 +1666,7 @@ public:
             ++pim_jobs_done;
             pim_job_work_completed = 0;
             pim_job_work_issued = 0;
+            reset_qos_slack_state();
             if (pim_streaming) {
                 long period = (pim_duty_cycle > 0.0 && target_time_T > 0)
                     ? (long)llround((double)target_time_T / pim_duty_cycle)
@@ -1715,6 +1720,7 @@ public:
             eblc_elastic_quota = 0;
             turn_lent_consumed = 0;
             turn_base_N = N_limit;
+            turn_P_limit = P_limit;
             epoch_host_served = 0;
             epoch_host_budget = 0;
             epoch_pim_served = 0;
@@ -1936,7 +1942,10 @@ public:
                         double sr_trend = (qos_epoch_cnt >= 2) ? (log_slack_ratio - prev_sr) : 0.0;
 
                         bool was_at_risk = qos_at_risk;
-                        if (qos_at_risk) {
+                        if (target_time_T <= 0) {
+                            qos_at_risk = false;
+                            qos_slack_tier = 0;
+                        } else if (qos_at_risk) {
                             if (log_slack_ratio >= qos_thresh_recover) {
                                 qos_at_risk = false;
                                 qos_slack_tier = (log_slack_ratio >= qos_thresh_high) ? 1 : 0;
@@ -1957,22 +1966,24 @@ public:
                         }
 
                         // Step 4.2 Slack-driven PD-damped host quota control
-                        if (qos_at_risk) {
-                            ++eblc_qos_at_risk_epochs;
-                            if (!was_at_risk) {
-                                N_limit = max(N_min, min(N_limit / 2, N_limit - 2 * blc_step));
-                            } else {
-                                N_limit = max(N_min, N_limit - 2 * blc_step);
-                            }
-                        } else if (qos_slack_tier >= 1) {
-                            // Allow extra host service only while slack is not actively eroding
-                            if (host_util > 0.50 && sr_trend >= -0.004) {
-                                N_limit = min(N_max, N_limit + blc_step);
-                            } else if (sr_trend < -0.020) {
+                        if (target_time_T > 0) {
+                            if (qos_at_risk) {
+                                ++eblc_qos_at_risk_epochs;
+                                if (!was_at_risk) {
+                                    N_limit = max(N_min, min(N_limit / 2, N_limit - 2 * blc_step));
+                                } else {
+                                    N_limit = max(N_min, N_limit - 2 * blc_step);
+                                }
+                            } else if (qos_slack_tier >= 1) {
+                                // Allow extra host service only while slack is not actively eroding
+                                if (host_util > 0.50 && sr_trend >= -0.004) {
+                                    N_limit = min(N_max, N_limit + blc_step);
+                                } else if (sr_trend < -0.020) {
+                                    N_limit = max(N_min, N_limit - blc_step);
+                                }
+                            } else if (log_slack_ratio < qos_thresh_high_exit || sr_trend < -0.015) {
                                 N_limit = max(N_min, N_limit - blc_step);
                             }
-                        } else if (log_slack_ratio < qos_thresh_high_exit || sr_trend < -0.015) {
-                            N_limit = max(N_min, N_limit - blc_step);
                         }
                     } else {
                         if (delta > blc_lambda && host_util > 0.50) {
@@ -2219,7 +2230,7 @@ public:
                 bool enable_lending = (policy_type == PolicyType::E_BLC && eblc_lending);
                 bool enable_blp = (policy_type == PolicyType::E_BLC && eblc_blp && pim_scope_per_rank);
                 bool enable_qos = (policy_type == PolicyType::E_BLC && eblc_qos);
-                int pim_quota = compute_pim_turn_quota();
+                int pim_quota = tb_pim_turn ? turn_P_limit : compute_pim_turn_quota();
                 bool host_started = has_started_host_any();
                 bool pim_started = has_started_pim_any();
                 bool pim_idle = pim_job_paused || (!pim_streaming && pim_gen.pim_work_completed >= total_pim_work && !pim_started);
@@ -2233,6 +2244,7 @@ public:
                     eblc_elastic_quota = 0;
                     turn_lent_consumed = 0;
                     turn_base_N = N_limit;
+                    turn_P_limit = compute_pim_turn_quota();
                     turn_started_host_lines.clear();
                 } else if (tb_pim_turn) {
                     bool pim_empty = pim_q.q.empty() && !pim_started;
@@ -2263,6 +2275,8 @@ public:
                         tb_pim_turn = true;
                         pim_resume_pending = false;
                         consecutive_pim = 0;
+                        turn_P_limit = compute_pim_turn_quota();
+                        pim_quota = turn_P_limit;
                         epoch_host_budget += (enable_lending ? compute_host_base_quota() : host_quota_now);
                         eblc_elastic_quota = 0;
                         turn_lent_consumed = 0;
@@ -2288,6 +2302,8 @@ public:
                             tb_pim_turn = true;
                             pim_resume_pending = false;
                             consecutive_pim = 0;
+                            turn_P_limit = compute_pim_turn_quota();
+                            pim_quota = turn_P_limit;
                             epoch_host_budget += (enable_lending ? compute_host_base_quota() : host_quota_now);
                             eblc_elastic_quota = 0;
                             turn_lent_consumed = 0;
