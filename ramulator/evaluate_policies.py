@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
 ComPASS Full Policy Evaluation & Benchmark Suite
-Runs 6 configurations:
+Runs 5 baseline configurations (plus optional #6 via --include-eblc):
   1. Baseline (Host Standalone - No PIM)
   2. FR-FCFS (Shared Queue Co-Execution)
   3. Batch (PAR-BS, batch=64, Shared Queue)
   4. Throughput Balancer (ST-BLC, P=64, N=64, Dedicated PIM Queue)
   5. Adaptive Balancer (AT-BLC, 50% Slot Rule, λ=0.01, Dynamic N)
-  6. Elastic Balancer (E-BLC, BLP Bank Interleaving + Quota Lending)
+  6. [Optional, --include-eblc] Elastic Balancer (E-BLC)
 
 Collects:
   - Aggregate Host IPC & Slowdown (%)

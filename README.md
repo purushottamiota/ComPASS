@@ -167,11 +167,11 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | **`1.50x`** | `1,050,153` | `55.3%` | `0.00%` (`Ch=0.00%`, `2*`) / `18.67%` | `0.00%` (`Ch=0.00%`, `1*`) / `22.63%` | `0.00%` (`Ch=0.00%`, `3*`) / `15.43%` | **`100.00%`** (`Ch=100.00%`) / `21.26%` (`0.978x`) |
 | **`1.25x` (Infeasible @ `P=64, N_min=16`)** | `875,128` | `66.4%` | `0.00%` (`6.43x`, `7*`) / `18.90%` | `0.00%` (`6.51x`, `8*`) / `23.05%` | `0.00%` (`5.49x`, `6*`) / `15.84%` | `0.00%` / `22.99%` (`1.175x`, `N_min=16`) |
 
-- **Iso-QoS & Per-Core Fairness (`SPEC CPU2006`, `2.15x`):** Comparing strictly across policies achieving `100.0%` QoS, **`AT-BLC`** delivers `38.85%` host slowdown versus `45.57%` for `FR-FCFS (100% Cap)` (`0.05 GB/s` active `WinHostBW`) and `51.25%` for `Batch (100% Cap)` (`0.02 GB/s`). Worst-core slowdown is `53.25%` (`AT-BLC`) vs. `56.44%` (`FR-FCFS`) and `65.82%` (`Batch`); on `SPEC CPU2026`, the top-3 worst-hit benchmarks under `AT-BLC` are `736.ocio_r` (`54.89%`), `782.lbm_r` (`52.12%`), and `722.palm_r` (`51.99%`).
+- **Iso-QoS & Per-Core Fairness (`SPEC CPU2006`, `2.15x`):** Comparing strictly across policies achieving `100.0%` QoS, **`AT-BLC`** delivers `38.85%` host slowdown versus `45.57%` for `FR-FCFS (100% Cap)` (`0.05 GB/s` active `WinHostBW`) and `51.25%` for `Batch (100% Cap)` (`0.02 GB/s`). Worst-core slowdown is `53.25%` (`AT-BLC`) vs. `57.46%` (`FR-FCFS`) and `65.11%` (`Batch`); on `SPEC CPU2026`, the top-3 worst-hit benchmarks under `AT-BLC` are `736.ocio_r` (`54.89%`), `782.lbm_r` (`52.12%`), and `722.palm_r` (`51.99%`).
 
 ### Parameter Sweeps (Figure 10–11, $N \times P$, $d \times \lambda$, & Target Tightness)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,505,219`-tick target; `parameter_sweep.py` supports `--n-limit`, `--p-limit`, and `--grid-dl` using CLI flags on `./ramulator`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
-- **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.2275` IPC, `Stdy/Tgt = 0.9011x`, `Max/Tgt = 0.9180x`).
+- **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`10.2275` IPC, `Stdy/Tgt = 0.906x`, `Max/Tgt = 0.9180x` in `spec2006/target2.15/`).
 - **Results Layout:** `ramulator/results/spec2006/{target2.15,target3.0,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, and `ramulator/results/_raw_stats/`.
 
 ---
@@ -218,14 +218,15 @@ cd ramulator
 # 1. Compile Ramulator
 make -j$(nproc)
 
-# 2. Run full 6-policy evaluation suite and generate CSVs (outputs to results/spec2006/target2.15/)
+# 2. Run 5-policy baseline evaluation suite (+ optional --include-eblc) and generate CSVs (outputs to results/spec2006/target2.15/)
 python3 evaluate_policies.py
 
-# Optional: relaxed QoS target (3.0x), host-intensity mixes, parity check, or stats reparse
+# Optional: relaxed QoS target (3.0x), host-intensity mixes, parity check, E-BLC run, or stats reparse
 python3 evaluate_policies.py --target-multiplier 3.0
 python3 evaluate_policies.py --mix low   # or medium | high
 python3 evaluate_policies.py --eblc-parity-check
-python3 evaluate_policies.py --reparse results/spec2006/target2.15
+python3 evaluate_policies.py --include-eblc
+python3 evaluate_policies.py --reparse --out-dir results/spec2006/target2.15
 
 # 3. Generate publication-quality comparison charts (PNG and PDF)
 python3 plot_results.py
@@ -306,7 +307,7 @@ ComPASS/
     ├── trace_generator/src/
     │   ├── gettrace.cpp                    # Pin 3.30 L3-filtered trace generator (-skip_insts / -max_lines)
     │   └── spec2026_tracegen.sh            # Parallel SPEC CPU2026 batch trace generator
-    ├── evaluate_policies.py                # 6-policy evaluator + pim_only reference (--suite spec2006 | spec2026, --reparse)
+    ├── evaluate_policies.py                # 5-policy baseline evaluator (+ optional --include-eblc) + pim_only reference (--suite spec2006 | spec2026, --reparse)
     ├── generate_separate_plots.py          # Separated baseline & contribution 4-panel plot generator
     ├── parameter_sweep.py                  # 1D & 2D (N x P) and d x lambda grid sweep script (--suite spec2006 | spec2026)
     ├── plot_qos_target_sweep.py            # Tighter-target QoS sweep chart generator (2.15x -> 1.25x)
