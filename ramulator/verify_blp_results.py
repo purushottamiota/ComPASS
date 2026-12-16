@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 Automated Verification, DRAM-Constraint Audit, Attribution Waterfall & Formal
-Statistical Hypothesis Testing for Section 4 E-BLC Rank/Bank-Level Parallelism (BLP).
+Statistical Hypothesis Testing for E-BLC Rank-Level Parallelism (BLP).
 
 Reads raw .stats, compass_evaluation_metrics.csv, per_core_time_to_limit.csv,
 per_benchmark_ipc.csv, per_channel_breakdown.csv, *_N_timeline*.csv, and
-*_pim_jobs*.csv directly under ramulator/results/section4_eblc/blp_study/ and
-frozen baseline directories, generating:
-  - results/section4_eblc/blp_study/blp_verification_report.md
-  - results/section4_eblc/blp_study/blp_hypothesis_tests.csv
+*_pim_jobs*.csv directly under ramulator/results/eblc_blp/ and
+baseline directories, generating:
+  - results/eblc_blp/blp_verification_report.md
+  - results/eblc_blp/blp_hypothesis_tests.csv
 """
 
 import csv
@@ -284,7 +284,7 @@ def extract_row(dir_path, key):
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    study_dir = os.path.join(base_dir, "results", "section4_eblc", "blp_study")
+    study_dir = os.path.join(base_dir, "results", "eblc_blp")
     regimes = [
         ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False),
         ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False),
@@ -292,14 +292,14 @@ def main():
         ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True),
     ]
 
-    # Check git frozen diff cleanly
+    # Verify baseline directories remain unmodified
     repo_root = os.path.dirname(base_dir)
     gd = subprocess.run(
         ["git", "-c", "core.autocrlf=true", "-c", "core.fileMode=false",
          "diff", "--stat", "--", "ramulator/results/spec2006", "ramulator/results/spec2026"],
         cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
-    frozen_clean = (gd.returncode == 0 and gd.stdout.strip() == "")
+    baseline_clean = (gd.returncode == 0 and gd.stdout.strip() == "")
 
     gate_rows = []
     waterfall_lines = []
@@ -318,7 +318,7 @@ def main():
         blp_r, blp_st, blp_tl = extract_row(s1_dir, 'eblc')
         l32_r, l32_st, l32_tl = extract_row(s2_dir, 'eblc')
 
-        # --- LAYER 1: HARD GATES ---
+        # --- HARD GATES ---
         pim_only_ok = all(int(x['PIM_Only_Ticks']) == 700102 for x in (at_ch_r, at_rk_r, blp_r, l32_r))
         ovf_ok = all(int(x['Addr_Overflow_Reqs']) == 0 for x in (at_ch_r, at_rk_r, blp_r, l32_r))
 
@@ -372,7 +372,7 @@ def main():
 
         gate_rows.append({
             'Regime': rname,
-            'GATE_FROZEN': 'PASS' if frozen_clean else 'FAIL',
+            'GATE_BASELINE': 'PASS' if baseline_clean else 'FAIL',
             'GATE_SAFETY': 'PASS' if (pim_only_ok and ovf_ok) else 'FAIL',
             'GATE_DRAM': 'PASS' if dram_ok else f"FAIL(usl={usl_ratio_blp:.2f},ref={ref_ratio_blp:.2f},cap={cap_insts_eq},cas={cas_diff_blp:.3f})",
             'GATE_COUNTERS': 'PASS' if counters_ok else f"FAIL(ch4={blp_st['all_channels_gt0']},util={cons_ratio_l32:.3f},blp_gt1={blp_gt1:.2f}%,gt1={l32_gt1:.2f}%)",
@@ -383,7 +383,7 @@ def main():
             'CasDiff': f"{cas_diff_blp*100:.2f}%",
         })
 
-        # --- LAYER 2: WATERFALL & CAUSAL ---
+        # --- WATERFALL & CAUSAL ---
         variants = [
             ("AT-BLC (ch)",   at_ch_r, at_ch_st, at_ch_tl, None),
             ("AT-BLC (rank)", at_rk_r, at_rk_st, at_rk_tl, None),
@@ -421,7 +421,7 @@ def main():
                 f"`{lent_str}` | `{comb_bw:.2f}` | `{vr['PerJob_Extra_Cyc']}` | `{mbn}` | `{vr['Steady_Over_Target']}` | `{vr['Worst_Job_Over_Target']}` | `{vr['Jobs_Meeting_QoS_Pct']}%` |"
             )
 
-        # --- LAYER 3: HYPOTHESIS TESTS H1..H5 ---
+        # --- HYPOTHESIS TESTS H1..H5 ---
         u_ch = load_paired_units(frozen_dir, 'atblc', is_spec2026=is_s26)
         u_rk = load_paired_units(s1_dir, 'atblc', is_spec2026=is_s26)
         u_blp = load_paired_units(s1_dir, 'eblc', is_spec2026=is_s26)
@@ -467,7 +467,7 @@ def main():
         h_raw['H4_blp'].append((rname, st_j_blp, max(j_rk) if j_rk else 0.0, max(j_blp) if j_blp else 0.0))
         h_raw['H4_lend'].append((rname, st_j_l32, max(j_rk) if j_rk else 0.0, max(j_l32) if j_l32 else 0.0))
 
-        # H5: Stage 2 BLP+Lend32 vs BLP_only
+        # H5: BLP+Lend32 vs BLP_only
         d_h5_sd = [u_l32[k][1] - u_blp[k][1] for k in keys_u]
         st_h5 = paired_tests(d_h5_sd)
         h_raw['H5'].append((rname, st_h5, float(l32_r['Worst_Core_Slowdown_Pct']) - float(blp_r['Worst_Core_Slowdown_Pct']),
@@ -546,25 +546,25 @@ def main():
 
     # Write Markdown Report
     md = []
-    md.append("# Section 4 `E-BLC` Rank/Bank-Level Parallelism (`eblc_blp`) Verification Report\n")
+    md.append("# `E-BLC` Rank-Level Parallelism (`eblc_blp`) Verification Report\n")
     md.append(f"- Scipy available: `{HAS_SCIPY}` | Bootstrap seed: `42` (`10,000` resamples)\n")
-    md.append("## Layer 1 — Automated Hard Gates\n")
-    md.append("| Regime | `GATE_FROZEN` | `GATE_SAFETY` | `GATE_DRAM` | `GATE_COUNTERS` | `GATE_QOS` | `BLP Ch Min..Max` | `PIM_BLP` | `UselessACT Ratio` | `CAS Diff` |")
+    md.append("## Automated Validation Gates\n")
+    md.append("| Regime | `GATE_BASELINE` | `GATE_SAFETY` | `GATE_DRAM` | `GATE_COUNTERS` | `GATE_QOS` | `BLP Ch Min..Max` | `PIM_BLP` | `UselessACT Ratio` | `CAS Diff` |")
     md.append("|---|---|---|---|---|---|---|---|---|---|")
     for g in gate_rows:
-        md.append(f"| `{g['Regime']}` | **{g['GATE_FROZEN']}** | **{g['GATE_SAFETY']}** | **{g['GATE_DRAM']}** | **{g['GATE_COUNTERS']}** | **{g['GATE_QOS']}** | `{g['BLP_ChMin_Max']}` | `{g['PIM_BLP']}` | `{g['UslRatio']}` | `{g['CasDiff']}` |")
+        md.append(f"| `{g['Regime']}` | **{g['GATE_BASELINE']}** | **{g['GATE_SAFETY']}** | **{g['GATE_DRAM']}** | **{g['GATE_COUNTERS']}** | **{g['GATE_QOS']}** | `{g['BLP_ChMin_Max']}` | `{g['PIM_BLP']}` | `{g['UslRatio']}` | `{g['CasDiff']}` |")
 
-    md.append("\n## Layer 2A — Attribution Waterfall (`Slowdown_Pct`)\n")
+    md.append("\n## Attribution Waterfall (`Slowdown_Pct`)\n")
     md.append("| Regime | `AT-BLC (ch)` | `AT-BLC (rank)` | `E-BLC (BLP only)` | `E-BLC (BLP+Lend32)` | `Delta_Scope (pp)` | `Delta_BLP (pp)` | `Delta_Lend (pp)` | `Total Delta (pp)` |")
     md.append("|---|---|---|---|---|---|---|---|---|")
     md.extend(waterfall_lines)
 
-    md.append("\n## Layer 2B — Causal Mechanism & DRAM Metrics Table\n")
+    md.append("\n## Causal Mechanism & DRAM Metrics Table\n")
     md.append("| Regime | Variant | `Slowdown` | `HrmSpd` | `WstCore` | `HostLat(ns)` | `ACT/HLine` | `WstACT/Sw` | `ModePRA` | `StallCyc` | `UselessACT` | `HostBLP (chMin..Max)` | `PIM_BLP` | `Lent(C/G)` | `WinHBW+PIMBW` | `PerJobXtra` | `MeanBaseN` | `Stdy/Tgt` | `Wrst/Tgt` | `QoS%` |")
     md.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     md.extend(causal_lines)
 
-    md.append("\n## Layer 3 — Formal Statistical Hypothesis Tests (`H1–H5`)\n")
+    md.append("\n## Formal Statistical Hypothesis Tests (`H1–H5`)\n")
     md.append("| Hypothesis | Regime | `n` | Mean Delta | `95% Boot CI` | Cohen `d_z` | Paired-`t p` | Wilcoxon `p` | Holm `p_adj` | Details |")
     md.append("|---|---|---|---|---|---|---|---|---|---|")
     for h in hyp_rows:

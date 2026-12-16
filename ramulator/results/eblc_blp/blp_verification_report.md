@@ -1,17 +1,17 @@
-# Section 4 `E-BLC` Rank/Bank-Level Parallelism (`eblc_blp`) Verification Report
+# `E-BLC` Rank-Level Parallelism (`eblc_blp`) Verification Report
 
 - Scipy available: `True` | Bootstrap seed: `42` (`10,000` resamples)
 
-## Layer 1 — Automated Hard Gates
+## Automated Validation Gates
 
-| Regime | `GATE_FROZEN` | `GATE_SAFETY` | `GATE_DRAM` | `GATE_COUNTERS` | `GATE_QOS` | `BLP Ch Min..Max` | `PIM_BLP` | `UselessACT Ratio` | `CAS Diff` |
+| Regime | `GATE_BASELINE` | `GATE_SAFETY` | `GATE_DRAM` | `GATE_COUNTERS` | `GATE_QOS` | `BLP Ch Min..Max` | `PIM_BLP` | `UselessACT Ratio` | `CAS Diff` |
 |---|---|---|---|---|---|---|---|---|---|
 | `spec2006_2.15` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | `55146..55825` | `2112` | `0.000` | `0.20%` |
 | `spec2006_3.0` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | `42296..44730` | `128` | `0.000` | `2.10%` |
 | `spec2026_2.15` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | `14609..37917` | `2337` | `0.000` | `0.21%` |
 | `spec2026_1.75` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | `22419..50639` | `3072` | `0.000` | `0.67%` |
 
-## Layer 2A — Attribution Waterfall (`Slowdown_Pct`)
+## Attribution Waterfall (`Slowdown_Pct`)
 
 | Regime | `AT-BLC (ch)` | `AT-BLC (rank)` | `E-BLC (BLP only)` | `E-BLC (BLP+Lend32)` | `Delta_Scope (pp)` | `Delta_BLP (pp)` | `Delta_Lend (pp)` | `Total Delta (pp)` |
 |---|---|---|---|---|---|---|---|---|
@@ -20,7 +20,7 @@
 | `spec2026_2.15` | `39.7954` (`12.54%`) | `40.1188` (`11.82%`) | `40.8163` (`10.30%`) | `40.9425` (`10.01%`) | `-0.72` | `-1.52` | `-0.29` | `-2.53` |
 | `spec2026_1.75` | `38.2478` (`16.09%`) | `38.7031` (`15.09%`) | `39.8751` (`12.47%`) | `39.9536` (`12.30%`) | `-1.00` | `-2.62` | `-0.17` | `-3.79` |
 
-## Layer 2B — Causal Mechanism & DRAM Metrics Table
+## Causal Mechanism & DRAM Metrics Table
 
 | Regime | Variant | `Slowdown` | `HrmSpd` | `WstCore` | `HostLat(ns)` | `ACT/HLine` | `WstACT/Sw` | `ModePRA` | `StallCyc` | `UselessACT` | `HostBLP (chMin..Max)` | `PIM_BLP` | `Lent(C/G)` | `WinHBW+PIMBW` | `PerJobXtra` | `MeanBaseN` | `Stdy/Tgt` | `Wrst/Tgt` | `QoS%` |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -43,7 +43,7 @@
 | `spec2026_1.75` | E-BLC (BLP) | `12.47%` | `0.7785` | `58.48%` | `138.76` | `0.217` | `1.49` | `49116` | `5094558` | `0` | `146354 (22419..50639)` | `3072` | `0/0` | `35.06` | `860606.5` | `32.25` | `0.9020` | `0.9096` | `100.00%` |
 | `spec2026_1.75` | E-BLC (BLP+L32) | `12.30%` | `0.7812` | `58.39%` | `138.10` | `0.216` | `1.46` | `48882` | `5106400` | `0` | `147030 (22710..50432)` | `3232` | `5227/5232` | `35.02` | `859819.6` | `31.35` | `0.9022` | `0.9088` | `100.00%` |
 
-## Layer 3 — Formal Statistical Hypothesis Tests (`H1–H5`)
+## Formal Statistical Hypothesis Tests (`H1–H5`)
 
 | Hypothesis | Regime | `n` | Mean Delta | `95% Boot CI` | Cohen `d_z` | Paired-`t p` | Wilcoxon `p` | Holm `p_adj` | Details |
 |---|---|---|---|---|---|---|---|---|---|

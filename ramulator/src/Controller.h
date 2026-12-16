@@ -321,7 +321,7 @@ public:
     ScalarStat host_turn_bursts_sum, host_turn_lines_sum, pim_turn_reqs_sum;
     VectorStat host_turn_len_hist, pim_turn_len_hist;
     vector<bool> rank_in_pim_mode;
-    vector<bool> bg_in_pim_mode; // Substrate 1: 4 BGs/rank mode-tracking interface (ComPASS Sec 4.5)
+    vector<bool> bg_in_pim_mode; // 4 BGs/rank mode-tracking interface (ComPASS Sec 4.5)
     vector<long> rank_active_pim_row;
     bool channel_in_pim_mode = false;
     long channel_active_pim_row = -1;
@@ -360,7 +360,7 @@ public:
     bool eblc_blp = false;
     bool eblc_qos = false;
     bool eblc_prea_look = false;
-    // Step 4.2 hardware-simple QoS/slack predictor state (active only when E_BLC && eblc_qos)
+    // Hardware-simple QoS/slack predictor state (active only when E_BLC && eblc_qos)
     double qos_smoothed_rate = 0.0;
     bool qos_rate_valid = false;
     int qos_epoch_cnt = 0;
@@ -1965,7 +1965,7 @@ public:
                             }
                         }
 
-                        // Step 4.2 Slack-driven PD-damped host quota control
+                        // Slack-driven PD-damped host quota control
                         if (target_time_T > 0) {
                             if (qos_at_risk) {
                                 ++eblc_qos_at_risk_epochs;
