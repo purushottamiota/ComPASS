@@ -74,7 +74,7 @@ def generate_plots(output_dir=None):
             {'Policy': 'Elastic Balancer (E-BLC)', 'Key': 'eblc', 'Host_IPC': 13.6845, 'Host_Slowdown_Pct': 2.92, 'Weighted_Speedup': 0.9708, 'PIM_Requests': 858900, 'PIM_BW_GBps': 3.24, 'PIM_Speedup': 1.03, 'PREA_Commands': 16120, 'QoS_Metric': 0.597, 'Ch_BW_StdDev': 0.048, 'Total_Cycles': 8378540}
         ]
 
-    # Dynamic label/color mapping so Section 3 (5 policies) and Section 4 (6 policies) both render cleanly
+    # Dynamic label/color mapping so 5-policy baseline and 6-policy runs both render cleanly
     label_map = {
         'baseline': 'Host Baseline',
         'frfcfs': 'FR-FCFS\n(Shared)',

@@ -27,7 +27,7 @@ Both benchmark suites test a **16-core out-of-order CPU** co-executing with peri
 * **Fair `Iso-QoS` Check (`100%` Shared Queue vs. `AT-BLC`):** Removing the `50%` queue cap (`pim_readq_cap = 1.00`) lets `FR-FCFS` and `Batch` flood `readq` and meet PIM QoS, but starves active host bandwidth to `0.05 GB/s` and `0.02 GB/s`, pushing host slowdown up to **`45.57%` (`FR-FCFS`)** and **`51.25%` (`Batch`)** versus **`38.85%` (`AT-BLC`)**.
 * **Host-Intensity Tiers (Updated Fixed-Schedule & Lengthened `LOW` = `8M` insts):** At `LOW` (`8M` insts, `3` PIM jobs), `FR-FCFS`, `Batch`, and `AT-BLC` pass `100%` QoS (`0.915x–0.950x`), whereas `ST-BLC` already misses Job 1 (`1.079x`, `66.7%` QoS) due to fixed `N=64`. At `MEDIUM` and `HIGH` memory intensity, `FR-FCFS` (`1.393x` and `2.923x` worst including expired unfinished tail job `*`), `Batch` (`1.157x`, `1.319x`), and `ST-BLC` (`1.107x`, `1.069x`) drop to **`0.0%` QoS**, while `AT-BLC` stays at **`100.0%` QoS** (`0.915x` and `0.914x` worst).
 
-*(Note: `E-BLC` code scaffolding in `ramulator/src/Controller.h` is parity-verified bit-for-bit against `AT-BLC` when all `eblc_*` flags are `off` and is gated behind `--include-eblc` in `evaluate_policies.py` for the upcoming BLP/QoS/PREA extensions.)*
+*(Note: `E-BLC` hooks in `ramulator/src/Controller.h` match `AT-BLC` bit-for-bit when all `eblc_*` flags are `off` and are gated behind `--include-eblc` in `evaluate_policies.py` for future BLP/QoS/PREA extensions.)*
 
 ---
 

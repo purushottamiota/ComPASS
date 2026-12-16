@@ -27,7 +27,7 @@ All sweep points verify `PIM-Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38
 
 ## Iso-QoS Host Slowdown Table (`Jobs_Meeting_QoS_Pct >= 99%`)
 
-| Target (Eff. Duty) | `FR-FCFS` Sys `QoS%` | `Batch` Sys `QoS%` | `ST-BLC` Sys `QoS%` | `AT-BLC` Sys `QoS%` | Policies Meeting `>= 99%` QoS | Lowest-Slowdown Section 3 Policy @ Iso-QoS |
+| Target (Eff. Duty) | `FR-FCFS` Sys `QoS%` | `Batch` Sys `QoS%` | `ST-BLC` Sys `QoS%` | `AT-BLC` Sys `QoS%` | Policies Meeting `>= 99%` QoS | Lowest-Slowdown Baseline Policy @ Iso-QoS |
 | :--- | :---: | :---: | :---: | :---: | :--- | :--- |
 | `2.15x` (`38.6%`) | `72.73%` | `83.33%` | `33.33%` | **`100.00%`** | atblc=12.54% (100.0%) | **`atblc (12.54%)`** |
 | `1.75x` (`47.4%`) | `15.79%` | `10.53%` | `14.29%` | **`100.00%`** | atblc=16.09% (100.0%) | **`atblc (16.09%)`** |

@@ -3,7 +3,7 @@
 ComPASS 2D Parameter Sweep & Sensitivity Analysis
 Reproduces Figure 10-11 style sweeps and performs a full 2D sweep over (N, P):
   1. 2D (N, P) Sweep: N in [16, 32, 64, 96, 128] x P in [16, 32, 64, 96, 128]
-     across ST-BLC and AT-BLC (Section 3 baseline policies; 50 configurations)
+     across ST-BLC and AT-BLC (ComPASS baseline policies; 50 configurations)
   2. 1D N:P Ratio Slice (P=64): Extracted directly from the 2D sweep
 
 Outputs:

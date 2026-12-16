@@ -47,7 +47,7 @@ This repository contains the end-to-end implementation, architectural extensions
 
 ## Key Features & Reproduction Achievements
 
-### 1. Samsung PIMSimulator (`PIM-ACT`, AAO & Part A Reproduction)
+### 1. Samsung PIMSimulator (`PIM-ACT`, AAO & HBM2-PIM Kernel Reproduction)
 - **`PIM-ACT` Protocol & Full 35-Optype ISA Encoding (Table 1)**:
   - Extends standard DRAM command encoding to trigger simultaneous multi-bank activation paired with PIM arithmetic.
   - Implements all 35 optypes: `MUL` (0–7), `ADD` (8–15), `MAD` (16–23), `MAC` (24–25), `ReLU` (26–29), and `MOV` (32–36).
@@ -84,10 +84,10 @@ This repository contains the end-to-end implementation, architectural extensions
 - **PIM-RD/PIM-WR Types & Realistic Queueing**:
   - **FR-FCFS & Batch**: Host and PIM requests share `readq` (`64` entries, with `<= 50%` / `<= 32` PIM occupancy cap).
   - **ST-BLC, AT-BLC & E-BLC**: PIM requests route to dedicated 2-entry `pim_q`, with mode-switch `PREA` (`ModePRA`), PIM row-boundary `PREA` (`RowPRA`), and refresh `PREA` (`RefPRA`) tracked separately per channel.
-- **Section 3 Frozen Baseline Protocol (§4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), deterministic `translation = Random` (`srand(0)`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 540,201` SPEC2006 / `164,495` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,505,219` ticks = `0.4704 ms` vs. `700,102`-tick `PIM-Only` at `2.40 GHz` / `3:4`).
-- **Frozen Section 3 Baseline Summary (see [docs/baseline_reproduction.md](docs/baseline_reproduction.md))**:
+- **ComPASS Baseline Protocol (§4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), deterministic `translation = Random` (`srand(0)`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 540,201` SPEC2006 / `164,495` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,505,219` ticks = `0.4704 ms` vs. `700,102`-tick `PIM-Only` at `2.40 GHz` / `3:4`).
+- **Baseline Summary (see [docs/baseline_reproduction.md](docs/baseline_reproduction.md))**:
   - Deadlines are evaluated against the **fixed periodic arrival schedule** (`s0 + j * period`, counting expired unfinished tail jobs `*` as misses). Under **SPEC CPU2006 (`2.15x`, `2.40 GHz / 3:4`)**, `FR-FCFS (50%)` (`40.69%` slowdown, `1.273x` worst, `0.0%` QoS), `Batch (50%)` (`51.64%`, `1.213x`, `0.0%` QoS), and `ST-BLC` (`36.19%` lowest raw slowdown, `1.114x` worst, `0.0%` QoS) all miss every completed PIM job, whereas **`AT-BLC`** is the only baseline policy meeting **`100.0%` QoS** (`0.906x` steady, `0.918x` worst) at `38.85%` slowdown (`11,539.8` PREAs/job).
-  - Under **SPEC CPU2026 (`2.15x`, `2.40 GHz / 3:4`, 2-mix avg)**, all policies satisfy steady-state mean (`0.914x–0.984x`), while `FR-FCFS` (`16.18%` slowdown, `1.039x` worst, `72.7%` QoS, missing `mix0:sched[2,3,4]`), `Batch` (`19.62%`, `1.082x` worst, `83.3%` QoS, missing `mix0:sched[2,4]`), and `ST-BLC` (`13.37%`, `1.033x` worst, `33.3%` QoS, missing `mix0:sched[1,2,3,4]; mix1:sched[1,2]`) exceed `1.0x` on worst-job QoS; **`AT-BLC`** delivers the lowest slowdown (**`12.54%`** vs `13.37%` `ST-BLC`) with **`100.0%` QoS** (`0.880x` steady / `0.921x` worst, `0` misses). Tighter-target QoS sweeps (`1.75x`, `1.50x`, `1.25x`) are in `ramulator/results/spec2026/qos_target_sweep/`. (`E-BLC` scaffolding in `Controller.h` defaults all flags `off`, matches `AT-BLC` bit-for-bit via `--eblc-parity-check`, and is gated behind `--include-eblc`.)
+  - Under **SPEC CPU2026 (`2.15x`, `2.40 GHz / 3:4`, 2-mix avg)**, all policies satisfy steady-state mean (`0.914x–0.984x`), while `FR-FCFS` (`16.18%` slowdown, `1.039x` worst, `72.7%` QoS, missing `mix0:sched[2,3,4]`), `Batch` (`19.62%`, `1.082x` worst, `83.3%` QoS, missing `mix0:sched[2,4]`), and `ST-BLC` (`13.37%`, `1.033x` worst, `33.3%` QoS, missing `mix0:sched[1,2,3,4]; mix1:sched[1,2]`) exceed `1.0x` on worst-job QoS; **`AT-BLC`** delivers the lowest slowdown (**`12.54%`** vs `13.37%` `ST-BLC`) with **`100.0%` QoS** (`0.880x` steady / `0.921x` worst, `0` misses). Tighter-target QoS sweeps (`1.75x`, `1.50x`, `1.25x`) are in `ramulator/results/spec2026/qos_target_sweep/`. (`E-BLC` hooks in `Controller.h` default all flags `off`, match `AT-BLC` bit-for-bit via `--eblc-parity-check`, and are gated behind `--include-eblc`.)
 
 ---
 
@@ -124,12 +124,12 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 | **MUL**  | 351 | 145 | **206** | +33 | +26 | **265** | **+86** |
 | **ReLU** | 351 | −217 (slowdown) | **568** | +33 | +428 | **1,029** | **−678** (slowdown) |
 
-> **Part A Reproduction Finding:**  
+> **HBM2-PIM Kernel Reproduction Finding:**  
 > Whole-run, Fig. 7 is not reproduced due to host preload timer dilution ($77\%$ of GEMV cycles). Measured over the PIM region, GEMV without AAO matches the paper within about 0.4–0.7 points ($+2.92\%\text{--}+3.25\%$ vs $+2.54\%$), consistent with one ~350 ns switch over a ~13.5 µs kernel. GEMV with AAO (+6.3% vs +9.65%), ADD, MUL and ReLU are not reproduced; their gaps are decomposed by phase above. Empirical phase-split command tracking locates the ReLU slowdown in the readback phase (+896 ACT / +896 PRE, about 14 per channel), consistent with extra row cycles of about tRP + tRCD each; the #PMPRE counter shows exactly 1 mode-clearing precharge per channel, ruling out repeated rank-wide precharges during readback. Remaining region gaps are quantified by the overhead decomposition.
 
 ---
 
-### 2. Ramulator Policy Evaluation Results (`2.40 GHz / 3:4` Primary Section 3 Freeze)
+### 2. Ramulator Policy Evaluation Results (`2.40 GHz / 3:4` Primary Baseline)
 
 > Full breakdowns (`3.0x` target, `Low/Medium/High` intensity mixes, `50% vs 100%` shared queue, `d × λ` grid, and secondary `3.20 GHz / 1:1` sensitivity) are documented in [docs/baseline_reproduction.md](docs/baseline_reproduction.md).  
 > **Timing & QoS Reference:** `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, primary `3:4` CPU:DRAM @ `2.40 GHz` CPU / `3200 MHz` WCK), `pim_work = 65,536/ch` (`262,144` total/job, `pim_duty_cycle = 0.83`), `PIM-Only = 700,102` ticks (`0.2188 ms`), `Target = 1,505,219` ticks (`2.15 × PIM-Only`, `0.4704 ms`). `Stdy/Tgt` = steady-state (`j >= 1`) mean / Target; `ExecLat` = PIM execution latency excluding queue wait; `ACT/HLine` = Host ACTs per `64 B` line; `PREA/Job = (ModePRA + RowPRA)/Jobs`.
@@ -142,7 +142,7 @@ $$\text{Net Difference} = (\text{Switch Removed} - \text{Region Saved}) + \text{
 | **FR-FCFS (`50%` SharedQ)** | `9.9199` | `40.69%` | `0.5256x` (`0.5118x`) | `15.34` (`14.83`) | `1.026` | `14.97` (`23.82ns`) | `106,339` (`14,283.9`) | `1,859,033` (`1.235x`) | `1.273x` (`0.0%`) | `990,907` |
 | **Batch (`PAR-BS, 50%`)** | `8.0893` | `51.64%` | `0.4275x` (`0.4169x`) | `13.02` (`11.88`) | `1.010` | `16.25` (`22.76ns`) | `149,558` (`16,592.5`) | `1,724,350` (`1.146x`) | `1.213x` (`0.0%`) | `1,138,360` |
 | **ST-BLC (`N=64, P=64`)** | **`10.6735`** | **`36.19%`** | **`0.5674x`** (**`0.5544x`**) | **`16.99`** (**`15.64`**) | `0.988` | `16.19` (`21.41ns`) | `87,818` (`11,771.7`) | `1,663,256` (`1.105x`) | `1.114x` (`0.0%`) | `896,561` |
-| **AT-BLC (Section 3)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** | **`19.79`** (**`21.40ns`**) | **`86,190`** (**`11,539.8`**) | **`1,363,386`** (**`0.906x`**) | **`0.918x`** (**`100.0%`**) | **`882,138`** |
+| **AT-BLC (Adaptive)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `16.70` (`11.91`) | **`0.965`** | **`19.79`** (**`21.40ns`**) | **`86,190`** (**`11,539.8`**) | **`1,363,386`** (**`0.906x`**) | **`0.918x`** (**`100.0%`**) | **`882,138`** |
 
 #### (B) SPEC CPU2026 Suite (`26` Rate Benchmarks, 2-Mix Avg in `ramulator/results/spec2026/target2.15/`)
 
@@ -154,9 +154,9 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | **FR-FCFS (`50%` SharedQ)** | `38.1648` | `16.18%` | `0.7808x` (`0.7354x`) | `17.80` (`10.62`) | `0.258` | `20.14` (`22.84ns`) | `79,742` (`15,277.3`) | `1,385,883` (`0.921x`) | `1.039x` (`72.7%`) | `1,058,574` |
 | **Batch (`PAR-BS, 50%`)** | `36.6451` | `19.62%` | `0.7432x` (`0.6924x`) | `16.42` (`10.23`) | `0.253` | `20.17` (`22.24ns`) | `88,078` (`15,474.3`) | `1,375,756` (`0.914x`) | `1.082x` (`83.3%`) | `1,089,928` |
 | **ST-BLC (`N=64, P=64`)** | `39.4412` | `13.37%` | `0.8169x` (`0.7833x`) | **`19.92`** (**`15.90`**) | `0.246` | `18.21` (`21.43ns`) | `57,886` (`11,654.5`) | `1,481,124` (`0.984x`) | `1.033x` (`33.3%`) | `936,458` |
-| **AT-BLC (Section 3)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | **`0.237`** | **`20.29`** (**`21.42ns`**) | **`56,872`** (**`11,407.0`**) | **`1,324,528`** (**`0.880x`**) | **`0.921x`** (**`100.0%`**) | **`934,094`** |
+| **AT-BLC (Adaptive)** | **`39.7954`** | **`12.54%`** | **`0.8241x`** (**`0.7892x`**) | `19.84` (`12.93`) | **`0.237`** | **`20.29`** (**`21.42ns`**) | **`56,872`** (**`11,407.0`**) | **`1,324,528`** (**`0.880x`**) | **`0.921x`** (**`100.0%`**) | **`934,094`** |
 
-*(Note: Exploratory `E-BLC` scaffolding in `Controller.h` keeps all `eblc_*` flags `off` by default, is verified bit-for-bit identical to `AT-BLC`, and can be included in `evaluate_policies.py` runs via `--include-eblc`.)*
+*(Note: Unified `E-BLC` hooks in `Controller.h` keep all `eblc_*` flags `off` by default, matching `AT-BLC` bit-for-bit via `--eblc-parity-check`, and can be included in `evaluate_policies.py` runs via `--include-eblc`.)*
 
 #### (C) SPEC CPU2026 Tighter-Target QoS Sweep & Iso-QoS Summary (`2.40 GHz / 3:4`, `PIM-Only = 700,102` ticks)
 
@@ -184,7 +184,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 - SCons (for PIMSimulator) and Make (for Ramulator)
 - Python 3.8+ with `numpy` and `matplotlib`
 
-### 1. Samsung PIMSimulator (Part A)
+### 1. Samsung PIMSimulator (HBM2-PIM Kernels)
 ```bash
 cd PIMSimulator
 
@@ -267,10 +267,10 @@ python3 parameter_sweep.py --suite spec2026
 ```
 ComPASS/
 ├── docs/                                   # Technical documentation, baselines & calibration reports
-│   ├── baseline_reproduction.md            # Section 3 frozen baselines, command & per-channel tables, mismatch causes
+│   ├── baseline_reproduction.md            # Verified baselines, command & per-channel tables, mismatch causes
 │   ├── lpddr5_and_simulation_specs.md      # Unified LPDDR5-6400 (8Gb/12Gb), clock-domain & queue specifications
 │   ├── aao_calibration_and_sensitivity.md  # Standard vs assumed AAO timings & sensitivity analysis
-│   ├── deviations.md                       # Part A protocol deviations, PREA-aware & phase scope analysis
+│   ├── deviations.md                       # HBM2-PIM & LPDDR5-PIM protocol deviations, PREA-aware & scope analysis
 │   ├── modeling_design_decisions.md        # Consolidated Ramulator & ComPASS modeling design decisions
 │   ├── modelling_bug_fixes_and_reasons.md  # Simulator & scheduler correction log
 │   └── prior_work_eblc_comparison.md       # E-BLC vs prior-work scheduler comparison
@@ -312,7 +312,7 @@ ComPASS/
     ├── plot_qos_target_sweep.py            # Tighter-target QoS sweep chart generator (2.15x -> 1.25x)
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
     └── results/                            # Categorized outputs by benchmark suite & QoS target
-        ├── _raw_stats/                     # Archived raw .stats bundle (section3_freeze_stats.tar.gz)
+        ├── _raw_stats/                     # Archived raw .stats bundle
         ├── spec2006/
         │   ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2006 (2.15x) summary, CSVs, stats & plots
         │   ├── target3.0/                  # Primary 2.4 GHz (3:4) SPEC2006 (3.0x) summary, CSVs, stats & plots

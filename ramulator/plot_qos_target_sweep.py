@@ -120,7 +120,7 @@ def main():
             'PIM_Target_Ticks': tgt_ticks,
             'Effective_PIM_Duty_Pct': f"{eff_duty_pct:.1f}%",
             'Feasible_Policies_GE_99pct': others,
-            'Best_Section3_Slowdown_At_IsoQoS': status,
+            'Best_Baseline_Slowdown_At_IsoQoS': status,
             'FRFCFS_QoS_Pct': f"{next(x[2] for x in by_pol['frfcfs'] if x[0] == mult):.2f}",
             'Batch_QoS_Pct': f"{next(x[2] for x in by_pol['batch'] if x[0] == mult):.2f}",
             'STBLC_QoS_Pct': f"{next(x[2] for x in by_pol['stblc'] if x[0] == mult):.2f}",
@@ -225,12 +225,12 @@ def main():
         "",
         "## Iso-QoS Host Slowdown Table (`Jobs_Meeting_QoS_Pct >= 99%`)",
         "",
-        "| Target (Eff. Duty) | `FR-FCFS` Sys `QoS%` | `Batch` Sys `QoS%` | `ST-BLC` Sys `QoS%` | `AT-BLC` Sys `QoS%` | Policies Meeting `>= 99%` QoS | Lowest-Slowdown Section 3 Policy @ Iso-QoS |",
+        "| Target (Eff. Duty) | `FR-FCFS` Sys `QoS%` | `Batch` Sys `QoS%` | `ST-BLC` Sys `QoS%` | `AT-BLC` Sys `QoS%` | Policies Meeting `>= 99%` QoS | Lowest-Slowdown Baseline Policy @ Iso-QoS |",
         "| :--- | :---: | :---: | :---: | :---: | :--- | :--- |",
     ])
     for r in iso_rows:
         md_lines.append(
-            f"| `{r['Target_Multiplier']}` (`{r['Effective_PIM_Duty_Pct']}`) | `{r['FRFCFS_QoS_Pct']}%` | `{r['Batch_QoS_Pct']}%` | `{r['STBLC_QoS_Pct']}%` | **`{r['ATBLC_QoS_Pct']}%`** | {r['Feasible_Policies_GE_99pct']} | **`{r['Best_Section3_Slowdown_At_IsoQoS']}`** |"
+            f"| `{r['Target_Multiplier']}` (`{r['Effective_PIM_Duty_Pct']}`) | `{r['FRFCFS_QoS_Pct']}%` | `{r['Batch_QoS_Pct']}%` | `{r['STBLC_QoS_Pct']}%` | **`{r['ATBLC_QoS_Pct']}%`** | {r['Feasible_Policies_GE_99pct']} | **`{r['Best_Baseline_Slowdown_At_IsoQoS']}`** |"
         )
     md_path = os.path.join(out_dir, 'README.md')
     with open(md_path, 'w', encoding='utf-8') as f:

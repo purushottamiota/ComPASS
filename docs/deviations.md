@@ -391,19 +391,19 @@ python3 scripts/analyze_mode_switch.py results/mode_switch/raw_mode_switch.txt
 
 ---
 
-## 11. Final Assessment & Part A Conclusion
+## 11. Final Assessment & HBM2-PIM Conclusion
 
 Whole-run, Fig. 7 is not reproduced. Measured over the PIM region, GEMV without AAO matches the paper within about 0.4–0.7 points, consistent with one ~350 ns switch over a ~13.5 µs kernel. GEMV with AAO (+6.3% vs +9.65%), ADD, MUL and ReLU are not reproduced. Their gaps are decomposed by phase above. Empirical phase-split command tracking locates the ReLU slowdown in the readback phase (+896 ACT / +896 PRE, about 14 per channel), consistent with extra row cycles of about tRP + tRCD each; the #PMPRE counter shows exactly 1 mode-clearing precharge per channel, ruling out repeated rank-wide precharges during readback. Remaining region gaps are quantified by the overhead decomposition.
 
 ---
 
-## 12. Part B (`Ramulator`, LPDDR5-PIM) Fidelity Gaps & Reproduction Scope
+## 12. `Ramulator` (`LPDDR5-PIM`) Fidelity Gaps & Reproduction Scope
 
-While [`docs/baseline_reproduction.md`](./baseline_reproduction.md) and [`docs/modeling_design_decisions.md`](./modeling_design_decisions.md) establish the frozen Section 3 system-level baseline, the `Ramulator` co-simulation environment differs from the published MICRO 2025 ComPASS evaluation in six concrete ways:
+While [`docs/baseline_reproduction.md`](./baseline_reproduction.md) and [`docs/modeling_design_decisions.md`](./modeling_design_decisions.md) establish the verified system-level baseline, the `Ramulator` co-simulation environment differs from the published MICRO 2025 ComPASS evaluation in six concrete ways:
 
-1. **No `TCM` Baseline:** Our scheduler suite evaluates `Host-Only`, `PIM-Only`, `FR-FCFS` (`50%` & `100%` shared-queue caps), `Batch` (`PAR-BS`), `ST-BLC`, and `AT-BLC` (plus the Section 4 `E-BLC` starting stub). Thread Cluster Memory (`TCM`) is not implemented.
+1. **No `TCM` Baseline:** Our scheduler suite evaluates `Host-Only`, `PIM-Only`, `FR-FCFS` (`50%` & `100%` shared-queue caps), `Batch` (`PAR-BS`), `ST-BLC`, and `AT-BLC` (with `E-BLC` hooks gated behind `--include-eblc`). Thread Cluster Memory (`TCM`) is not implemented.
 2. **No `GAPBS` Workloads:** The `Ramulator` experiments evaluate multi-core CPU workloads (`SPEC CPU2006` and `SPEC CPU2026`) alongside periodic `65,536`-req/ch `PIM_READ` kernels, without `GAPBS` (`BFS` / `PR`) graph traces.
-3. **JEDEC `LPDDR5-6400` vs. `LPDDR-AiM`:** Instead of GDDR6/LPDDR-AiM timing and bank-level broadcast primitives, our model uses `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, `800 MHz` CK / `3200 MHz` WCK) with channel-wide `pim_scope = channel`, rank-wide `Command::PREA`, `+4`-tick `PIM-ACT` decode latency, and `nBL = 8` DQ bus occupancy on every `PIM_READ` (`700,102`-tick `PIM-Only`). Consequently, Section 3 `PerJob_Extra_Cyc` cannot drop below `PIM_Only` on medium/high-intensity mixes (`Beats_Serial_Bound = False`), directly motivating Section 4 rank/BG isolation and lookahead.
+3. **JEDEC `LPDDR5-6400` vs. `LPDDR-AiM`:** Instead of GDDR6/LPDDR-AiM timing and bank-level broadcast primitives, our model uses `LPDDR5_8Gb_x16 @ LPDDR5_6400` (`tCK_sim = 0.3125 ns`, `800 MHz` CK / `3200 MHz` WCK) with channel-wide `pim_scope = channel`, rank-wide `Command::PREA`, `+4`-tick `PIM-ACT` decode latency, and `nBL = 8` DQ bus occupancy on every `PIM_READ` (`700,102`-tick `PIM-Only`). Consequently, baseline `PerJob_Extra_Cyc` cannot drop below `PIM_Only` on medium/high-intensity mixes (`Beats_Serial_Bound = False`), directly motivating rank/BG isolation and lookahead in future extensions.
 4. **Hysteresis Threshold `λ` (`0.01` vs. `0.1%`):** ComPASS §6 specifies `λ = 0.01`, whereas §7.4 / Fig. 11 specifies `λ = 0.1%` (`0.001`). Our primary baseline uses `λ = 0.01` with `d = 8`, and covers the full `d ∈ {4, 8, 16} × λ ∈ {0.001, 0.01, 0.05}` sensitivity grid in [`ramulator/results/spec2006/grid_dl/parameter_sweep_dl_grid.csv`](../ramulator/results/spec2006/grid_dl/parameter_sweep_dl_grid.csv).
 5. **CPU Benchmark Suites (`SPEC CPU2006` + `SPEC CPU2026` vs. `SPEC CPU2017`):** We evaluate a 16-core `SPEC CPU2006` mix (plus `Low`/`Medium`/`High` intensity tiers) and all **26 `SPEC CPU2026` (`cpu2026-1.0.1`) rate (`*_r`)** benchmarks partitioned across two 16-core mixes (traces collected with Intel Pin 3.30 using L3-filtered memory access tracing), rather than `SPEC CPU2017`.
 6. **Address Translation & Bit Ordering:** Memory uses deterministic `translation = Random` (`srand(0)`, `4 KB` physical pages -> `0` address overflows across all 16 cores) paired with `RoBaRaCoCh` bit ordering (`addr_map_fix = on`, splitting each `64 B` cache line into two `32 B` `BL16` bursts).
