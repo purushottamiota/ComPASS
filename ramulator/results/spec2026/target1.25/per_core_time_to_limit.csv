@@ -79,22 +79,6 @@ Mix,Core,Policy,Key,Time_To_Limit_CPU_Cycles,Baseline_CPU_Cycles,Core_IPC,Core_S
 0,13,Throughput Balancer (AT-BLC),atblc,2456582,1189783,0.8141,51.57
 0,14,Throughput Balancer (AT-BLC),atblc,20530418,3570301,0.0974,82.61
 0,15,Throughput Balancer (AT-BLC),atblc,841420,603177,2.3769,28.31
-0,0,Elastic Balancer (E-BLC),eblc,500000,500000,4.0000,0.00
-0,1,Elastic Balancer (E-BLC),eblc,709959,572972,2.8171,19.30
-0,2,Elastic Balancer (E-BLC),eblc,539727,504744,3.7056,6.48
-0,3,Elastic Balancer (E-BLC),eblc,744547,589612,2.6862,20.81
-0,4,Elastic Balancer (E-BLC),eblc,1759154,989159,1.1369,43.77
-0,5,Elastic Balancer (E-BLC),eblc,1752415,986626,1.1413,43.70
-0,6,Elastic Balancer (E-BLC),eblc,706343,559513,2.8315,20.79
-0,7,Elastic Balancer (E-BLC),eblc,15659946,3167147,0.1277,79.78
-0,8,Elastic Balancer (E-BLC),eblc,1132091,705403,1.7666,37.69
-0,9,Elastic Balancer (E-BLC),eblc,1755887,972380,1.1390,44.62
-0,10,Elastic Balancer (E-BLC),eblc,563047,526239,3.5521,6.54
-0,11,Elastic Balancer (E-BLC),eblc,1011582,615208,1.9771,39.18
-0,12,Elastic Balancer (E-BLC),eblc,2371281,1257558,0.8434,46.97
-0,13,Elastic Balancer (E-BLC),eblc,2456582,1189783,0.8141,51.57
-0,14,Elastic Balancer (E-BLC),eblc,20530418,3570301,0.0974,82.61
-0,15,Elastic Balancer (E-BLC),eblc,841420,603177,2.3769,28.31
 1,0,Baseline (Host Standalone),baseline,618757,618757,3.2323,0.00
 1,1,Baseline (Host Standalone),baseline,505752,505752,3.9545,0.00
 1,2,Baseline (Host Standalone),baseline,500608,500608,3.9951,0.00
@@ -120,7 +104,7 @@ Mix,Core,Policy,Key,Time_To_Limit_CPU_Cycles,Baseline_CPU_Cycles,Core_IPC,Core_S
 1,6,FR-FCFS (Shared Queue 50%),frfcfs,2335755,1041223,0.8563,55.42
 1,7,FR-FCFS (Shared Queue 50%),frfcfs,683620,566372,2.9256,17.15
 1,8,FR-FCFS (Shared Queue 50%),frfcfs,885724,658763,2.2580,25.62
-1,9,FR-FCFS (Shared Queue 50%),frfcfs,11512085,2443946,0.1737,78.77
+1,9,FR-FCFS (Shared Queue 50%),frfcfs,11516258,2443946,0.1737,78.78
 1,10,FR-FCFS (Shared Queue 50%),frfcfs,500000,500000,4.0000,0.00
 1,11,FR-FCFS (Shared Queue 50%),frfcfs,512108,503645,3.9054,1.65
 1,12,FR-FCFS (Shared Queue 50%),frfcfs,1465412,893902,1.3648,39.00
@@ -175,19 +159,3 @@ Mix,Core,Policy,Key,Time_To_Limit_CPU_Cycles,Baseline_CPU_Cycles,Core_IPC,Core_S
 1,13,Throughput Balancer (AT-BLC),atblc,1002516,665044,1.9950,33.66
 1,14,Throughput Balancer (AT-BLC),atblc,547235,517723,3.6547,5.39
 1,15,Throughput Balancer (AT-BLC),atblc,1919210,1031607,1.0421,46.25
-1,0,Elastic Balancer (E-BLC),eblc,863150,618757,2.3171,28.31
-1,1,Elastic Balancer (E-BLC),eblc,512928,505752,3.8992,1.40
-1,2,Elastic Balancer (E-BLC),eblc,505239,500608,3.9585,0.92
-1,3,Elastic Balancer (E-BLC),eblc,1286163,790073,1.5550,38.57
-1,4,Elastic Balancer (E-BLC),eblc,502332,501257,3.9814,0.21
-1,5,Elastic Balancer (E-BLC),eblc,1143002,714447,1.7498,37.49
-1,6,Elastic Balancer (E-BLC),eblc,2489308,1041223,0.8034,58.17
-1,7,Elastic Balancer (E-BLC),eblc,697756,566372,2.8663,18.83
-1,8,Elastic Balancer (E-BLC),eblc,899453,658763,2.2236,26.76
-1,9,Elastic Balancer (E-BLC),eblc,13550287,2443946,0.1476,81.96
-1,10,Elastic Balancer (E-BLC),eblc,500000,500000,4.0000,0.00
-1,11,Elastic Balancer (E-BLC),eblc,522932,503645,3.8246,3.69
-1,12,Elastic Balancer (E-BLC),eblc,1542432,893902,1.2967,42.05
-1,13,Elastic Balancer (E-BLC),eblc,1002516,665044,1.9950,33.66
-1,14,Elastic Balancer (E-BLC),eblc,547235,517723,3.6547,5.39
-1,15,Elastic Balancer (E-BLC),eblc,1919210,1031607,1.0421,46.25

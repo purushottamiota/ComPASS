@@ -1,5 +1,5 @@
 Target_Multiplier,PIM_Target_Ticks,Effective_PIM_Duty_Pct,Feasible_Policies_GE_99pct,Best_Section3_Slowdown_At_IsoQoS,FRFCFS_QoS_Pct,Batch_QoS_Pct,STBLC_QoS_Pct,ATBLC_QoS_Pct,ATBLC_Slowdown_Pct
-2.15x,1505219,38.6%,atblc=12.54% (100.0%); eblc=12.64% (100.0%),atblc (12.54%),72.73,83.33,33.33,100.00,12.54
-1.75x,1225178,47.4%,atblc=16.09% (100.0%); eblc=15.94% (100.0%),atblc (16.09%),16.67,10.53,7.69,100.00,16.09
-1.50x,1050153,55.3%,atblc=21.26% (100.0%); eblc=21.26% (100.0%),atblc (21.26%),0.00,0.00,0.00,100.00,21.26
-1.25x,875128,66.4%,None (all policies < 99% system QoS; infeasible floor),INFEASIBLE (<99% for all),0.00,0.00,0.00,0.00,22.99
+2.15x,1505219,38.6%,atblc=12.54% (100.0%),atblc (12.54%),72.73,83.33,33.33,100.00,12.54
+1.75x,1225178,47.4%,atblc=16.09% (100.0%),atblc (16.09%),15.79,10.53,14.29,100.00,16.09
+1.50x,1050153,55.3%,atblc=21.26% (100.0%),atblc (21.26%),0.00,0.00,0.00,100.00,21.26
+1.25x,875128,66.4%,"None (all policies < 99% fixed-schedule QoS under P=64, N_min=16)",INFEASIBLE @ P=64 (<99% for all),0.00,0.00,0.00,0.00,22.99

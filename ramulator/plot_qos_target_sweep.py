@@ -32,8 +32,8 @@ POLICIES = [
     ('frfcfs', 'FR-FCFS (50% Cap)', '#E74C3C', 'o', '--'),
     ('batch',  'Batch (PAR-BS, 50%)', '#9B59B6', 's', '-.'),
     ('stblc',  'ST-BLC (N=64, P=64)', '#E67E22', '^', ':'),
-    ('atblc',  'AT-BLC (Adaptive)',   '#2980B9', 'D', '-'),
-    ('eblc',   'E-BLC (Sec.4 Stub)',  '#27AE60', 'P', '--'),
+    ('atblc',  'AT-BLC (Adaptive)',     '#2980B9', 'D', '-'),
+    ('eblc',   'E-BLC (Lending Only)',  '#27AE60', 'P', '--'),
 ]
 
 
@@ -90,6 +90,9 @@ def main():
                 'Steady_Over_Target': r['Steady_Over_Target'],
                 'Worst_Job_Over_Target': r['Worst_Job_Over_Target'],
                 'P95_Job_Over_Target': r['P95_Job_Over_Target'],
+                'PerJob_QoS_Pct': r.get('PerJob_QoS_Pct', r['Jobs_Meeting_QoS_Pct']),
+                'PerJob_Worst_Over_Target': r.get('PerJob_Worst_Over_Target', r['Worst_Job_Over_Target']),
+                'Unfinished_Expired_Jobs': r.get('Unfinished_Expired_Jobs', '0'),
                 'Jobs_Meeting_QoS_Pct': r['Jobs_Meeting_QoS_Pct'],
                 'Ch_Jobs_Meeting_QoS_Pct': ch_qos if ch_qos not in (None, '') else 'N/A',
                 'Iso_QoS_Feasible_99pct': feasible,
@@ -106,12 +109,12 @@ def main():
         if feasible_list:
             others = "; ".join(f"{pk}={sdv:.2f}% ({qosv:.1f}%)" for sdv, _, pk, qosv, _ in feasible_list)
         else:
-            others = "None (all policies < 99% system QoS; infeasible floor)"
+            others = "None (all policies < 99% fixed-schedule QoS under P=64, N_min=16)"
         if sec3_feasible:
             best_sd, _, best_k, _, _ = min(sec3_feasible, key=lambda x: x[0])
             status = f"{best_k} ({best_sd:.2f}%)"
         else:
-            status = "INFEASIBLE (<99% for all)"
+            status = "INFEASIBLE @ P=64 (<99% for all)"
         iso_rows.append({
             'Target_Multiplier': f"{mult:.2f}x",
             'PIM_Target_Ticks': tgt_ticks,
@@ -143,7 +146,7 @@ def main():
     plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.2))
     fig.suptitle(
-        'SPEC CPU2026 QoS Target Sweep (2.40 GHz / 3:4, System-Level Completed Jobs)\n'
+        'SPEC CPU2026 QoS Target Sweep (2.40 GHz / 3:4, Fixed-Schedule System QoS w/ Expired Tail Misses)\n'
         'Tighter T Shortens Release Period (T / 0.83) and Raises PIM Duty Cycle (38.6% -> 66.4%)',
         fontsize=12, fontweight='bold'
     )
@@ -153,9 +156,11 @@ def main():
     x_labels = [f"{m:.2f}x\n({(0.83 / m) * 100.0:.1f}% duty)" for m in xs_mult]
 
     # Panel (a): System-Level Jobs_Meeting_QoS_Pct vs Target Multiplier
-    ax1.axvspan(2.5, 3.4, color='#FADBD8', alpha=0.45, label='Infeasible Floor (1.25x)')
+    ax1.axvspan(2.5, 3.4, color='#FADBD8', alpha=0.45, label='Infeasible @ P=64, N_min=16 (1.25x)')
     ax1.axhline(99.0, color='#7F8C8D', linestyle='--', linewidth=1.3, label='99% Iso-QoS Threshold')
     for k, label, color, marker, ls in POLICIES:
+        if not by_pol[k]:
+            continue
         ys = [x[2] for x in by_pol[k]]
         ax1.plot(x_pos, ys, marker=marker, linestyle=ls, color=color, linewidth=2.1, markersize=7, label=label)
     ax1.set_xticks(x_pos)
@@ -167,8 +172,10 @@ def main():
     ax1.legend(loc='lower left', fontsize=8, frameon=True)
 
     # Panel (b): Host Slowdown (%) vs Target Multiplier (filled = QoS >= 99%, hollow = QoS < 99%)
-    ax2.axvspan(2.5, 3.4, color='#FADBD8', alpha=0.45, label='Infeasible Floor (All < 99% QoS)')
+    ax2.axvspan(2.5, 3.4, color='#FADBD8', alpha=0.45, label='Infeasible @ P=64 (All < 99% QoS)')
     for k, label, color, marker, ls in POLICIES:
+        if not by_pol[k]:
+            continue
         ys = [x[3] for x in by_pol[k]]
         feas = [x[4] for x in by_pol[k]]
         ax2.plot(x_pos, ys, linestyle=ls, color=color, linewidth=1.8, alpha=0.85, label=label)
@@ -203,7 +210,7 @@ def main():
         "",
         "All sweep points verify `PIM-Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`) and `addr_overflow_requests == 0` under `2.40 GHz / 3:4` (`translation = Random`, `srand(0)`).",
         "",
-        "> **Release-Period & Duty-Cycle Caveat:** Under `pim_duty_cycle = 0.83`, the periodic job release interval is `period = round(T / 0.83)`. Tightening `T` from `2.15x` (`1,505,219` ticks) down to `1.75x` (`1,225,178`), `1.50x` (`1,050,153`), and `1.25x` (`875,128`) simultaneously raises the effective PIM active time share (`PIM-Only / period = 0.83 / multiplier`) from **`38.6% -> 47.4% -> 55.3% -> 66.4%`**. Therefore, higher host slowdown at tighter targets reflects **both** increased PIM duty pressure and tighter scheduling quotas; `1.25x` (`66.4%` duty, `AT-BLC` clamped at `N_min = 16` bursts/turn with `Worst = 1.175x`) represents the physical infeasibility floor under channel-wide DQ-occupying `PIM-ACT`.",
+        "> **Release-Period & Fixed-Schedule Caveat:** Under `pim_duty_cycle = 0.83`, the fixed periodic release interval is `period = round(T / 0.83)`. Tightening `T` from `2.15x` (`1,505,219` ticks) down to `1.75x` (`1,225,178`), `1.50x` (`1,050,153`), and `1.25x` (`875,128`) raises effective PIM duty (`0.83 / multiplier`) from **`38.6% -> 47.4% -> 55.3% -> 66.4%`**. Deadlines are measured against fixed nominal releases (`s0 + j * period`), counting expired unfinished tail jobs (`s0 + j * period + T <= sim_end`) as misses (`6.43x` on `FR-FCFS` and `5.49x` on `ST-BLC` at `1.25x` due to queue slippage). Under ComPASS's fixed **`P = 64` (1 LPDDR5 row) and `N_min = 16`**, `1.25x` exceeds `AT-BLC`'s capacity ceiling (`Worst = 1.175x`), whereas relaxing the row-boundary yield condition to `P = 128` (2 PIM rows/turn) can reach `846K` (`< 875K`).",
         "",
         "## System-Level QoS & Slowdown Summary",
         "",

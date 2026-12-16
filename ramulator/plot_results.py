@@ -81,7 +81,7 @@ def generate_plots(output_dir=None):
         'batch': 'Batch\n(PAR-BS)',
         'stblc': 'ST-BLC\n(Throughput)',
         'atblc': 'AT-BLC\n(Adaptive)',
-        'eblc': 'E-BLC\n(Elastic)',
+        'eblc': 'E-BLC\n(Lending)',
     }
     color_map = {
         'baseline': '#7F8C8D',
@@ -303,7 +303,8 @@ def generate_plots(output_dir=None):
         return cyc_l, nv_l
 
     at_cyc, at_n = _load_tl('atblc_N_timeline_ch0.csv')
-    eb_cyc, eb_n = _load_tl('eblc_N_timeline_ch0.csv')
+    has_eblc_row = any(d['Key'] == 'eblc' for d in data)
+    eb_cyc, eb_n = _load_tl('eblc_N_timeline_ch0.csv') if has_eblc_row else ([], [])
     if at_cyc or eb_cyc:
         plt.figure(figsize=(9, 4.5))
         if at_cyc:

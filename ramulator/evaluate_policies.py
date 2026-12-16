@@ -61,6 +61,8 @@ def read_cfg_clock(cfg_path):
     channels = 4
     ranks = 2
     host_line_bursts = 2
+    pim_duty_cycle = 0.83
+    pim_streaming = True
     if os.path.exists(cfg_path):
         with open(cfg_path, 'r') as f:
             for line in f:
@@ -83,6 +85,10 @@ def read_cfg_clock(cfg_path):
                     ranks = int(v)
                 elif k == 'host_line_bursts':
                     host_line_bursts = max(1, int(v))
+                elif k == 'pim_duty_cycle':
+                    pim_duty_cycle = max(0.01, min(1.0, float(v)))
+                elif k == 'pim_streaming':
+                    pim_streaming = (v.lower() in ('on', 'true', '1'))
     sp = SPEED_SPECS.get(speed, SPEED_SPECS['LPDDR5_6400'])
     og = ORG_SPECS.get(org, ORG_SPECS['LPDDR5_8Gb_x16'])
     tck_ns = sp['tck_ns']
@@ -104,6 +110,8 @@ def read_cfg_clock(cfg_path):
         'wck_mhz': sp['wck_mhz'],
         'peak_bw_gbps': peak_bw_gbps,
         'host_line_bursts': host_line_bursts,
+        'pim_duty_cycle': pim_duty_cycle,
+        'pim_streaming': pim_streaming,
     }
 
 
@@ -130,7 +138,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -184,6 +192,9 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif eblc_qos is not None and (sline.startswith('eblc_qos =') or sline.startswith('eblc_qos=')):
             new_lines.append(f" eblc_qos = {eblc_qos}")
             seen.add('eblc_qos')
+        elif expected_limit_insts is not None and (sline.startswith('expected_limit_insts =') or sline.startswith('expected_limit_insts=')):
+            new_lines.append(f" expected_limit_insts = {int(expected_limit_insts)}")
+            seen.add('expected_limit_insts')
         elif eblc_prea_look is not None and (sline.startswith('eblc_prea_look =') or sline.startswith('eblc_prea_look=')):
             new_lines.append(f" eblc_prea_look = {eblc_prea_look}")
             seen.add('eblc_prea_look')
@@ -222,6 +233,8 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" eblc_qos = {eblc_qos}")
     if eblc_prea_look is not None and 'eblc_prea_look' not in seen:
         new_lines.append(f" eblc_prea_look = {eblc_prea_look}")
+    if expected_limit_insts is not None and 'expected_limit_insts' not in seen:
+        new_lines.append(f" expected_limit_insts = {int(expected_limit_insts)}")
 
     with open(out_cfg_path, 'w') as f:
         f.write('\n'.join(new_lines) + '\n')
@@ -293,57 +306,119 @@ def _calc_percentile(sorted_vals, pct=95.0):
     return float(sorted_vals[lo]) + (float(sorted_vals[hi]) - float(sorted_vals[lo])) * frac
 
 
-def _read_pim_job_logs(job_log_paths, num_channels):
+def _read_pim_job_logs(job_log_paths, num_channels, target_time=0, pim_duty_cycle=0.83, dram_cycles=0, pim_streaming=True):
     if not job_log_paths or len(job_log_paths) < num_channels:
         return None
     per_ch_jobs = []
+    per_ch_unfin = []
     ch_durs = []
+    ch_sched_durs = []
+    has_ext_cols = False
+    period = int(round(float(target_time) / float(pim_duty_cycle))) if (pim_streaming and target_time > 0 and pim_duty_cycle > 0.0) else 0
     for p in job_log_paths[:num_channels]:
         if not p or not os.path.exists(p):
             return None
         ch_map = {}
+        ch_u = {}
         try:
             with open(p, 'r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
+                fieldnames = set(reader.fieldnames or [])
+                has_ext = {'completed', 'sched_start', 'end_clk', 'sched_dur'}.issubset(fieldnames)
+                has_ext_cols = has_ext_cols or has_ext
                 for row in reader:
                     j_id = int(row['job'])
                     s_clk = int(row['start_clk'])
                     dur = int(row['dur'])
-                    ch_map[j_id] = (s_clk, dur)
-                    ch_durs.append(dur)
+                    if has_ext:
+                        comp = int(row['completed']) == 1
+                        sc_s = int(row['sched_start'])
+                        e_clk = int(row['end_clk'])
+                        sc_d = int(row['sched_dur'])
+                        if comp:
+                            ch_map[j_id] = (s_clk, dur, sc_s, e_clk, sc_d)
+                            ch_durs.append(dur)
+                            ch_sched_durs.append(sc_d)
+                        else:
+                            ch_u[j_id] = (s_clk, sc_s, e_clk, sc_d)
+                            ch_sched_durs.append(sc_d)
+                    else:
+                        ch_map[j_id] = (s_clk, dur, s_clk, s_clk + dur, dur)
+                        ch_durs.append(dur)
         except Exception:
             return None
-        if not ch_map:
+        if not ch_map and not ch_u:
             return None
         per_ch_jobs.append(ch_map)
-    common_jobs = sorted(set.intersection(*(set(m.keys()) for m in per_ch_jobs)))
-    if not common_jobs:
-        return None
-    sys_jobs = [
-        (j_id, max(m[j_id][0] + m[j_id][1] for m in per_ch_jobs) - min(m[j_id][0] for m in per_ch_jobs))
-        for j_id in common_jobs
-    ]
-    return sys_jobs, ch_durs
+        per_ch_unfin.append(ch_u)
+
+    common_jobs = sorted(set.intersection(*(set(m.keys()) for m in per_ch_jobs))) if all(per_ch_jobs) else []
+    s0 = min((m[0][2] if has_ext_cols else m[0][0]) for m in per_ch_jobs if 0 in m) if any(0 in m for m in per_ch_jobs) else 1
+    sim_end = (s0 - 1) + dram_cycles if dram_cycles > 0 else max((m[j][3] for m in per_ch_jobs for j in m), default=s0)
+
+    sys_sched_entries = []
+    exec_job_durs = []
+    if common_jobs:
+        for j_id in common_jobs:
+            min_act_s = min(m[j_id][0] for m in per_ch_jobs)
+            max_end = max(m[j_id][3] for m in per_ch_jobs)
+            exec_dur = max(0, max_end - min_act_s)
+            sched_s = min(m[j_id][2] for m in per_ch_jobs) if has_ext_cols else (s0 + j_id * period if period > 0 else min_act_s)
+            sched_dur = max(0, max_end - sched_s)
+            exec_job_durs.append((j_id, exec_dur))
+            sys_sched_entries.append((j_id, exec_dur, sched_dur, True))
+
+    if not has_ext_cols:
+        ch_sched_durs = []
+        for ch_map in per_ch_jobs:
+            ch_s0 = ch_map[0][0] if 0 in ch_map else s0
+            for j_id, (s_clk, dur, _, e_clk, _) in ch_map.items():
+                sc_s = ch_s0 + j_id * period if period > 0 else s_clk
+                ch_sched_durs.append(max(0, e_clk - sc_s))
+
+    next_j = (max(common_jobs) + 1) if common_jobs else 0
+    if pim_streaming and period > 0 and target_time > 0 and sim_end > s0:
+        unfin_ids = sorted(set().union(*(set(u.keys()) for u in per_ch_unfin)))
+        if unfin_ids:
+            for j_id in unfin_ids:
+                if j_id < next_j:
+                    continue
+                sc_s = s0 + j_id * period
+                e_clk = max([u[j_id][2] for u in per_ch_unfin if j_id in u] + [m[j_id][3] for m in per_ch_jobs if j_id in m] + [sim_end])
+                sc_d = max(0, e_clk - sc_s)
+                sys_sched_entries.append((j_id, None, sc_d, False))
+        else:
+            j_id = next_j
+            while True:
+                sc_s = s0 + j_id * period
+                if sc_s + target_time <= sim_end:
+                    sc_d = max(0, sim_end - sc_s)
+                    sys_sched_entries.append((j_id, None, sc_d, False))
+                    ch_sched_durs.extend([sc_d] * num_channels)
+                    j_id += 1
+                else:
+                    break
+    return sys_sched_entries, exec_job_durs, ch_sched_durs
 
 
-def _format_missing_jobs(job_durs, target_time, num_mixes=1):
-    # job_durs: list of (mix_idx, job_idx, dur)
+def _format_missing_jobs(sched_entries, target_time, num_mixes=1):
+    # sched_entries: list of (mix_idx, job_idx, sched_dur, completed)
     if target_time <= 0:
         return "none"
     by_mix = {}
-    for m_idx, j_idx, d in job_durs:
-        if d > target_time:
-            by_mix.setdefault(m_idx, []).append(j_idx)
+    for m_idx, j_idx, sd, comp in sched_entries:
+        if (not comp) or sd > target_time:
+            by_mix.setdefault(m_idx, []).append(f"{j_idx}" if comp else f"{j_idx}*")
     if not by_mix:
         return "none"
     parts = []
     for m_idx in sorted(by_mix.keys()):
-        jlist = ",".join(str(x) for x in sorted(by_mix[m_idx]))
-        parts.append(f"mix{m_idx}:sys[{jlist}]")
+        jlist = ",".join(sorted(by_mix[m_idx], key=lambda x: int(x.rstrip('*'))))
+        parts.append(f"mix{m_idx}:sched[{jlist}]")
     return "; ".join(parts)
 
 
-def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns=None, pim_only_completion=None, pim_work=65536, host_line_bursts=2, job_log_paths=None):
+def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns=None, pim_only_completion=None, pim_work=65536, host_line_bursts=2, job_log_paths=None, pim_duty_cycle=0.83, pim_streaming=True):
     cpu_cycles = stats.get('ramulator.cpu_cycles', 1)
     dram_cycles = stats.get('ramulator.dram_cycles', 1)
     dram_capacity = int(stats.get('ramulator.dram_capacity', 0))
@@ -393,6 +468,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
 
     job_wins = {}
     win_completed_jobs = []
+    win_raw_completed = []
     for j in range(16):
         js = stats.get(f'ramulator.win_job_start_dcyc_{j}', 0)
         je = stats.get(f'ramulator.win_job_end_dcyc_{j}', 0)
@@ -400,6 +476,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         jc = stats.get(f'ramulator.win_job_cpu_cycles_{j}', 0)
         if je > js:
             win_completed_jobs.append((j, je - js))
+            win_raw_completed.append((j, js, je, je - js))
         if je > js and jc > 0:
             job_wins[j] = {'start': js, 'end': je, 'insts': ji, 'cpu_cycles': jc}
 
@@ -677,37 +754,76 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_preas_per_job = ((total_preas + total_pim_row_preas) / frac_jobs) if frac_jobs > 0 else 0.0
     pim_missed_jobs = max(ch_missed_jobs) if ch_missed_jobs else 0
     all_pim_completed = bool(ch_completed) and all(c == 1 for c in ch_completed)
+    log_parsed = _read_pim_job_logs(
+        job_log_paths, num_channels, target_time=target_time,
+        pim_duty_cycle=pim_duty_cycle, dram_cycles=dram_cycles, pim_streaming=pim_streaming,
+    )
+    if log_parsed is not None:
+        sched_job_entries, completed_job_durs, ch_sched_durs = log_parsed
+    else:
+        sched_job_entries = []
+        completed_job_durs = win_completed_jobs
+        ch_sched_durs = []
+        if win_raw_completed or (pim_reqs > 0 and pim_streaming and target_time > 0):
+            s0_w = win_raw_completed[0][1] if win_raw_completed else 1
+            period_w = int(round(float(target_time) / float(pim_duty_cycle))) if (pim_streaming and target_time > 0 and pim_duty_cycle > 0.0) else 0
+            for j_id, js, je, ex_d in win_raw_completed:
+                sc_s = (s0_w + j_id * period_w) if period_w > 0 else js
+                sched_job_entries.append((j_id, ex_d, max(0, je - sc_s), True))
+            if period_w > 0 and target_time > 0 and pim_reqs > 0:
+                next_j = (max(j_id for j_id, _, _, _ in win_raw_completed) + 1) if win_raw_completed else 0
+                j_id = next_j
+                while True:
+                    sc_s = s0_w + j_id * period_w
+                    if sc_s + target_time <= dram_cycles:
+                        sched_job_entries.append((j_id, None, max(0, dram_cycles - sc_s), False))
+                        j_id += 1
+                    else:
+                        break
+
+    sched_steady_vals = [sd for j_id, _, sd, _ in sched_job_entries if j_id >= 1]
+    if sched_steady_vals:
+        pim_steady_ticks = int(round(sum(sched_steady_vals) / float(len(sched_steady_vals))))
+    elif sched_job_entries:
+        pim_steady_ticks = int(round(sum(sd for _, _, sd, _ in sched_job_entries) / float(len(sched_job_entries))))
+
+    worst_job_ticks = max((sd for _, _, sd, _ in sched_job_entries), default=(pim_max_job_ticks if pim_max_job_ticks > 0 else pim_completion))
+    if sched_job_entries:
+        pim_max_job_ticks = worst_job_ticks
+
     eff_target_num = pim_max_job_ticks if pim_max_job_ticks > 0 else pim_completion
     completion_over_target = (eff_target_num / float(target_time)) if target_time > 0 else 0.0
     steady_over_target = (pim_steady_ticks / float(target_time)) if target_time > 0 else 0.0
     job0_over_target = (pim_completion / float(target_time)) if target_time > 0 else 0.0
-    log_parsed = _read_pim_job_logs(job_log_paths, num_channels)
-    if log_parsed is not None:
-        completed_job_durs, ch_completed_durs = log_parsed
-    else:
-        completed_job_durs = win_completed_jobs
-        ch_completed_durs = []
     ch_jobs_meeting_qos_pct = (
-        (100.0 * sum(1 for d in ch_completed_durs if target_time > 0 and d <= target_time) / float(len(ch_completed_durs)))
-        if ch_completed_durs else None
+        (100.0 * sum(1 for d in ch_sched_durs if target_time > 0 and d <= target_time) / float(len(ch_sched_durs)))
+        if ch_sched_durs else None
     )
     jobs_completed_count = len(completed_job_durs)
-    jobs_met_qos = sum(1 for _, d in completed_job_durs if target_time > 0 and d <= target_time)
+    sched_total_count = len(sched_job_entries)
+    unfinished_expired_count = sum(1 for _, _, _, comp in sched_job_entries if not comp)
+    jobs_met_qos = sum(1 for _, _, sd, comp in sched_job_entries if comp and target_time > 0 and sd <= target_time)
     jobs_meeting_qos_pct = (
-        (100.0 * jobs_met_qos / float(jobs_completed_count))
-        if jobs_completed_count > 0
+        (100.0 * jobs_met_qos / float(sched_total_count))
+        if sched_total_count > 0
         else (100.0 if (all_pim_completed and (eff_target_num <= target_time) and pim_missed_jobs == 0) else 0.0)
     )
-    missing_job_indices_list = [(j, d) for j, d in completed_job_durs if target_time > 0 and d > target_time]
-    worst_job_ticks = max((d for _, d in completed_job_durs), default=eff_target_num)
+    perjob_met_qos = sum(1 for _, d in completed_job_durs if target_time > 0 and d <= target_time)
+    perjob_qos_pct = (
+        (100.0 * perjob_met_qos / float(jobs_completed_count))
+        if jobs_completed_count > 0 else jobs_meeting_qos_pct
+    )
+    perjob_worst_ticks = max((d for _, d in completed_job_durs), default=pim_completion)
+    perjob_worst_over_target = (perjob_worst_ticks / float(target_time)) if target_time > 0 else 0.0
+    missing_job_indices_list = [(j, sd, comp) for j, _, sd, comp in sched_job_entries if (not comp) or (target_time > 0 and sd > target_time)]
     worst_job_over_target = (worst_job_ticks / float(target_time)) if target_time > 0 else 0.0
     job_ratios = (
-        sorted((d / float(target_time)) for _, d in completed_job_durs)
-        if (completed_job_durs and target_time > 0)
+        sorted((sd / float(target_time)) for _, _, sd, _ in sched_job_entries)
+        if (sched_job_entries and target_time > 0)
         else ([eff_target_num / float(target_time)] if (eff_target_num > 0 and target_time > 0) else [])
     )
     p95_job_over_target = _calc_percentile(job_ratios, 95.0)
-    deadline_miss = (not all_pim_completed) or (worst_job_over_target > 1.0) or (eff_target_num > target_time) or (pim_missed_jobs > 0)
+    deadline_miss = (not all_pim_completed) or (worst_job_over_target > 1.0) or (eff_target_num > target_time) or (pim_missed_jobs > 0) or (unfinished_expired_count > 0)
     eff_slow_num = pim_steady_ticks if pim_steady_ticks > 0 else pim_completion
     pim_slowdown = (
         (eff_slow_num / float(pim_only_completion))
@@ -792,11 +908,16 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'steady_over_target': steady_over_target,
         'job0_over_target': job0_over_target,
         'completed_job_durs': completed_job_durs,
-        'ch_completed_durs': ch_completed_durs,
+        'sched_job_entries': sched_job_entries,
+        'ch_sched_durs': ch_sched_durs,
         'ch_jobs_meeting_qos_pct': ch_jobs_meeting_qos_pct,
         'jobs_completed_count': jobs_completed_count,
+        'sched_total_count': sched_total_count,
+        'unfinished_expired_count': unfinished_expired_count,
         'jobs_met_qos': jobs_met_qos,
         'jobs_meeting_qos_pct': jobs_meeting_qos_pct,
+        'perjob_qos_pct': perjob_qos_pct,
+        'perjob_worst_over_target': perjob_worst_over_target,
         'missing_job_indices_list': missing_job_indices_list,
         'worst_job_over_target': worst_job_over_target,
         'p95_job_over_target': p95_job_over_target,
@@ -887,11 +1008,16 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             steady_over_target = 0.0
             job0_over_target = 0.0
             completed_job_durs = []
-            ch_completed_durs = []
+            sched_job_entries = []
+            ch_sched_durs = []
             ch_jobs_meeting_qos_pct = None
             jobs_completed_count = 0
+            sched_total_count = 0
+            unfinished_expired_count = 0
             jobs_met_qos = 0
             jobs_meeting_qos_pct = 0.0
+            perjob_qos_pct = 0.0
+            perjob_worst_over_target = 0.0
             missing_job_indices_list = []
             worst_job_over_target = 0.0
             p95_job_over_target = 0.0
@@ -975,11 +1101,16 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             steady_over_target = m['steady_over_target']
             job0_over_target = m['job0_over_target']
             completed_job_durs = m['completed_job_durs']
-            ch_completed_durs = m['ch_completed_durs']
+            sched_job_entries = m['sched_job_entries']
+            ch_sched_durs = m['ch_sched_durs']
             ch_jobs_meeting_qos_pct = m['ch_jobs_meeting_qos_pct']
             jobs_completed_count = m['jobs_completed_count']
+            sched_total_count = m['sched_total_count']
+            unfinished_expired_count = m['unfinished_expired_count']
             jobs_met_qos = m['jobs_met_qos']
             jobs_meeting_qos_pct = m['jobs_meeting_qos_pct']
+            perjob_qos_pct = m['perjob_qos_pct']
+            perjob_worst_over_target = m['perjob_worst_over_target']
             missing_job_indices_list = m['missing_job_indices_list']
             worst_job_over_target = m['worst_job_over_target']
             p95_job_over_target = m['p95_job_over_target']
@@ -1050,11 +1181,16 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'steady_over_target': steady_over_target,
             'job0_over_target': job0_over_target,
             'completed_job_durs': completed_job_durs,
-            'ch_completed_durs': ch_completed_durs,
+            'sched_job_entries': sched_job_entries,
+            'ch_sched_durs': ch_sched_durs,
             'ch_jobs_meeting_qos_pct': ch_jobs_meeting_qos_pct,
             'jobs_completed_count': jobs_completed_count,
+            'sched_total_count': sched_total_count,
+            'unfinished_expired_count': unfinished_expired_count,
             'jobs_met_qos': m['jobs_met_qos'],
             'jobs_meeting_qos_pct': m['jobs_meeting_qos_pct'],
+            'perjob_qos_pct': perjob_qos_pct,
+            'perjob_worst_over_target': perjob_worst_over_target,
             'missing_job_indices_list': m['missing_job_indices_list'],
             'worst_job_over_target': m['worst_job_over_target'],
             'p95_job_over_target': m['p95_job_over_target'],
@@ -1103,8 +1239,10 @@ def main():
     parser.add_argument('--mem-tick', type=int, default=None, help='Override mem_tick (e.g. 1 for 3.2 GHz sensitivity)')
     parser.add_argument('--pim-readq-cap', type=float, default=None, help='Override default FR-FCFS/BATCH PIM readq share cap (default: 0.50)')
     parser.add_argument('--include-sharedq-100', action='store_true', help='Also run 100%% shared readq variants (frfcfs_100pct, batch_100pct)')
+    parser.add_argument('--include-eblc', action='store_true', help='Also include E-BLC (Lending Only / future extensions) in evaluation tables and CSVs')
     parser.add_argument('--eblc-parity-check', action='store_true', help='Run E-BLC (all flags off) on Mix 0 and verify byte-level parity with AT-BLC')
     parser.add_argument('--mix', choices=['all', 'high', 'medium', 'low'], default='all', help='SPEC2006 host-intensity mix subset (default: all)')
+    parser.add_argument('--expected-insts', type=int, default=None, help='Override expected_limit_insts per core (default: 8,000,000 for --mix low, 2,000,000 otherwise)')
     parser.add_argument('--reparse', action='store_true', help='Regenerate tables/CSVs from existing .stats files in results_dir without running simulations')
     args = parser.parse_args()
 
@@ -1260,8 +1398,10 @@ def main():
             'policy': 'AT_BLC',
             'work': pim_work
         },
-        {
-            'name': 'Elastic Balancer (E-BLC)',
+    ]
+    if args.include_eblc:
+        experiments.append({
+            'name': 'E-BLC (Lending Only)',
             'key': 'eblc',
             'pim': True,
             'policy': 'E_BLC',
@@ -1270,8 +1410,7 @@ def main():
             'eblc_blp': 'off',
             'eblc_qos': 'off',
             'eblc_prea_look': 'off',
-        },
-    ]
+        })
     if args.include_sharedq_100:
         experiments.insert(2, {
             'name': 'FR-FCFS (Shared Queue 100%)',
@@ -1289,6 +1428,11 @@ def main():
             'work': pim_work,
             'pim_readq_cap': 1.0,
         })
+
+    eff_expected_insts = args.expected_insts
+    if eff_expected_insts is None and args.suite == 'spec2006' and args.mix == 'low':
+        eff_expected_insts = 8000000
+        print("[MIX-LOW] Setting expected_limit_insts=8,000,000 so low-intensity co-run executes >= 3 PIM jobs.")
 
     # PIM-only reference run with near-idle host trace (or load existing stats under --reparse)
     pim_only_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_pim_only.cfg")
@@ -1335,6 +1479,8 @@ def main():
         tck_ns=pim_only_clk['tck_ns'],
         pim_work=pim_work,
         host_line_bursts=pim_only_clk.get('host_line_bursts', 2),
+        pim_duty_cycle=pim_only_clk.get('pim_duty_cycle', 0.83),
+        pim_streaming=pim_only_clk.get('pim_streaming', True),
     )
     pim_only_completion = pim_only_metrics['pim_completion']
     if args.target_time is None and pim_only_completion > 0:
@@ -1396,6 +1542,7 @@ def main():
                     cpu_tick=args.cpu_tick, mem_tick=args.mem_tick,
                     eblc_lending=exp.get('eblc_lending'), eblc_blp=exp.get('eblc_blp'),
                     eblc_qos=exp.get('eblc_qos'), eblc_prea_look=exp.get('eblc_prea_look'),
+                    expected_limit_insts=eff_expected_insts,
                 )
                 run_clk = read_cfg_clock(cfg_file)
                 print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={key}")
@@ -1455,6 +1602,8 @@ def main():
                 pim_work=exp['work'] if exp['work'] > 0 else pim_work,
                 host_line_bursts=run_clk.get('host_line_bursts', 2),
                 job_log_paths=job_log_paths if len(job_log_paths) == run_clk['channels'] else None,
+                pim_duty_cycle=run_clk.get('pim_duty_cycle', 0.83),
+                pim_streaming=run_clk.get('pim_streaming', True),
             )
             print(
                 f"[ADDR-CHECK] exp={key}: addr_overflow_requests={metrics['addr_overflow_requests']}, "
@@ -1521,8 +1670,11 @@ def main():
                 ),
                 'Worst_Job_Over_Target': f"{r['worst_job_over_target']:.4f}" if k != 'baseline' else "0.0000",
                 'P95_Job_Over_Target': f"{r['p95_job_over_target']:.4f}" if k != 'baseline' else "0.0000",
+                'PerJob_QoS_Pct': f"{r['perjob_qos_pct']:.2f}" if k != 'baseline' else "0.00",
+                'PerJob_Worst_Over_Target': f"{r['perjob_worst_over_target']:.4f}" if k != 'baseline' else "0.0000",
+                'Unfinished_Expired_Jobs': r['unfinished_expired_count'] if k != 'baseline' else 0,
                 'Missing_Job_Indices': (
-                    f"mix{m_idx}:sys[" + ",".join(str(j) for j, _ in r['missing_job_indices_list']) + "]"
+                    f"mix{m_idx}:sched[" + ",".join(f"{j}" if comp else f"{j}*" for j, _, comp in r['missing_job_indices_list']) + "]"
                     if r['missing_job_indices_list'] else "none"
                 ) if k != 'baseline' else "none",
                 'Addr_Overflow_Reqs': r['addr_overflow_requests'],
@@ -1556,6 +1708,7 @@ def main():
                 pim_work=pim_work, target_time=target_time, blc_lambda=0.01,
                 cpu_tick=args.cpu_tick, mem_tick=args.mem_tick,
                 eblc_lending='off', eblc_blp='off', eblc_qos='off', eblc_prea_look='off',
+                expected_limit_insts=eff_expected_insts,
             )
             p_ret = subprocess.run([exec_bin, p_cfg, "--mode=cpu", "--stats", p_stats] + mixes[0],
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
@@ -1568,6 +1721,8 @@ def main():
             num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns'],
             pim_only_completion=pim_only_completion, pim_work=pim_work,
             host_line_bursts=base_clk.get('host_line_bursts', 2),
+            pim_duty_cycle=base_clk.get('pim_duty_cycle', 0.83),
+            pim_streaming=base_clk.get('pim_streaming', True),
         )
         check_fields = [
             ('cpu_cycles', at_m['cpu_cycles'], eb_m['cpu_cycles']),
@@ -1709,6 +1864,9 @@ def main():
             steady_tgt_val = 0.0
             steady_tgt_str = "N/A"
             jobs_qos_pct = 0.0
+            perjob_qos_pct = 0.0
+            perjob_worst_tgt_val = 0.0
+            unfinished_exp_total = 0
             ch_jobs_qos_pct = None
             jobs_qos_str = "N/A"
             worst_job_tgt_val = 0.0
@@ -1770,34 +1928,48 @@ def main():
             serial_gain_flag = (per_job_extra_cyc < float(pim_only_completion)) if (frac_jobs > 0 and pim_only_completion) else False
             miss_count = sum(1 for c in all_mix_comps if c[key]['deadline_miss'])
             miss_val = miss_count > 0
-            pooled_jobs = [
-                (m_idx, j_id, dur)
+            pooled_sched = [
+                (m_idx, j_id, sd, comp)
                 for m_idx, c in enumerate(all_mix_comps)
-                for (j_id, dur) in c[key].get('completed_job_durs', [])
+                for (j_id, _, sd, comp) in c[key].get('sched_job_entries', [])
             ]
-            if pooled_jobs and target_time > 0:
-                met_cnt = sum(1 for _, _, dur in pooled_jobs if dur <= target_time)
-                jobs_qos_pct = 100.0 * met_cnt / float(len(pooled_jobs))
-                worst_job_tgt_val = max(dur for _, _, dur in pooled_jobs) / float(target_time)
-                p95_job_tgt_val = _calc_percentile(sorted(dur / float(target_time) for _, _, dur in pooled_jobs), 95.0)
-                missing_jobs_str = _format_missing_jobs(pooled_jobs, target_time, len(all_mix_comps))
-                jobs_ex_j0 = [x for x in pooled_jobs if x[1] >= 1]
-                j0_list = [x for x in pooled_jobs if x[1] == 0]
+            pooled_exec = [
+                (m_idx, j_id, d)
+                for m_idx, c in enumerate(all_mix_comps)
+                for (j_id, d) in c[key].get('completed_job_durs', [])
+            ]
+            perjob_qos_pct = (
+                (100.0 * sum(1 for _, _, d in pooled_exec if d <= target_time) / float(len(pooled_exec)))
+                if (pooled_exec and target_time > 0) else 0.0
+            )
+            perjob_worst_tgt_val = (max(d for _, _, d in pooled_exec) / float(target_time)) if (pooled_exec and target_time > 0) else comp_tgt_val
+            unfinished_exp_total = sum(1 for _, _, _, comp in pooled_sched if not comp)
+            if pooled_sched and target_time > 0:
+                met_cnt = sum(1 for _, _, sd, comp in pooled_sched if comp and sd <= target_time)
+                jobs_qos_pct = 100.0 * met_cnt / float(len(pooled_sched))
+                worst_job_tgt_val = max(sd for _, _, sd, _ in pooled_sched) / float(target_time)
+                p95_job_tgt_val = _calc_percentile(sorted(sd / float(target_time) for _, _, sd, _ in pooled_sched), 95.0)
+                missing_jobs_str = _format_missing_jobs(pooled_sched, target_time, len(all_mix_comps))
+                jobs_ex_j0 = [x for x in pooled_sched if x[1] >= 1]
+                j0_list = [x for x in pooled_sched if x[1] == 0]
                 if jobs_ex_j0:
-                    met_ex_j0 = sum(1 for _, _, dur in jobs_ex_j0 if dur <= target_time)
+                    met_ex_j0 = sum(1 for _, _, sd, comp in jobs_ex_j0 if comp and sd <= target_time)
                     pct_ex_j0 = 100.0 * met_ex_j0 / float(len(jobs_ex_j0))
                 else:
                     pct_ex_j0 = jobs_qos_pct
                 j0_note = ""
-                if j0_list and jobs_ex_j0 and (abs(pct_ex_j0 - jobs_qos_pct) > 1e-6 or any(d > target_time for _, _, d in j0_list) != (met_cnt < len(pooled_jobs))):
-                    j0_ratios = ",".join(f"m{m}:{d / float(target_time):.3f}x" for m, _, d in j0_list)
+                if j0_list and jobs_ex_j0 and (abs(pct_ex_j0 - jobs_qos_pct) > 1e-6 or any((not comp) or sd > target_time for _, _, sd, comp in j0_list) != (met_cnt < len(pooled_sched))):
+                    j0_ratios = ",".join(f"m{m}:{sd / float(target_time):.3f}x" for m, _, sd, _ in j0_list)
                     j0_note = f", ex_J0={pct_ex_j0:.2f}% (J0={j0_ratios})"
                 miss_detail = ""
-                missed_entries = [(m, j, d) for m, j, d in pooled_jobs if d > target_time]
+                missed_entries = [(m, j, sd, comp) for m, j, sd, comp in pooled_sched if (not comp) or sd > target_time]
                 if missed_entries:
-                    miss_detail = " [" + ", ".join(f"m{m}:j{j}={d}({d / float(target_time):.3f}x)" for m, j, d in missed_entries) + "]"
+                    miss_detail = " [" + ", ".join(
+                        f"m{m}:j{j}{'*' if not comp else ''}={sd}({sd / float(target_time):.3f}x)"
+                        for m, j, sd, comp in missed_entries
+                    ) + "]"
                 pooled_ch_durs = [
-                    d for c in all_mix_comps for d in c[key].get('ch_completed_durs', [])
+                    d for c in all_mix_comps for d in c[key].get('ch_sched_durs', [])
                 ]
                 ch_jobs_qos_pct = (
                     (100.0 * sum(1 for d in pooled_ch_durs if d <= target_time) / float(len(pooled_ch_durs)))
@@ -1805,8 +1977,9 @@ def main():
                 )
                 ch_qos_note = f", ch_qos={ch_jobs_qos_pct:.2f}%" if ch_jobs_qos_pct is not None else ""
                 qos_diag_lines.append(
-                    f"  [QoS-JOB-DIAG] {key:<7} | completed={len(pooled_jobs):2d}, met={met_cnt:2d}/{len(pooled_jobs):2d} ({jobs_qos_pct:6.2f}%{j0_note}{ch_qos_note}) | "
-                    f"worst={worst_job_tgt_val:.3f}x, p95={p95_job_tgt_val:.3f}x | missed={missing_jobs_str}{miss_detail}"
+                    f"  [QoS-JOB-DIAG] {key:<7} | sched_total={len(pooled_sched):2d} (done={len(pooled_exec):2d}, unfin_exp={unfinished_exp_total:2d}), "
+                    f"met={met_cnt:2d}/{len(pooled_sched):2d} ({jobs_qos_pct:6.2f}%{j0_note}{ch_qos_note}; per_job={perjob_qos_pct:6.2f}%@{perjob_worst_tgt_val:.3f}x) | "
+                    f"worst_sched={worst_job_tgt_val:.3f}x, p95_sched={p95_job_tgt_val:.3f}x | missed={missing_jobs_str}{miss_detail}"
                 )
             else:
                 jobs_qos_pct = 0.0 if miss_val else 100.0
@@ -1889,6 +2062,9 @@ def main():
             ),
             'Worst_Job_Over_Target': f"{worst_job_tgt_val:.4f}" if key != 'baseline' else "0.0000",
             'P95_Job_Over_Target': f"{p95_job_tgt_val:.4f}" if key != 'baseline' else "0.0000",
+            'PerJob_QoS_Pct': f"{perjob_qos_pct:.2f}" if key != 'baseline' else "0.00",
+            'PerJob_Worst_Over_Target': f"{perjob_worst_tgt_val:.4f}" if key != 'baseline' else "0.0000",
+            'Unfinished_Expired_Jobs': unfinished_exp_total if key != 'baseline' else 0,
             'Missing_Job_Indices': missing_jobs_str if key != 'baseline' else "none",
             'Addr_Overflow_Reqs': max_overflow_pol,
             'Rank_CV_Pct': f"{rank_cv_pol:.2f}",
@@ -1969,7 +2145,8 @@ def main():
             'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs',
             'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Target_Ticks',
             'Completion_Over_Target', 'Steady_Over_Target',
-            'Jobs_Meeting_QoS_Pct', 'Ch_Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target', 'P95_Job_Over_Target', 'Missing_Job_Indices',
+            'Jobs_Meeting_QoS_Pct', 'Ch_Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target', 'P95_Job_Over_Target',
+            'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
             'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
             'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
@@ -2038,7 +2215,8 @@ def main():
                 'Mean_Host_Turn_Bursts', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
                 'PIM_Start_Ticks', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
                 'Completion_Over_Target', 'Steady_Over_Target',
-                'Jobs_Meeting_QoS_Pct', 'Ch_Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target', 'P95_Job_Over_Target', 'Missing_Job_Indices',
+                'Jobs_Meeting_QoS_Pct', 'Ch_Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target', 'P95_Job_Over_Target',
+                'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
                 'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
                 'PIM_Only_Ticks', 'PIM_Slowdown', 'Total_Cycles', 'Total_DRAM_Cycles', 'Deadline_Miss'
             ])

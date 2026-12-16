@@ -112,25 +112,34 @@ def run_single_point(task):
         n_limit=n_val, p_limit=p_val, blc_step=b_step, blc_lambda=b_lam
     )
 
-    cmd = [exec_bin, cfg_path, "--mode=cpu", "--stats", stats_path,
-           "--n-limit", str(n_val), "--p-limit", str(p_val),
-           "--blc-step", str(b_step), "--blc-lambda", str(b_lam)] + traces
-    ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=work_cwd)
-    if ret.returncode != 0:
-        return (pol, n_val, p_val, b_step, b_lam, None, ret.stdout)
+    task_cwd = tempfile.mkdtemp(prefix=f"swp_{pol}_N{n_val}_P{p_val}_")
+    try:
+        os.makedirs(os.path.join(task_cwd, "results"), exist_ok=True)
+        cmd = [exec_bin, cfg_path, "--mode=cpu", "--stats", stats_path,
+               "--n-limit", str(n_val), "--p-limit", str(p_val),
+               "--blc-step", str(b_step), "--blc-lambda", str(b_lam)] + traces
+        ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=task_cwd)
+        if ret.returncode != 0:
+            return (pol, n_val, p_val, b_step, b_lam, None, ret.stdout)
 
-    stats = parse_stats(stats_path)
-    run_clk = read_cfg_clock(cfg_path)
-    m = analyze_run(
-        stats,
-        target_time=target_time,
-        num_cores=len(traces),
-        num_channels=run_clk['channels'],
-        tck_ns=run_clk['tck_ns'],
-        pim_only_completion=pim_only_completion,
-        pim_work=pim_work,
-        host_line_bursts=run_clk.get('host_line_bursts', 2),
-    )
+        stats = parse_stats(stats_path)
+        run_clk = read_cfg_clock(cfg_path)
+        job_log_paths = [os.path.join(task_cwd, "results", f"pim_jobs_ch{c}.csv") for c in range(run_clk['channels'])]
+        m = analyze_run(
+            stats,
+            target_time=target_time,
+            num_cores=len(traces),
+            num_channels=run_clk['channels'],
+            tck_ns=run_clk['tck_ns'],
+            pim_only_completion=pim_only_completion,
+            pim_work=pim_work,
+            host_line_bursts=run_clk.get('host_line_bursts', 2),
+            job_log_paths=job_log_paths,
+            pim_duty_cycle=run_clk.get('pim_duty_cycle', 0.83),
+            pim_streaming=run_clk.get('pim_streaming', True),
+        )
+    finally:
+        shutil.rmtree(task_cwd, ignore_errors=True)
 
     row = {
         'Policy': pol,
@@ -167,6 +176,12 @@ def run_single_point(task):
         'PIM_Target_Ticks': target_time,
         'Completion_Over_Target': f"{m['completion_over_target']:.4f}",
         'Steady_Over_Target': f"{m['steady_over_target']:.4f}",
+        'Jobs_Meeting_QoS_Pct': f"{m['jobs_meeting_qos_pct']:.1f}",
+        'Worst_Job_Over_Target': f"{m['worst_job_over_target']:.4f}",
+        'P95_Job_Over_Target': f"{m['p95_job_over_target']:.4f}",
+        'Unfinished_Expired_Jobs': m['unfinished_expired_count'],
+        'PerJob_QoS_Pct': f"{m['perjob_qos_pct']:.1f}",
+        'PerJob_Worst_Over_Target': f"{m['perjob_worst_over_target']:.4f}",
         'Deadline_Miss': m['deadline_miss'],
         'PIM_Slowdown': f"{m['pim_slowdown']:.4f}" if m['pim_slowdown'] is not None else "N/A",
         'Cycles': m['cpu_cycles'],
@@ -415,7 +430,9 @@ def run_parameter_sweeps():
             'PIM_BW_GBps', 'Active_PIM_BW_GBps', 'Host_Lat_ns', 'PIM_Exec_Lat_ns', 'ACTs_Per_Host_Line',
             'PREA_Count', 'Mode_PREAs_Per_Job', 'Mean_Host_Turn_Bursts', 'Mean_PIM_Turn_Reqs',
             'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks', 'Steady_Over_Target',
-            'Completion_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles'
+            'Completion_Over_Target', 'Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target',
+            'P95_Job_Over_Target', 'Unfinished_Expired_Jobs', 'PerJob_QoS_Pct',
+            'PerJob_Worst_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles'
         ]
         csv_dl = os.path.join(results_dir, 'parameter_sweep_dl_grid.csv')
         with open(csv_dl, 'w', newline='') as f:
@@ -464,7 +481,9 @@ def run_parameter_sweeps():
         'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
         'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
         'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
-        'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles', 'Host_Reqs', 'PIM_Reqs'
+        'Completion_Over_Target', 'Steady_Over_Target', 'Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target',
+        'P95_Job_Over_Target', 'Unfinished_Expired_Jobs', 'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target',
+        'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles', 'Host_Reqs', 'PIM_Reqs'
     ]
     # Save full 2D sweep CSV
     csv_2d = os.path.join(results_dir, 'parameter_sweep_2d_np.csv')
@@ -482,7 +501,9 @@ def run_parameter_sweeps():
         'PREA_Count', 'PIM_Row_PREAs', 'Refresh_PREAs', 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'PREA_Stall_Cycles',
         'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
         'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
-        'Completion_Over_Target', 'Steady_Over_Target', 'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles'
+        'Completion_Over_Target', 'Steady_Over_Target', 'Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target',
+        'P95_Job_Over_Target', 'Unfinished_Expired_Jobs', 'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target',
+        'Deadline_Miss', 'PIM_Slowdown', 'Cycles', 'DRAM_Cycles'
     ]
     slice_1d = [{k: r[k] for k in fields_1d} for r in sweep_results if int(r['P']) == p_fixed]
     csv_1d = os.path.join(results_dir, 'parameter_sweep_np_ratio.csv')

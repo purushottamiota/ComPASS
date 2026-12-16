@@ -344,6 +344,8 @@ public:
     long pim_job_work_generated = 0;
     long pim_job_work_issued = 0;
     long pim_job_start_clk = -1;
+    long pim_job_first_sched_clk = -1;
+    long pim_job_sched_start_clk = -1;
     long prev_epoch_clk = -1;
     long prev_epoch_pim_issued = 0;
     long next_pim_job_release_clk = 0;
@@ -371,8 +373,10 @@ public:
         double slack;
     };
     vector<TimelineSample> N_timeline;
-    vector<array<long, 3>> pim_job_log;
+    // {job_id, completed(1/0), actual_start_clk, actual_dur, sched_start_clk, end_clk, sched_dur}
+    vector<array<long, 7>> pim_job_log;
     int eblc_elastic_quota = 0;
+    int turn_lent_consumed = 0;
     int turn_base_N = 64;
     int cur_host_turn_bursts = 0;
     int cur_host_turn_lines = 0;
@@ -441,7 +445,7 @@ public:
     // Single host-quota decision entry point (E-BLC QoS plugs in here later)
     int compute_host_turn_quota() const {
         int lent = (policy_type == PolicyType::E_BLC && eblc_lending) ? eblc_elastic_quota : 0;
-        return N_limit + lent;
+        return min(N_max, N_limit + lent);
     }
 
     int compute_turn_boundary_lend() const {
@@ -1407,26 +1411,53 @@ public:
               n_out.close();
           }
       }
+      if (pim_enabled && pim_t0 >= 0) {
+          long period = (pim_streaming && pim_duty_cycle > 0.0 && target_time_T > 0)
+              ? (long)llround((double)target_time_T / pim_duty_cycle)
+              : 0L;
+          long next_j = (long)pim_jobs_done.value();
+          if (pim_streaming && period > 0 && pim_job_first_sched_clk >= 0) {
+              for (long j = next_j; ; ++j) {
+                  long s_sched = pim_job_first_sched_clk + j * period;
+                  if (target_time_T > 0 && s_sched + target_time_T <= clk) {
+                      long a_start = (j == next_j && !pim_job_paused) ? pim_job_start_clk : -1L;
+                      long a_dur = (a_start >= 0) ? max(0L, clk - a_start) : -1L;
+                      long s_dur = max(0L, clk - s_sched);
+                      if (s_dur > max_job_ticks_val) {
+                          max_job_ticks_val = s_dur;
+                          pim_max_job_ticks = max_job_ticks_val;
+                      }
+                      ++pim_missed_jobs;
+                      pim_job_log.push_back({ j, 0L, a_start, a_dur, s_sched, clk, s_dur });
+                  } else {
+                      break;
+                  }
+              }
+          } else if (pim_job_work_completed > 0) {
+              long cur_start = (pim_job_start_clk >= 0) ? pim_job_start_clk : pim_t0;
+              long cur_sched = (pim_job_sched_start_clk >= 0) ? pim_job_sched_start_clk : cur_start;
+              long elapsed_cur = max(0L, clk - cur_sched);
+              if (target_time_T > 0 && elapsed_cur > target_time_T) {
+                  if (elapsed_cur > max_job_ticks_val) {
+                      max_job_ticks_val = elapsed_cur;
+                      pim_max_job_ticks = max_job_ticks_val;
+                  }
+                  ++pim_missed_jobs;
+                  pim_job_log.push_back({ next_j, 0L, cur_start, max(0L, clk - cur_start), cur_sched, clk, elapsed_cur });
+              }
+          }
+      }
       if (!pim_job_log.empty()) {
           string jname = "results/pim_jobs_ch" + to_string(channel->id) + ".csv";
           ofstream j_out(jname);
           if (j_out.is_open()) {
-              j_out << "job,start_clk,dur\n";
+              j_out << "job,completed,start_clk,dur,sched_start,end_clk,sched_dur\n";
               for (const auto& entry : pim_job_log) {
-                  j_out << entry[0] << "," << entry[1] << "," << entry[2] << "\n";
+                  j_out << entry[0] << "," << entry[1] << "," << entry[2] << ","
+                        << entry[3] << "," << entry[4] << "," << entry[5] << ","
+                        << entry[6] << "\n";
               }
               j_out.close();
-          }
-      }
-      if (pim_enabled && pim_t0 >= 0 && pim_job_work_completed > 0) {
-          long cur_start = (pim_job_start_clk >= 0) ? pim_job_start_clk : pim_t0;
-          long elapsed_cur = max(0L, clk - cur_start);
-          if (elapsed_cur > max_job_ticks_val) {
-              max_job_ticks_val = elapsed_cur;
-              pim_max_job_ticks = max_job_ticks_val;
-          }
-          if (target_time_T > 0 && elapsed_cur > target_time_T) {
-              ++pim_missed_jobs;
           }
       }
       if (pim_enabled && !pim_win_channel_captured) {
@@ -1487,17 +1518,19 @@ public:
         if (pim_job_work_completed >= total_pim_work) {
             long job_start = (pim_job_start_clk >= 0) ? pim_job_start_clk : pim_t0;
             long job_dur = (job_start >= 0) ? max(0L, clk - job_start) : 0L;
-            if (job_dur > max_job_ticks_val) {
-                max_job_ticks_val = job_dur;
+            long sched_start = (pim_job_sched_start_clk >= 0) ? pim_job_sched_start_clk : job_start;
+            long sched_dur = (sched_start >= 0) ? max(0L, clk - sched_start) : job_dur;
+            if (sched_dur > max_job_ticks_val) {
+                max_job_ticks_val = sched_dur;
                 pim_max_job_ticks = max_job_ticks_val;
             }
-            if (target_time_T > 0 && job_dur > target_time_T) {
+            if (target_time_T > 0 && sched_dur > target_time_T) {
                 ++pim_missed_jobs;
             }
             if (pim_jobs_done.value() == 0) {
-                pim_steady_mean_ticks = job_dur;
+                pim_steady_mean_ticks = sched_dur;
             } else {
-                pim_steady_ticks_sum += job_dur;
+                pim_steady_ticks_sum += sched_dur;
                 pim_steady_jobs_cnt++;
                 pim_steady_mean_ticks = pim_steady_ticks_sum / pim_steady_jobs_cnt;
             }
@@ -1514,7 +1547,7 @@ public:
                     pim_win_done_dram_cycles = clk - post_warmup_start_clk;
                 }
             }
-            pim_job_log.push_back({ (long)pim_jobs_done.value(), job_start, job_dur });
+            pim_job_log.push_back({ (long)pim_jobs_done.value(), 1L, job_start, job_dur, sched_start, clk, sched_dur });
             ++pim_jobs_done;
             pim_job_work_completed = 0;
             pim_job_work_issued = 0;
@@ -1522,7 +1555,9 @@ public:
                 long period = (pim_duty_cycle > 0.0 && target_time_T > 0)
                     ? (long)llround((double)target_time_T / pim_duty_cycle)
                     : 0L;
-                next_pim_job_release_clk = (period > 0) ? max(clk, job_start + period) : clk;
+                long next_sched_start = (period > 0) ? (sched_start + period) : clk;
+                next_pim_job_release_clk = (period > 0) ? max(clk, next_sched_start) : clk;
+                pim_job_sched_start_clk = next_sched_start;
                 if (next_pim_job_release_clk > clk) {
                     pim_job_paused = true;
                     if (tb_pim_turn) record_pim_turn_end();
@@ -1565,6 +1600,7 @@ public:
             consecutive_pim = 0;
             consecutive_host = 0;
             eblc_elastic_quota = 0;
+            turn_lent_consumed = 0;
             turn_base_N = N_limit;
             epoch_host_served = 0;
             epoch_host_budget = 0;
@@ -1573,6 +1609,8 @@ public:
             pim_job_work_generated = 0;
             pim_job_work_issued = 0;
             pim_job_start_clk = clk;
+            pim_job_first_sched_clk = clk;
+            pim_job_sched_start_clk = clk;
             last_ref_epoch = clk;
             prev_epoch_clk = clk;
             prev_epoch_pim_issued = 0;
@@ -1614,6 +1652,7 @@ public:
                 consecutive_pim = 0;
                 consecutive_host = 0;
                 eblc_elastic_quota = 0;
+                turn_lent_consumed = 0;
                 if (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC) {
                     bool any_host_started = !turn_started_host_lines.empty();
                     if (!any_host_started) {
@@ -1994,6 +2033,7 @@ public:
                     tb_pim_turn = false;
                     consecutive_host = 0;
                     eblc_elastic_quota = 0;
+                    turn_lent_consumed = 0;
                     turn_base_N = N_limit;
                     turn_started_host_lines.clear();
                 } else if (tb_pim_turn) {
@@ -2011,6 +2051,7 @@ public:
                         tb_pim_turn = false;
                         consecutive_host = 0;
                         turn_base_N = N_limit;
+                        turn_lent_consumed = 0;
                         turn_started_host_lines.clear();
                         if (enable_lending) {
                             eblc_elastic_quota = compute_turn_boundary_lend();
@@ -2031,6 +2072,7 @@ public:
                         consecutive_pim = 0;
                         epoch_host_budget += host_quota_now;
                         eblc_elastic_quota = 0;
+                        turn_lent_consumed = 0;
                         turn_started_host_lines.clear();
                     } else if (consecutive_host >= host_quota_now && !host_started) {
                         if (enable_lending && last_epoch_delta > blc_lambda && host_quota_now < N_max && has_ready_same_mode_hit(hostq)) {
@@ -2044,6 +2086,7 @@ public:
                             consecutive_pim = 0;
                             epoch_host_budget += host_quota_now;
                             eblc_elastic_quota = 0;
+                            turn_lent_consumed = 0;
                             turn_started_host_lines.clear();
                         }
                     }
@@ -2324,8 +2367,10 @@ public:
                     cur_host_turn_bursts++;
                     if (!req->is_line_first_half) cur_host_turn_lines++;
                     if (policy_type == PolicyType::E_BLC && eblc_lending &&
-                        eblc_elastic_quota > 0 && consecutive_host > turn_base_N) {
+                        eblc_elastic_quota > 0 && consecutive_host > N_limit &&
+                        turn_lent_consumed < eblc_elastic_quota) {
                         eblc_lent_consumed_bursts++;
+                        turn_lent_consumed++;
                     }
                 }
             }
