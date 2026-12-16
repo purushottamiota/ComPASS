@@ -1,0 +1,583 @@
+#!/usr/bin/env python3
+"""
+Automated Verification, DRAM-Constraint Audit, Attribution Waterfall & Formal
+Statistical Hypothesis Testing for Section 4 E-BLC Rank/Bank-Level Parallelism (BLP).
+
+Reads raw .stats, compass_evaluation_metrics.csv, per_core_time_to_limit.csv,
+per_benchmark_ipc.csv, per_channel_breakdown.csv, *_N_timeline*.csv, and
+*_pim_jobs*.csv directly under ramulator/results/section4_eblc/blp_study/ and
+frozen baseline directories, generating:
+  - results/section4_eblc/blp_study/blp_verification_report.md
+  - results/section4_eblc/blp_study/blp_hypothesis_tests.csv
+"""
+
+import csv
+import glob
+import math
+import os
+import random
+import statistics
+import subprocess
+import sys
+
+try:
+    from scipy import stats as scipy_stats
+    HAS_SCIPY = True
+except ImportError:
+    scipy_stats = None
+    HAS_SCIPY = False
+
+
+def parse_stats(path):
+    out = {}
+    cur_vec = None
+    with open(path, 'r', encoding='utf-8', errors='replace') as f:
+        for line in f:
+            s = line.strip()
+            if not s or s.startswith('#'):
+                continue
+            parts = s.split('#')[0].split()
+            if len(parts) < 2:
+                continue
+            k, v_str = parts[0], parts[1]
+            try:
+                v = float(v_str) if ('.' in v_str or 'e' in v_str.lower()) else int(v_str)
+            except ValueError:
+                v = v_str
+            if k.startswith('[') and cur_vec is not None:
+                out.setdefault(f"{cur_vec}_vec", []).append(v)
+            else:
+                out[k] = v
+                cur_vec = k
+    return out
+
+
+def read_summary_csv(path):
+    with open(path, 'r', encoding='utf-8') as f:
+        return {r['Key']: r for r in csv.DictReader(f)}
+
+
+def read_stats_channels(stats_paths):
+    """Aggregate stats across 1 or more mix .stats files (averaging mixes)."""
+    if not stats_paths:
+        return None
+    per_mix = []
+    for sp in stats_paths:
+        st = parse_stats(sp)
+        useless = sum(float(st.get(f'ramulator.useless_activates_{c}_core', 0)) for c in range(4))
+        ref_prea = sum(float(st.get(f'ramulator.refresh_prea_count_{c}', 0)) for c in range(4))
+        blp_ch = [int(st.get(f'ramulator.eblc_blp_bypasses_{c}', 0)) for c in range(4)]
+        pim_blp_ch = [int(st.get(f'ramulator.eblc_pim_blp_bypasses_{c}', 0)) for c in range(4)]
+        gr_ch = [int(st.get(f'ramulator.eblc_lent_granted_bursts_{c}', 0)) for c in range(4)]
+        co_ch = [int(st.get(f'ramulator.eblc_lent_consumed_bursts_{c}', 0)) for c in range(4)]
+        dram_cyc = float(st.get('ramulator.dram_cycles', 0))
+        cap_insts = sum(
+            float(st.get(f'ramulator.record_insts_core_{c}', st.get(f'ramulator.cpu_instructions_core_{c}', 0)))
+            for c in range(16)
+        )
+        # Note expected limit insts if record_insts not printed per core: check cpu_instructions sum
+        cpu_insts = sum(float(st.get(f'ramulator.cpu_instructions_core_{c}', 0)) for c in range(16))
+        per_mix.append({
+            'useless': useless,
+            'ref_prea': ref_prea,
+            'blp_ch': blp_ch,
+            'pim_blp_ch': pim_blp_ch,
+            'gr_ch': gr_ch,
+            'co_ch': co_ch,
+            'dram_cycles': dram_cyc,
+            'cpu_insts': cpu_insts,
+            'cap_insts': cap_insts,
+            'overflow': int(st.get('ramulator.addr_overflow_requests', -1)),
+        })
+    n = float(len(per_mix))
+    blp_min_ch = min(min(m['blp_ch']) for m in per_mix)
+    blp_max_ch = max(max(m['blp_ch']) for m in per_mix)
+    return {
+        'useless_activates': sum(m['useless'] for m in per_mix) / n,
+        'ref_prea': sum(m['ref_prea'] for m in per_mix) / n,
+        'blp_min_ch': blp_min_ch,
+        'blp_max_ch': blp_max_ch,
+        'blp_total': sum(sum(m['blp_ch']) for m in per_mix) / n,
+        'pim_blp_total': sum(sum(m['pim_blp_ch']) for m in per_mix) / n,
+        'gr_total': sum(sum(m['gr_ch']) for m in per_mix) / n,
+        'co_total': sum(sum(m['co_ch']) for m in per_mix) / n,
+        'all_channels_gt0': all(min(m['blp_ch']) > 0 for m in per_mix),
+        'dram_cycles': sum(m['dram_cycles'] for m in per_mix) / n,
+        'cap_insts': sum(m['cap_insts'] for m in per_mix) / n,
+        'overflow': max(m['overflow'] for m in per_mix),
+    }
+
+
+def read_timeline_stats(dir_path, prefix='eblc'):
+    if os.path.exists(os.path.join(dir_path, f"{prefix}_N_timeline_mix0_ch0.csv")):
+        files = sorted(glob.glob(os.path.join(dir_path, f"{prefix}_N_timeline_mix*_ch*.csv")))
+    else:
+        files = sorted(glob.glob(os.path.join(dir_path, f"{prefix}_N_timeline_ch*.csv")))
+    if not files:
+        return None
+    base_ns = []
+    utils = []
+    for fp in files:
+        with open(fp, 'r', encoding='utf-8') as f:
+            for r in csv.DictReader(f):
+                base_ns.append(int(r['base_N']))
+                utils.append(float(r['host_util']))
+    if not base_ns:
+        return None
+    gt1 = sum(1 for u in utils if u > 1.000001)
+    return {
+        'rows': len(base_ns),
+        'mean_base_N': statistics.mean(base_ns),
+        'mean_util': statistics.mean(utils),
+        'gt1_count': gt1,
+        'gt1_pct': 100.0 * gt1 / len(utils),
+    }
+
+
+def read_system_pim_jobs(dir_path, key, target_ticks):
+    """Reconstruct system-level sched_dur / target for completed jobs (0..J-1)."""
+    # Group files by mix tag cleanly
+    mix_tags = []
+    if glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_mix0_ch0.csv")):
+        m = 0
+        while glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_mix{m}_ch0.csv")):
+            mix_tags.append(f"_mix{m}")
+            m += 1
+    elif glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_ch0.csv")):
+        mix_tags.append("")
+
+    ratios = []
+    for mt in mix_tags:
+        per_ch = {}
+        for ch in range(4):
+            fp = os.path.join(dir_path, f"{key}_pim_jobs{mt}_ch{ch}.csv")
+            if not os.path.exists(fp):
+                continue
+            with open(fp, 'r', encoding='utf-8') as f:
+                for r in csv.DictReader(f):
+                    j = int(r['job'])
+                    comp = int(r['completed'])
+                    ss = int(r['sched_start'])
+                    ec = int(r['end_clk'])
+                    per_ch.setdefault(j, []).append((comp, ss, ec))
+        for j in sorted(per_ch.keys()):
+            entries = per_ch[j]
+            if len(entries) < 4:
+                continue
+            if all(c == 1 for c, _, _ in entries):
+                min_ss = min(ss for _, ss, _ in entries)
+                max_ec = max(ec for _, _, ec in entries)
+                ratios.append((max_ec - min_ss) / float(target_ticks))
+            else:
+                max_sd = max((ec - ss) for _, ss, ec in entries)
+                ratios.append(max_sd / float(target_ticks))
+    return ratios
+
+
+def load_paired_units(dir_path, key, is_spec2026=False):
+    """
+    Returns ordered dict {unit_id: (ipc, slowdown_pct)} cleanly:
+      - SPEC2006: per-core rows from per_core_time_to_limit.csv (n=16)
+      - SPEC2026: unique benchmarks from per_benchmark_ipc.csv (n=26)
+    """
+    if not is_spec2026:
+        p = os.path.join(dir_path, "per_core_time_to_limit.csv")
+        out = {}
+        with open(p, 'r', encoding='utf-8') as f:
+            for r in csv.DictReader(f):
+                if r['Key'] == key:
+                    cid = f"mix{r['Mix']}_core{int(r['Core']):02d}"
+                    out[cid] = (float(r['Core_IPC']), float(r['Core_Slowdown_Pct']))
+        return out
+    else:
+        p = os.path.join(dir_path, "per_benchmark_ipc.csv")
+        out = {}
+        with open(p, 'r', encoding='utf-8') as f:
+            for r in csv.DictReader(f):
+                b = r['Benchmark']
+                ipc = float(r[f"{key}_IPC"])
+                sd = float(r[f"{key}_Slowdown_Pct"])
+                out[b] = (ipc, sd)
+        return out
+
+
+def paired_tests(diffs, n_boot=10000, seed=42):
+    """
+    Returns statistical summary for paired differences `diffs`:
+    mean, sd, cohen_dz, t_p, wilcoxon_p, boot_ci_lo, boot_ci_hi, sign_neg, sign_n.
+    """
+    n = len(diffs)
+    mean_d = statistics.mean(diffs) if n else 0.0
+    sd_d = statistics.stdev(diffs) if n > 1 else 0.0
+    dz = (mean_d / sd_d) if sd_d > 0 else 0.0
+    if HAS_SCIPY and n >= 2:
+        nz = [x for x in diffs if abs(x) > 1e-12]
+        if nz:
+            _, w_p = scipy_stats.wilcoxon(nz, alternative='two-sided')
+        else:
+            w_p = 1.0
+        if sd_d > 0:
+            _, t_p = scipy_stats.ttest_1samp(diffs, 0.0)
+        else:
+            t_p = 1.0 if abs(mean_d) < 1e-12 else 0.0
+    else:
+        # Pure-Python fallback normal approx
+        se = (sd_d / math.sqrt(n)) if (n > 0 and sd_d > 0) else 1e-9
+        z = mean_d / se
+        t_p = math.erfc(abs(z) / math.sqrt(2.0))
+        w_p = t_p
+
+    rng = random.Random(seed)
+    boots = []
+    if n > 0:
+        for _ in range(n_boot):
+            samp = [diffs[rng.randrange(n)] for _ in range(n)]
+            boots.append(sum(samp) / n)
+        boots.sort()
+        ci_lo = boots[int(0.025 * n_boot)]
+        ci_hi = boots[int(0.975 * n_boot)]
+    else:
+        ci_lo = ci_hi = 0.0
+
+    improved_cnt = sum(1 for x in diffs if x < -1e-9)
+    return {
+        'n': n,
+        'mean': float(mean_d),
+        'sd': float(sd_d),
+        'dz': float(dz),
+        't_p': float(t_p),
+        'wilcoxon_p': float(w_p),
+        'ci_lo': float(ci_lo),
+        'ci_hi': float(ci_hi),
+        'improved_cnt': improved_cnt,
+    }
+
+
+def holm_bonferroni(pvals):
+    m = len(pvals)
+    indexed = sorted(enumerate(pvals), key=lambda x: x[1])
+    adj = [1.0] * m
+    prev_max = 0.0
+    for rank, (orig_i, p) in enumerate(indexed):
+        val = min(1.0, (m - rank) * p)
+        val = max(prev_max, val)
+        prev_max = val
+        adj[orig_i] = val
+    return adj
+
+
+def pick_stats_files(dir_path, key):
+    mix_files = sorted(glob.glob(os.path.join(dir_path, f"exp_{key}_mix*.stats")))
+    if mix_files:
+        return mix_files
+    single = os.path.join(dir_path, f"exp_{key}.stats")
+    return [single] if os.path.exists(single) else []
+
+
+def extract_row(dir_path, key):
+    csv_map = read_summary_csv(os.path.join(dir_path, "compass_evaluation_metrics.csv"))
+    r = csv_map[key]
+    st_agg = read_stats_channels(pick_stats_files(dir_path, key))
+    tl = read_timeline_stats(dir_path, prefix=('atblc' if key == 'atblc' else 'eblc')) if key in ('atblc', 'eblc') else None
+    return r, st_agg, tl
+
+
+def main():
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    study_dir = os.path.join(base_dir, "results", "section4_eblc", "blp_study")
+    regimes = [
+        ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False),
+        ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False),
+        ("spec2026_2.15", os.path.join(base_dir, "results", "spec2026", "target2.15"), True),
+        ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True),
+    ]
+
+    # Check git frozen diff cleanly
+    repo_root = os.path.dirname(base_dir)
+    gd = subprocess.run(
+        ["git", "-c", "core.autocrlf=true", "-c", "core.fileMode=false",
+         "diff", "--stat", "--", "ramulator/results/spec2006", "ramulator/results/spec2026"],
+        cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    frozen_clean = (gd.returncode == 0 and gd.stdout.strip() == "")
+
+    gate_rows = []
+    waterfall_lines = []
+    causal_lines = []
+    hyp_rows = []
+
+    # Collect p-values across 4 regimes for Holm-Bonferroni per hypothesis
+    h_raw = {'H1': [], 'H2': [], 'H3': [], 'H4_blp': [], 'H4_lend': [], 'H5': []}
+
+    for rname, frozen_dir, is_s26 in regimes:
+        s1_dir = os.path.join(study_dir, f"{rname}_blp_only")
+        s2_dir = os.path.join(study_dir, f"{rname}_blp_lend32")
+
+        at_ch_r, at_ch_st, at_ch_tl = extract_row(frozen_dir, 'atblc')
+        at_rk_r, at_rk_st, at_rk_tl = extract_row(s1_dir, 'atblc')
+        blp_r, blp_st, blp_tl = extract_row(s1_dir, 'eblc')
+        l32_r, l32_st, l32_tl = extract_row(s2_dir, 'eblc')
+
+        # --- LAYER 1: HARD GATES ---
+        pim_only_ok = all(int(x['PIM_Only_Ticks']) == 700102 for x in (at_ch_r, at_rk_r, blp_r, l32_r))
+        ovf_ok = all(int(x['Addr_Overflow_Reqs']) == 0 for x in (at_ch_r, at_rk_r, blp_r, l32_r))
+
+        # DRAM constraints: useless_activates ratio, refresh cadence (4 ch * 2 ranks = 8 ranks), exec latency, record_insts & CAS equivalence
+        usl_ok_blp = blp_st['useless_activates'] <= max(10.0, 2.0 * at_rk_st['useless_activates'])
+        usl_ok_l32 = l32_st['useless_activates'] <= max(10.0, 2.0 * at_rk_st['useless_activates'])
+        usl_ratio_blp = blp_st['useless_activates'] / max(1.0, at_rk_st['useless_activates'])
+        expected_ref_blp = 8.0 * blp_st['dram_cycles'] / 12480.0
+        ref_ratio_blp = blp_st['ref_prea'] / max(1.0, expected_ref_blp)
+        cap_insts_eq = (
+            abs(blp_st['cap_insts'] - at_rk_st['cap_insts']) < 1e-6 and
+            abs(l32_st['cap_insts'] - at_rk_st['cap_insts']) < 1e-6
+        )
+        # Note Host_CAS_Bursts equivalence: sum across channels in per_channel_breakdown.csv
+        def sum_cas_lines(dp, k):
+            tot_cas = 0
+            tot_lines = 0.0
+            with open(os.path.join(dp, "per_channel_breakdown.csv"), 'r') as f:
+                for row in csv.DictReader(f):
+                    if row['Key'] == k:
+                        tot_cas += int(row['Host_CAS_Bursts'])
+                        tot_lines += float(row['Host_Lines_64B'])
+            return tot_cas, tot_lines
+
+        cas_rk, _ = sum_cas_lines(s1_dir, 'atblc')
+        cas_blp, _ = sum_cas_lines(s1_dir, 'eblc')
+        cas_l32, _ = sum_cas_lines(s2_dir, 'eblc')
+        cas_diff_blp = abs(cas_blp - cas_rk) / max(1.0, float(cas_rk))
+        exec_lat_blp = float(blp_r['PIM_Exec_Lat_ns'])
+        exec_lat_rk = float(at_rk_r['PIM_Exec_Lat_ns'])
+        dram_ok = (usl_ok_blp and usl_ok_l32 and 0.45 <= ref_ratio_blp <= 1.05 and exec_lat_blp <= exec_lat_rk + 1.0 and cap_insts_eq and cas_diff_blp < 0.12)
+
+        # Counters gate
+        cons_ratio_l32 = (l32_st['co_total'] / l32_st['gr_total']) if l32_st['gr_total'] > 0 else 1.0
+        blp_gt1 = blp_tl['gt1_pct'] if blp_tl is not None else 999.0
+        l32_gt1 = l32_tl['gt1_pct'] if l32_tl is not None else 999.0
+        counters_ok = (
+            blp_st['all_channels_gt0'] and
+            l32_st['all_channels_gt0'] and
+            (0 <= l32_st['co_total'] <= l32_st['gr_total']) and
+            cons_ratio_l32 >= 0.90 and
+            blp_gt1 <= 0.15 and
+            l32_gt1 <= 0.15
+        )
+
+        # QoS gate
+        qos_ok = all(
+            abs(float(x['Jobs_Meeting_QoS_Pct']) - 100.0) < 1e-6 and float(x['Worst_Job_Over_Target']) <= 1.0
+            for x in (at_rk_r, blp_r, l32_r)
+        )
+
+        gate_rows.append({
+            'Regime': rname,
+            'GATE_FROZEN': 'PASS' if frozen_clean else 'FAIL',
+            'GATE_SAFETY': 'PASS' if (pim_only_ok and ovf_ok) else 'FAIL',
+            'GATE_DRAM': 'PASS' if dram_ok else f"FAIL(usl={usl_ratio_blp:.2f},ref={ref_ratio_blp:.2f},cap={cap_insts_eq},cas={cas_diff_blp:.3f})",
+            'GATE_COUNTERS': 'PASS' if counters_ok else f"FAIL(ch4={blp_st['all_channels_gt0']},util={cons_ratio_l32:.3f},blp_gt1={blp_gt1:.2f}%,gt1={l32_gt1:.2f}%)",
+            'GATE_QOS': 'PASS' if qos_ok else 'FAIL',
+            'BLP_ChMin_Max': f"{blp_st['blp_min_ch']}..{blp_st['blp_max_ch']}",
+            'PIM_BLP': int(round(blp_st['pim_blp_total'])),
+            'UslRatio': f"{usl_ratio_blp:.3f}",
+            'CasDiff': f"{cas_diff_blp*100:.2f}%",
+        })
+
+        # --- LAYER 2: WATERFALL & CAUSAL ---
+        variants = [
+            ("AT-BLC (ch)",   at_ch_r, at_ch_st, at_ch_tl, None),
+            ("AT-BLC (rank)", at_rk_r, at_rk_st, at_rk_tl, None),
+            ("E-BLC (BLP)",   blp_r,   blp_st,   blp_tl,   None),
+            ("E-BLC (BLP+L32)", l32_r, l32_st,   l32_tl,   None),
+        ]
+        s64_dir = os.path.join(study_dir, f"{rname}_blp_lend64")
+        if os.path.exists(s64_dir):
+            l64_r, l64_st, l64_tl = extract_row(s64_dir, 'eblc')
+            variants.append(("E-BLC (BLP+L64)", l64_r, l64_st, l64_tl, None))
+
+        sd_ch = float(at_ch_r['Host_Slowdown_Pct'])
+        sd_rk = float(at_rk_r['Host_Slowdown_Pct'])
+        sd_blp = float(blp_r['Host_Slowdown_Pct'])
+        sd_l32 = float(l32_r['Host_Slowdown_Pct'])
+        d_scope = sd_rk - sd_ch
+        d_blp = sd_blp - sd_rk
+        d_lend = sd_l32 - sd_blp
+
+        waterfall_lines.append(
+            f"| `{rname}` | `{at_ch_r['Host_IPC']}` (`{sd_ch:.2f}%`) | `{at_rk_r['Host_IPC']}` (`{sd_rk:.2f}%`) | "
+            f"`{blp_r['Host_IPC']}` (`{sd_blp:.2f}%`) | `{l32_r['Host_IPC']}` (`{sd_l32:.2f}%`) | "
+            f"`{d_scope:+.2f}` | `{d_blp:+.2f}` | `{d_lend:+.2f}` | `{sd_l32 - sd_ch:+.2f}` |"
+        )
+
+        for vname, vr, vst, vtl, _ in variants:
+            comb_bw = float(vr['Win_Host_BW_GBps']) + float(vr['Active_PIM_BW_GBps'])
+            mbn = f"{vtl['mean_base_N']:.2f}" if vtl else "N/A"
+            lent_str = f"{int(round(vst['co_total']))}/{int(round(vst['gr_total']))}" if vst['gr_total'] > 0 else "0/0"
+            byp_str = f"{int(round(vst['blp_total']))} ({vst['blp_min_ch']}..{vst['blp_max_ch']})" if vst['blp_total'] > 0 else "0"
+            causal_lines.append(
+                f"| `{rname}` | {vname} | `{vr['Host_Slowdown_Pct']}%` | `{vr['Harmonic_Speedup']}` | `{vr['Worst_Core_Slowdown_Pct']}%` | "
+                f"`{vr['Host_Lat_ns']}` | `{vr['ACTs_Per_Host_Line']}` | `{vr['Wasted_ACTs_Per_Switch']}` | `{vr['PREA_Commands']}` | "
+                f"`{vr['PREA_Stall_Cycles']}` | `{int(round(vst['useless_activates']))}` | `{byp_str}` | `{int(round(vst['pim_blp_total']))}` | "
+                f"`{lent_str}` | `{comb_bw:.2f}` | `{vr['PerJob_Extra_Cyc']}` | `{mbn}` | `{vr['Steady_Over_Target']}` | `{vr['Worst_Job_Over_Target']}` | `{vr['Jobs_Meeting_QoS_Pct']}%` |"
+            )
+
+        # --- LAYER 3: HYPOTHESIS TESTS H1..H5 ---
+        u_ch = load_paired_units(frozen_dir, 'atblc', is_spec2026=is_s26)
+        u_rk = load_paired_units(s1_dir, 'atblc', is_spec2026=is_s26)
+        u_blp = load_paired_units(s1_dir, 'eblc', is_spec2026=is_s26)
+        u_l32 = load_paired_units(s2_dir, 'eblc', is_spec2026=is_s26)
+
+        keys_u = sorted(u_rk.keys())
+        # H1: BLP_only - ATBLC_rank (Slowdown pp diff; negative = improved slowdown!)
+        d_h1_sd = [u_blp[k][1] - u_rk[k][1] for k in keys_u]
+        d_h1_ipc = [(u_blp[k][0] / u_rk[k][0] - 1.0) * 100.0 for k in keys_u]
+        st_h1 = paired_tests(d_h1_sd)
+        st_h1_ipc = paired_tests(d_h1_ipc)
+        h_raw['H1'].append((rname, st_h1, st_h1_ipc))
+
+        # H2: BLP_only - ATBLC_ch (Total rank+BLP gain)
+        d_h2_sd = [u_blp[k][1] - u_ch[k][1] for k in keys_u]
+        d_h2_ipc = [(u_blp[k][0] / u_ch[k][0] - 1.0) * 100.0 for k in keys_u]
+        st_h2 = paired_tests(d_h2_sd)
+        st_h2_ipc = paired_tests(d_h2_ipc)
+        tot_sd_chg = sd_blp - sd_ch
+        scope_share = (100.0 * d_scope / tot_sd_chg) if abs(tot_sd_chg) > 1e-6 else 0.0
+        blp_share = (100.0 * d_blp / tot_sd_chg) if abs(tot_sd_chg) > 1e-6 else 0.0
+        h_raw['H2'].append((rname, st_h2, st_h2_ipc, scope_share, blp_share))
+
+        # H3: Tail & fairness safety (BLP_only vs ATBLC_rank & ATBLC_ch)
+        max_reg_vs_rk = max(d_h1_sd)
+        max_reg_vs_ch = max(d_h2_sd)
+        h_raw['H3'].append((rname, st_h1['improved_cnt'], st_h2['improved_cnt'], len(keys_u),
+                            float(at_ch_r['Harmonic_Speedup']), float(at_rk_r['Harmonic_Speedup']), float(blp_r['Harmonic_Speedup']),
+                            float(at_ch_r['Worst_Core_Slowdown_Pct']), float(at_rk_r['Worst_Core_Slowdown_Pct']), float(blp_r['Worst_Core_Slowdown_Pct']),
+                            max_reg_vs_rk, max_reg_vs_ch, st_h1['wilcoxon_p']))
+
+        # H4: PIM QoS non-inferiority (`sched_dur / T` vs ATBLC_rank)
+        tgt_ticks = int(blp_r['PIM_Target_Ticks'])
+        j_rk = read_system_pim_jobs(s1_dir, 'atblc', tgt_ticks)
+        j_blp = read_system_pim_jobs(s1_dir, 'eblc', tgt_ticks)
+        j_l32 = read_system_pim_jobs(s2_dir, 'eblc', tgt_ticks)
+        n_j_blp = min(len(j_rk), len(j_blp))
+        n_j_l32 = min(len(j_rk), len(j_l32))
+        dj_blp = [j_blp[i] - j_rk[i] for i in range(n_j_blp)]
+        dj_l32 = [j_l32[i] - j_rk[i] for i in range(n_j_l32)]
+        st_j_blp = paired_tests(dj_blp)
+        st_j_l32 = paired_tests(dj_l32)
+        h_raw['H4_blp'].append((rname, st_j_blp, max(j_rk) if j_rk else 0.0, max(j_blp) if j_blp else 0.0))
+        h_raw['H4_lend'].append((rname, st_j_l32, max(j_rk) if j_rk else 0.0, max(j_l32) if j_l32 else 0.0))
+
+        # H5: Stage 2 BLP+Lend32 vs BLP_only
+        d_h5_sd = [u_l32[k][1] - u_blp[k][1] for k in keys_u]
+        st_h5 = paired_tests(d_h5_sd)
+        h_raw['H5'].append((rname, st_h5, float(l32_r['Worst_Core_Slowdown_Pct']) - float(blp_r['Worst_Core_Slowdown_Pct']),
+                            int(l32_r['PREA_Commands']) - int(blp_r['PREA_Commands']),
+                            (l32_tl['mean_base_N'] - blp_tl['mean_base_N']) if (l32_tl and blp_tl) else 0.0))
+
+    # Apply Holm-Bonferroni per hypothesis family
+    h1_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H1']])
+    h2_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H2']])
+    h5_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H5']])
+
+    for i, rname in enumerate([r[0] for r in regimes]):
+        _, st1, st1_ipc = h_raw['H1'][i]
+        hyp_rows.append({
+            'Hypothesis': 'H1_Pure_BLP (BLP_only - ATBLC_rank)', 'Regime': rname,
+            'N': st1['n'], 'Mean_Delta_SD_pp': f"{st1['mean']:+.3f}",
+            'Boot_95CI_lo': f"{st1['ci_lo']:+.3f}", 'Boot_95CI_hi': f"{st1['ci_hi']:+.3f}",
+            'Cohen_dz': f"{st1['dz']:+.3f}", 't_p': f"{st1['t_p']:.6g}",
+            'Wilcoxon_p': f"{st1['wilcoxon_p']:.6g}", 'Holm_p': f"{h1_adj[i]:.6g}",
+            'Note': f"IPC_chg={st1_ipc['mean']:+.2f}%, improved={st1['improved_cnt']}/{st1['n']}"
+        })
+        _, st2, st2_ipc, sc_sh, bl_sh = h_raw['H2'][i]
+        hyp_rows.append({
+            'Hypothesis': 'H2_Rank+BLP (BLP_only - ATBLC_ch)', 'Regime': rname,
+            'N': st2['n'], 'Mean_Delta_SD_pp': f"{st2['mean']:+.3f}",
+            'Boot_95CI_lo': f"{st2['ci_lo']:+.3f}", 'Boot_95CI_hi': f"{st2['ci_hi']:+.3f}",
+            'Cohen_dz': f"{st2['dz']:+.3f}", 't_p': f"{st2['t_p']:.6g}",
+            'Wilcoxon_p': f"{st2['wilcoxon_p']:.6g}", 'Holm_p': f"{h2_adj[i]:.6g}",
+            'Note': f"IPC_chg={st2_ipc['mean']:+.2f}%, attr(Scope={sc_sh:.1f}%, BLP={bl_sh:.1f}%)"
+        })
+        _, imp_rk, imp_ch, nu, hrm_c, hrm_r, hrm_b, wst_c, wst_r, wst_b, mreg_r, mreg_c, wp3 = h_raw['H3'][i]
+        hyp_rows.append({
+            'Hypothesis': 'H3_Fairness_Tail (BLP_only)', 'Regime': rname,
+            'N': nu, 'Mean_Delta_SD_pp': f"{(wst_b - wst_r):+.2f} (WstCore vs rank)",
+            'Boot_95CI_lo': f"Hrm:{hrm_r:.4f}->{hrm_b:.4f}", 'Boot_95CI_hi': f"MaxReg:{mreg_r:+.2f}pp",
+            'Cohen_dz': "N/A", 't_p': "N/A", 'Wilcoxon_p': f"{wp3:.6g}", 'Holm_p': f"{h1_adj[i]:.6g}",
+            'Note': f"imp_vs_rank={imp_rk}/{nu}, imp_vs_ch={imp_ch}/{nu}, Wst:{wst_c:.2f}%->{wst_r:.2f}%->{wst_b:.2f}%"
+        })
+        _, stj_b, wr_rk, wr_b = h_raw['H4_blp'][i]
+        hyp_rows.append({
+            'Hypothesis': 'H4a_PIM_QoS (BLP_only vs ATBLC_rank)', 'Regime': rname,
+            'N': stj_b['n'], 'Mean_Delta_SD_pp': f"{stj_b['mean']:+.4f}T",
+            'Boot_95CI_lo': f"{stj_b['ci_lo']:+.4f}T", 'Boot_95CI_hi': f"{stj_b['ci_hi']:+.4f}T",
+            'Cohen_dz': f"{stj_b['dz']:+.3f}", 't_p': f"{stj_b['t_p']:.6g}",
+            'Wilcoxon_p': f"{stj_b['wilcoxon_p']:.6g}", 'Holm_p': "1.0" if stj_b['ci_hi'] <= 0.02 else f"{stj_b['wilcoxon_p']:.6g}",
+            'Note': f"Wrst/Tgt:{wr_rk:.4f}->{wr_b:.4f}, NI(+0.02T)={'PASS' if stj_b['ci_hi']<=0.02 else 'CHECK'}"
+        })
+        _, stj_l, _, wr_l = h_raw['H4_lend'][i]
+        hyp_rows.append({
+            'Hypothesis': 'H4b_PIM_QoS (BLP+L32 vs ATBLC_rank)', 'Regime': rname,
+            'N': stj_l['n'], 'Mean_Delta_SD_pp': f"{stj_l['mean']:+.4f}T",
+            'Boot_95CI_lo': f"{stj_l['ci_lo']:+.4f}T", 'Boot_95CI_hi': f"{stj_l['ci_hi']:+.4f}T",
+            'Cohen_dz': f"{stj_l['dz']:+.3f}", 't_p': f"{stj_l['t_p']:.6g}",
+            'Wilcoxon_p': f"{stj_l['wilcoxon_p']:.6g}", 'Holm_p': "1.0" if stj_l['ci_hi'] <= 0.02 else f"{stj_l['wilcoxon_p']:.6g}",
+            'Note': f"Wrst/Tgt:{wr_rk:.4f}->{wr_l:.4f}, NI(+0.02T)={'PASS' if stj_l['ci_hi']<=0.02 else 'CHECK'}"
+        })
+        _, st5, dwst5, dpra5, dbn5 = h_raw['H5'][i]
+        hyp_rows.append({
+            'Hypothesis': 'H5_Lending_Synergy (BLP+L32 - BLP_only)', 'Regime': rname,
+            'N': st5['n'], 'Mean_Delta_SD_pp': f"{st5['mean']:+.3f}",
+            'Boot_95CI_lo': f"{st5['ci_lo']:+.3f}", 'Boot_95CI_hi': f"{st5['ci_hi']:+.3f}",
+            'Cohen_dz': f"{st5['dz']:+.3f}", 't_p': f"{st5['t_p']:.6g}",
+            'Wilcoxon_p': f"{st5['wilcoxon_p']:.6g}", 'Holm_p': f"{h5_adj[i]:.6g}",
+            'Note': f"dWstCore={dwst5:+.2f}pp, dPREA={dpra5:+d}, dBaseN={dbn5:+.2f}"
+        })
+
+    # Write CSV
+    hyp_csv_path = os.path.join(study_dir, "blp_hypothesis_tests.csv")
+    with open(hyp_csv_path, 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=[
+            'Hypothesis', 'Regime', 'N', 'Mean_Delta_SD_pp', 'Boot_95CI_lo', 'Boot_95CI_hi',
+            'Cohen_dz', 't_p', 'Wilcoxon_p', 'Holm_p', 'Note'
+        ])
+        w.writeheader()
+        w.writerows(hyp_rows)
+
+    # Write Markdown Report
+    md = []
+    md.append("# Section 4 `E-BLC` Rank/Bank-Level Parallelism (`eblc_blp`) Verification Report\n")
+    md.append(f"- Scipy available: `{HAS_SCIPY}` | Bootstrap seed: `42` (`10,000` resamples)\n")
+    md.append("## Layer 1 — Automated Hard Gates\n")
+    md.append("| Regime | `GATE_FROZEN` | `GATE_SAFETY` | `GATE_DRAM` | `GATE_COUNTERS` | `GATE_QOS` | `BLP Ch Min..Max` | `PIM_BLP` | `UselessACT Ratio` | `CAS Diff` |")
+    md.append("|---|---|---|---|---|---|---|---|---|---|")
+    for g in gate_rows:
+        md.append(f"| `{g['Regime']}` | **{g['GATE_FROZEN']}** | **{g['GATE_SAFETY']}** | **{g['GATE_DRAM']}** | **{g['GATE_COUNTERS']}** | **{g['GATE_QOS']}** | `{g['BLP_ChMin_Max']}` | `{g['PIM_BLP']}` | `{g['UslRatio']}` | `{g['CasDiff']}` |")
+
+    md.append("\n## Layer 2A — Attribution Waterfall (`Slowdown_Pct`)\n")
+    md.append("| Regime | `AT-BLC (ch)` | `AT-BLC (rank)` | `E-BLC (BLP only)` | `E-BLC (BLP+Lend32)` | `Delta_Scope (pp)` | `Delta_BLP (pp)` | `Delta_Lend (pp)` | `Total Delta (pp)` |")
+    md.append("|---|---|---|---|---|---|---|---|---|")
+    md.extend(waterfall_lines)
+
+    md.append("\n## Layer 2B — Causal Mechanism & DRAM Metrics Table\n")
+    md.append("| Regime | Variant | `Slowdown` | `HrmSpd` | `WstCore` | `HostLat(ns)` | `ACT/HLine` | `WstACT/Sw` | `ModePRA` | `StallCyc` | `UselessACT` | `HostBLP (chMin..Max)` | `PIM_BLP` | `Lent(C/G)` | `WinHBW+PIMBW` | `PerJobXtra` | `MeanBaseN` | `Stdy/Tgt` | `Wrst/Tgt` | `QoS%` |")
+    md.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    md.extend(causal_lines)
+
+    md.append("\n## Layer 3 — Formal Statistical Hypothesis Tests (`H1–H5`)\n")
+    md.append("| Hypothesis | Regime | `n` | Mean Delta | `95% Boot CI` | Cohen `d_z` | Paired-`t p` | Wilcoxon `p` | Holm `p_adj` | Details |")
+    md.append("|---|---|---|---|---|---|---|---|---|---|")
+    for h in hyp_rows:
+        md.append(f"| `{h['Hypothesis']}` | `{h['Regime']}` | {h['N']} | `{h['Mean_Delta_SD_pp']}` | `[{h['Boot_95CI_lo']}, {h['Boot_95CI_hi']}]` | `{h['Cohen_dz']}` | `{h['t_p']}` | `{h['Wilcoxon_p']}` | `{h['Holm_p']}` | {h['Note']} |")
+
+    rep_md_path = os.path.join(study_dir, "blp_verification_report.md")
+    with open(rep_md_path, 'w', encoding='utf-8') as f:
+        f.write("\n".join(md) + "\n")
+
+    print("\n".join(md))
+    print(f"\n[SAVED] {rep_md_path}")
+    print(f"[SAVED] {hyp_csv_path}")
+
+
+if __name__ == '__main__':
+    main()

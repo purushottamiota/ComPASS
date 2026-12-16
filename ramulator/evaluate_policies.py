@@ -140,7 +140,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -185,6 +185,9 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif mem_tick is not None and (sline.startswith('mem_tick =') or sline.startswith('mem_tick=')):
             new_lines.append(f" mem_tick = {mem_tick}")
             seen.add('mem_tick')
+        elif pim_scope is not None and (sline.startswith('pim_scope =') or sline.startswith('pim_scope=')):
+            new_lines.append(f" pim_scope = {pim_scope}")
+            seen.add('pim_scope')
         elif eblc_lending is not None and (sline.startswith('eblc_lending =') or sline.startswith('eblc_lending=')):
             new_lines.append(f" eblc_lending = {eblc_lending}")
             seen.add('eblc_lending')
@@ -233,6 +236,8 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" cpu_tick = {cpu_tick}")
     if mem_tick is not None and 'mem_tick' not in seen:
         new_lines.append(f" mem_tick = {mem_tick}")
+    if pim_scope is not None and 'pim_scope' not in seen:
+        new_lines.append(f" pim_scope = {pim_scope}")
     if eblc_lending is not None and 'eblc_lending' not in seen:
         new_lines.append(f" eblc_lending = {eblc_lending}")
     if eblc_blp is not None and 'eblc_blp' not in seen:
@@ -518,6 +523,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_pim_turn_reqs = 0
     total_eblc_quota_lends = 0
     total_eblc_blp_bypasses = 0
+    total_eblc_pim_blp_bypasses = 0
     total_eblc_lent_granted = 0
     total_eblc_lent_consumed = 0
     total_host_row_hits = 0
@@ -598,6 +604,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         total_pim_turn_reqs += stats.get(f'ramulator.pim_turn_reqs_sum_{ch}', 0)
         total_eblc_quota_lends += stats.get(f'ramulator.eblc_quota_lends_{ch}', 0)
         total_eblc_blp_bypasses += stats.get(f'ramulator.eblc_blp_bypasses_{ch}', 0)
+        total_eblc_pim_blp_bypasses += stats.get(f'ramulator.eblc_pim_blp_bypasses_{ch}', 0)
         total_eblc_lent_granted += stats.get(f'ramulator.eblc_lent_granted_bursts_{ch}', 0)
         total_eblc_lent_consumed += stats.get(f'ramulator.eblc_lent_consumed_bursts_{ch}', 0)
 
@@ -863,6 +870,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'mean_pim_turn_reqs': mean_pim_turn_reqs,
         'eblc_quota_lends': total_eblc_quota_lends,
         'eblc_blp_bypasses': total_eblc_blp_bypasses,
+        'eblc_pim_blp_bypasses': total_eblc_pim_blp_bypasses,
         'eblc_lent_granted': total_eblc_lent_granted,
         'eblc_lent_consumed': total_eblc_lent_consumed,
         'pim_reqs': pim_reqs,
@@ -1144,6 +1152,7 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'mean_pim_turn_reqs': m['mean_pim_turn_reqs'],
             'eblc_quota_lends': m['eblc_quota_lends'],
             'eblc_blp_bypasses': m['eblc_blp_bypasses'],
+            'eblc_pim_blp_bypasses': m['eblc_pim_blp_bypasses'],
             'eblc_lent_granted': m['eblc_lent_granted'],
             'eblc_lent_consumed': m['eblc_lent_consumed'],
             'core_cycs': m['core_cycs'],
@@ -1259,6 +1268,8 @@ def main():
     parser.add_argument('--eblc-max-turn-lend', type=int, default=None, help='Set eblc_max_turn_lend per host turn for E-BLC (default: controller default 16)')
     parser.add_argument('--eblc-max-epoch-lend', type=int, default=None, help='Set eblc_max_epoch_lend per tREFI epoch for E-BLC (default: controller default 32)')
     parser.add_argument('--baseline-dir', default=None, help='Reuse already-run PIM-Only and baseline policies (.stats / _pim_jobs) from this read-only directory; only run E-BLC into --out-dir')
+    parser.add_argument('--pim-scope', choices=['channel', 'rank', 'eblc_rank'], default='channel', help='PIM mode tracking scope for generated configs (default: channel)')
+    parser.add_argument('--rerun-keys', nargs='+', default=None, help='When --baseline-dir is set, force re-running these policy keys into --out-dir (e.g. --rerun-keys atblc eblc)')
     parser.add_argument('--reuse-existing', action='store_true', help='Reuse existing .stats in results_dir when present instead of re-running')
     parser.add_argument('--eblc-parity-check', action='store_true', help='Run E-BLC (all flags off) on Mix 0 and verify byte-level parity with AT-BLC')
     parser.add_argument('--mix', choices=['all', 'high', 'medium', 'low'], default='all', help='SPEC2006 host-intensity mix subset (default: all)')
@@ -1269,6 +1280,7 @@ def main():
     baseline_src_dir = None
     if args.baseline_dir:
         baseline_src_dir = args.baseline_dir if os.path.isabs(args.baseline_dir) else os.path.join(os.path.dirname(os.path.abspath(__file__)), args.baseline_dir)
+    rerun_keys_set = set(args.rerun_keys) if args.rerun_keys else {'eblc'}
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     configs_dir = os.path.join(base_dir, 'configs')
@@ -1501,6 +1513,7 @@ def main():
             pim_only=True,
             cpu_tick=args.cpu_tick,
             mem_tick=args.mem_tick,
+            pim_scope=args.pim_scope,
         )
         pim_only_clk = read_cfg_clock(pim_only_cfg)
         print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
@@ -1563,7 +1576,7 @@ def main():
             print(f"Running Experiment{f' [Mix {m_idx + 1}/{len(mixes)}]' if len(mixes) > 1 else ''}: {name}")
             print(f"=======================================================")
 
-            use_baseline_src = (baseline_src_dir is not None and key != 'eblc')
+            use_baseline_src = (baseline_src_dir is not None and key not in rerun_keys_set)
             exp_src_dir = baseline_src_dir if use_baseline_src else results_dir
             cfg_file = os.path.join(exp_src_dir, '_cfgs', f"{cfg_prefix}exp_{key}.cfg")
             stats_file = os.path.join(exp_src_dir, f"exp_{key}{mix_tag}.stats")
@@ -1582,7 +1595,7 @@ def main():
                     base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'],
                     pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
                     pim_readq_cap=exp.get('pim_readq_cap'),
-                    cpu_tick=args.cpu_tick, mem_tick=args.mem_tick,
+                    cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
                     eblc_lending=exp.get('eblc_lending'), eblc_blp=exp.get('eblc_blp'),
                     eblc_qos=exp.get('eblc_qos'), eblc_prea_look=exp.get('eblc_prea_look'),
                     eblc_max_turn_lend=exp.get('eblc_max_turn_lend'),
@@ -1745,7 +1758,7 @@ def main():
             })
 
     if args.eblc_parity_check and mixes:
-        at_tl_dir = baseline_src_dir if baseline_src_dir else results_dir
+        at_tl_dir = baseline_src_dir if (baseline_src_dir and 'atblc' not in rerun_keys_set) else results_dir
         parity_cases = [
             ("all_flags_off", "E-BLC (all flags off)", dict(eblc_lending='off', eblc_blp='off', eblc_qos='off', eblc_prea_look='off', eblc_max_epoch_lend=None)),
             ("max_epoch_lend_0", "E-BLC (lending=on, max_epoch_lend=0)", dict(eblc_lending='on', eblc_blp='off', eblc_qos='off', eblc_prea_look='off', eblc_max_epoch_lend=0)),
@@ -1756,15 +1769,16 @@ def main():
                 p_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_eblc_parity_{case_tag}.cfg")
                 p_stats = os.path.join(results_dir, f"exp_eblc_parity_{case_tag}{mix_tag}.stats")
                 if not args.reparse:
-                    for stale_f in glob.glob(os.path.join(stage_cwd, 'results', '*_N_timeline_ch*.csv')):
-                        try:
-                            os.remove(stale_f)
-                        except OSError:
-                            pass
+                    for stale_pat in ('pim_jobs_ch*.csv', '*_N_timeline_ch*.csv'):
+                        for stale_f in glob.glob(os.path.join(stage_cwd, 'results', stale_pat)):
+                            try:
+                                os.remove(stale_f)
+                            except OSError:
+                                pass
                     create_config(
                         base_cfg, p_cfg, pim=True, policy='E_BLC',
                         pim_work=pim_work, target_time=target_time, blc_lambda=0.01,
-                        cpu_tick=args.cpu_tick, mem_tick=args.mem_tick,
+                        cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
                         expected_limit_insts=eff_expected_insts,
                         **p_kwargs,
                     )
@@ -1777,13 +1791,22 @@ def main():
                         tl_src = os.path.join(stage_cwd, 'results', f"eblc_N_timeline_ch{ch}.csv")
                         if os.path.exists(tl_src):
                             shutil.copy2(tl_src, os.path.join(results_dir, f"eblc_parity_{case_tag}_N_timeline{mix_tag}_ch{ch}.csv"))
+                        jl_src = os.path.join(stage_cwd, 'results', f"pim_jobs_ch{ch}.csv")
+                        if os.path.exists(jl_src):
+                            shutil.copy2(jl_src, os.path.join(results_dir, f"eblc_parity_{case_tag}_pim_jobs{mix_tag}_ch{ch}.csv"))
 
+                p_job_logs = []
+                for ch in range(base_clk['channels']):
+                    jp = os.path.join(results_dir, f"eblc_parity_{case_tag}_pim_jobs{mix_tag}_ch{ch}.csv")
+                    if os.path.exists(jp):
+                        p_job_logs.append(jp)
                 at_m = all_mix_comps[m_idx]['atblc']
                 eb_m = analyze_run(
                     parse_stats(p_stats), target_time=target_time, num_cores=len(mix_traces),
                     num_channels=base_clk['channels'], tck_ns=base_clk['tck_ns'],
                     pim_only_completion=pim_only_completion, pim_work=pim_work,
                     host_line_bursts=base_clk.get('host_line_bursts', 2),
+                    job_log_paths=p_job_logs if len(p_job_logs) == base_clk['channels'] else None,
                     pim_duty_cycle=base_clk.get('pim_duty_cycle', 0.83),
                     pim_streaming=base_clk.get('pim_streaming', True),
                 )
@@ -1804,16 +1827,21 @@ def main():
                     (c_i, ac, ec) for c_i, (ac, ec) in enumerate(zip(at_m['core_cycs'], eb_m['core_cycs'])) if ac != ec
                 ]
                 tl_diffs = []
+                tl_checked = 0
                 for ch in range(base_clk['channels']):
                     at_tl_mix = os.path.join(at_tl_dir, f"atblc_N_timeline{mix_tag}_ch{ch}.csv")
                     at_tl_single = os.path.join(at_tl_dir, f"atblc_N_timeline_ch{ch}.csv")
                     at_tl = at_tl_mix if os.path.exists(at_tl_mix) else (at_tl_single if m_idx == 0 and os.path.exists(at_tl_single) else None)
                     eb_tl = os.path.join(results_dir, f"eblc_parity_{case_tag}_N_timeline{mix_tag}_ch{ch}.csv")
                     if at_tl and os.path.exists(eb_tl):
+                        tl_checked += 1
                         with open(at_tl, 'r') as fa, open(eb_tl, 'r') as fb:
                             la, lb = fa.readlines(), fb.readlines()
                         if la != lb:
                             tl_diffs.append((ch, len(la), len(lb)))
+                if tl_checked != base_clk['channels']:
+                    print(f"[PARITY-FAIL] {case_label} (mix {m_idx}): expected {base_clk['channels']} timeline channels checked, got {tl_checked} (at_tl_dir='{at_tl_dir}')")
+                    sys.exit(1)
                 if mismatches or ipc_diff > 1e-12 or core_cyc_diffs or tl_diffs:
                     print(
                         f"[PARITY-FAIL] {case_label} (mix {m_idx}) diverged from AT-BLC: "
@@ -1821,7 +1849,7 @@ def main():
                     )
                     sys.exit(1)
                 print(
-                    f"[PARITY-PASS] {case_label} == AT-BLC (mix {m_idx}, {len(mix_traces)} cores record_cycs + N_timeline exact, "
+                    f"[PARITY-PASS] {case_label} == AT-BLC (scope={args.pim_scope}, mix {m_idx}, {len(mix_traces)} cores record_cycs + {tl_checked}ch N_timeline exact, "
                     f"cpu_cyc={at_m['cpu_cycles']}, dram_cyc={at_m['dram_cycles']}, ipc={at_m['host_ipc']:.4f}, Steady={at_m['pim_steady_ticks']})"
                 )
 
@@ -1836,6 +1864,8 @@ def main():
             json.dump({
                 "timestamp": datetime.now().isoformat(),
                 "git_commit": git_commit,
+                "pim_scope": args.pim_scope,
+                "rerun_keys": sorted(rerun_keys_set),
                 "baseline_dir": os.path.abspath(baseline_src_dir),
                 "out_dir": os.path.abspath(results_dir),
             }, pf, indent=2)
@@ -1870,8 +1900,8 @@ def main():
     )
     report_lines.append(
         f"  Addr/Balance:  Max addr_overflow_requests={max_overflow} | "
-        f"Host Rank CV={base_rank_cv:.2f}% | Host BG CV={base_bg_cv:.2f}% | Commit={git_commit}"
-        + (f" | ReusedBaselines={os.path.relpath(baseline_src_dir, base_dir)}" if baseline_src_dir else "")
+        f"Host Rank CV={base_rank_cv:.2f}% | Host BG CV={base_bg_cv:.2f}% | Scope={args.pim_scope} | Commit={git_commit}"
+        + (f" | ReusedBaselines={os.path.relpath(baseline_src_dir, base_dir)} (rerun={','.join(sorted(rerun_keys_set))})" if baseline_src_dir else "")
     )
     report_lines.append("=" * 340)
     report_lines.append(
@@ -1913,6 +1943,7 @@ def main():
         mean_p_t = sum(c[key]['mean_pim_turn_reqs'] for c in all_mix_comps) / num_mixes
         q_lends = int(round(sum(c[key]['eblc_quota_lends'] for c in all_mix_comps) / num_mixes))
         blp_byp = int(round(sum(c[key]['eblc_blp_bypasses'] for c in all_mix_comps) / num_mixes))
+        pim_blp_byp = int(round(sum(c[key]['eblc_pim_blp_bypasses'] for c in all_mix_comps) / num_mixes))
         lent_grnt = int(round(sum(c[key]['eblc_lent_granted'] for c in all_mix_comps) / num_mixes))
         lent_cons = int(round(sum(c[key]['eblc_lent_consumed'] for c in all_mix_comps) / num_mixes))
         cpu_cycles = int(round(sum(c[key]['cpu_cycles'] for c in all_mix_comps) / num_mixes))
@@ -2098,7 +2129,7 @@ def main():
             mean_pt_str = f"{mean_p_t:5.1f}" if (is_blc_pol and mean_p_t > 0) else "N/A"
             if key == 'eblc':
                 eblc_counter_lines.append(
-                    f"  [E-BLC Counters] quota_lends={q_lends}, blp_bypasses={blp_byp}, "
+                    f"  [E-BLC Counters] quota_lends={q_lends}, blp_bypasses={blp_byp}, pim_blp_bypasses={pim_blp_byp}, "
                     f"lent_granted_bursts={lent_grnt}, lent_consumed_bursts={lent_cons}"
                 )
 
@@ -2177,6 +2208,7 @@ def main():
             'Ch_BW_StdDev': f"{ch_std:.4f}",
             'EBLC_Quota_Lends': q_lends,
             'EBLC_BLP_Bypasses': blp_byp,
+            'EBLC_PIM_BLP_Bypasses': pim_blp_byp,
             'EBLC_Lent_Granted_Bursts': lent_grnt,
             'EBLC_Lent_Consumed_Bursts': lent_cons,
             'Total_Cycles': cpu_cycles,
@@ -2248,7 +2280,7 @@ def main():
             'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
             'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
-            'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
+            'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_PIM_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
             'Total_Cycles', 'Total_DRAM_Cycles', 'Deadline_Miss', 'Deadline_Miss_Count'
         ])
         writer.writeheader()
