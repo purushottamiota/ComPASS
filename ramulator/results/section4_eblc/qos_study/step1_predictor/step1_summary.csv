@@ -1,0 +1,6 @@
+Run,Kind,Target_Ticks,Host_IPC,AT_BLC_IPC,Host_Slowdown_Pct,Jobs_Meeting_QoS_Pct,Worst_Job_Over_Target,Steady_Over_Target,Mean_Host_Turn_Bursts,Mean_PIM_Turn_Reqs,Mode_PREAs,PIM_Row_PREAs,BLP_Bypasses,PIM_BLP_Bypasses,Lent_Consumed,Lent_Granted,QoS_At_Risk_Epochs,QoS_Blocked_Opp_Host,QoS_PIM_Boosted_Turns
+atblc_215,raw,1505219,10.0948,,,100.00,0.9138,0.9051,39.64,64.00,88018,979,0,0,0,0,0,0,0
+eblc_off_215,raw,1505219,10.0948,,,100.00,0.9138,0.9051,39.64,64.00,88018,979,0,0,0,0,0,0,0
+eblc_qos_150,raw,1050153,7.4378,,,100.00,0.9712,0.9591,15.71,64.00,186688,594,0,0,0,0,0,0,0
+eblc_qos_215,raw,1505219,10.0948,,,100.00,0.9138,0.9051,39.64,64.00,88018,979,0,0,0,0,0,0,0
+eblc_qos_300,raw,2100306,11.5842,,,100.00,0.9087,0.9074,76.49,64.00,52683,106,0,0,0,0,0,0,0
