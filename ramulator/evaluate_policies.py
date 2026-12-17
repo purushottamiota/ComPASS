@@ -533,6 +533,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_eblc_qos_pim_boosted_turns = 0
     total_host_row_hits = 0
     total_host_row_accesses = 0
+    total_useless_acts = 0
 
     ch_pim_reqs = []
     ch_host_reqs = []
@@ -584,6 +585,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         c_conflicts = stats.get(f'ramulator.pim_row_conflicts_{ch}', 0)
         c_host = stats.get(f'ramulator.host_requests_served_{ch}', 0)
         c_act = stats.get(f'ramulator.act_count_{ch}', 0)
+        c_useless_act = stats.get(f'ramulator.useless_activates_{ch}_core', 0)
         c_pim_act = stats.get(f'ramulator.pim_act_count_{ch}', 0)
         c_pre = stats.get(f'ramulator.pre_count_{ch}', 0)
         c_prea = stats.get(f'ramulator.prea_count_{ch}', 0)
@@ -634,6 +636,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         pim_conflicts += c_conflicts
         host_reqs += c_host
         total_acts += c_act
+        total_useless_acts += c_useless_act
         total_pim_acts += c_pim_act
         total_pres += c_pre
         total_preas += c_prea
@@ -898,6 +901,7 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'pim_conflicts': pim_conflicts,
         'host_reqs': host_reqs,
         'total_acts': total_acts,
+        'total_useless_acts': total_useless_acts,
         'total_pim_acts': total_pim_acts,
         'total_pres': total_pres,
         'total_preas': total_preas,
@@ -1197,6 +1201,7 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'pim_exec_lat_ns': pim_exec_lat_ns,
             'pim_speedup': speedup,
             'acts': m['total_acts'],
+            'useless_acts': m['total_useless_acts'],
             'pim_acts': m['total_pim_acts'],
             'pres': m['total_pres'],
             'preas': m['total_preas'],
@@ -1946,6 +1951,7 @@ def main():
         key = exp['key']
         host_ipc = sum(c[key]['host_ipc'] for c in all_mix_comps) / num_mixes
         acts = int(round(sum(c[key]['acts'] for c in all_mix_comps) / num_mixes))
+        useless_acts = int(round(sum(c[key].get('useless_acts', 0) for c in all_mix_comps) / num_mixes))
         pim_acts = int(round(sum(c[key]['pim_acts'] for c in all_mix_comps) / num_mixes))
         pres = int(round(sum(c[key]['pres'] for c in all_mix_comps) / num_mixes))
         preas = int(round(sum(c[key]['preas'] for c in all_mix_comps) / num_mixes))
@@ -2193,6 +2199,7 @@ def main():
             'PIM_Hit_Rate_Pct': f"{pim_hit_val:.2f}" if key != 'baseline' else "0.00",
             'PIM_Speedup': f"{speedup:.2f}",
             'ACT_Commands': acts,
+            'Useless_ACTs': useless_acts,
             'PIM_ACT_Commands': pim_acts,
             'PRE_Commands': pres,
             'PREA_Commands': preas,
@@ -2304,7 +2311,7 @@ def main():
             'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns',
             'ACTs_Per_Host_Line', 'Wasted_ACTs_Per_Switch',
             'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct', 'PIM_Speedup',
-            'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
+            'ACT_Commands', 'Useless_ACTs', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
             'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
             'Mean_Host_Turn_Bursts', 'Mean_Host_Turn_Lines', 'Mean_PIM_Turn_Reqs',
             'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Target_Ticks',
@@ -2375,7 +2382,7 @@ def main():
                 'Host_Lat_ns', 'PIM_Lat_ns', 'PIM_Exec_Lat_ns',
                 'ACTs_Per_Host_Line', 'Wasted_ACTs_Per_Switch',
                 'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct', 'PIM_Speedup',
-                'ACT_Commands', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
+                'ACT_Commands', 'Useless_ACTs', 'PIM_ACT_Commands', 'PRE_Commands', 'PREA_Commands', 'PIM_Row_PREAs', 'Refresh_PREAs',
                 'Mode_PREAs_Per_Job', 'Total_PREAs_Per_Job', 'RD_Commands', 'WR_Commands', 'PREA_Stall_Cycles',
                 'Mean_Host_Turn_Bursts', 'Mean_PIM_Turn_Reqs', 'Ch_PIM_Comp_StdDev_Ticks',
                 'PIM_Start_Ticks', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',

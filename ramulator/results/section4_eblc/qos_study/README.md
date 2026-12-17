@@ -32,3 +32,8 @@
    - Post-review fixes (`prev_job_p_boosted` carry-over hint, `[0.03, 0.06)` tier-0 deadband, rollover `turn_P_limit` reset, `host_util` clamping, split `eblc_qos_blocked_lends` & `eblc_qos_blocked_blp_cycles` telemetry, monotonic threshold guard) with full `SPEC2006` + `PARITY-PASS` + `BLP-COMPAT-PASS` verification.
    - Summary CSV: [`step5_final_review_fixes_cross_regime_summary.csv`](step5_final_review_fixes_and_cross_regime_verification/step5_final_review_fixes_cross_regime_summary.csv)
    - Plots: [`step5_final_review_fixes_cross_regime_plots.png`](step5_final_review_fixes_and_cross_regime_verification/step5_final_review_fixes_cross_regime_plots.png) / `.pdf`
+
+6. [`step6_p_boost_hysteresis_and_statistical_verification/`](step6_p_boost_hysteresis_and_statistical_verification/)
+   - Final fixes (`qos_p_boost_active` hysteresis latch eliminating `64<->128` chattering on `1.25x`, `max(0, consecutive_host - turn_lent_consumed)` `epoch_host_budget` clamp reducing `max_host_util` to `1.0000`, `Useless_ACTs` export in `evaluate_policies.py`, and [`verify_qos_results.py`](../../../verify_qos_results.py) DRAM + Wilcoxon/bootstrap statistical audit).
+   - Report: [`qos_statistical_and_dram_report.md`](step6_p_boost_hysteresis_and_statistical_verification/qos_statistical_and_dram_report.md)
+   - Hypothesis Tests CSV: [`qos_hypothesis_tests.csv`](step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv)

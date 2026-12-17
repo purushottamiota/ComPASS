@@ -6,14 +6,15 @@
   - `qos_thresh_high = 0.06` (`tier 1`: grow `N_limit` when `host_util > 0.50 && sr_trend >= -0.004`)
   - `qos_thresh_high_exit = 0.04` -> `tier 0` **hold deadband** `[0.03, 0.06)` (only decrements when `log_slack_ratio < qos_thresh_recover || sr_trend < -0.015`)
   - `qos_thresh_low = 0.00`, `qos_thresh_recover = 0.03` (`qos_at_risk` hysteresis)
-- **Row-aligned PIM escalation**: Latched `turn_P_limit` at PIM turn boundaries (`64 -> 128` only when `qos_at_risk && qos_epoch_cnt >= (prev_job_p_boosted ? 2 : 3) && N_limit <= N_min && last_qos_slack_ratio < -0.06`), resetting cleanly on pause/back-to-back rollover.
-- **Opportunistic Host Gates & Telemetry**: `eblc_qos_blocked_lends` (turn-end lending blocks) and `eblc_qos_blocked_blp_cycles` (PIM-turn BLP bypass block cycles) tracked separately; `epoch_host_budget` preserves `max(base_budget_q, min(consecutive_host, turn_base_N))` under mid-turn `qos_at_risk` clamping.
+- **Row-aligned PIM escalation with hysteresis (`qos_p_boost_active`)**: `tREFI` logic latches `qos_p_boost_active = true` once `qos_at_risk && qos_epoch_cnt >= (prev_job_p_boosted ? 2 : 3) && N_limit <= N_min && log_slack_ratio < -0.02`, holding `turn_P_limit = 128` until slack recovers to `+0.03` (`!qos_at_risk`), eliminating `64 <-> 128` chattering around `-0.06`.
+- **Opportunistic Host Gates & Telemetry**: `eblc_qos_blocked_lends` (turn-end lending blocks) and `eblc_qos_blocked_blp_cycles` (PIM-turn BLP bypass block cycles) tracked separately; `epoch_host_budget` preserves `max(base_budget_q, max(0, (int)consecutive_host - turn_lent_consumed))` under mid-turn `qos_at_risk` clamping (`max host_util = 1.0000`).
 
 ## 2. Backward-Compatibility & Accounting Gates (`SPEC2006 2.15x`)
 - **`[PARITY-PASS]` (`all_flags_off`)**: Exact bit-for-bit match vs `AT-BLC` (`IPC = 10.2275`, `dram_cyc = 13,437,209`, 16 cores `record_cycs` + 4 channel timelines exact).
 - **`[PARITY-PASS]` (`lending=on, max_epoch_lend=0`)**: Exact bit-for-bit match vs `AT-BLC`.
 - **`[BLP-COMPAT-PASS]` (`rank, blp=on, qos=off`)**: Exact bit-for-bit match vs `results/eblc_blp/spec2006_2.15_blp_only` (`IPC = 10.9340`, `DRAM_cyc = 12,579,167`, all 4 channel timelines exact).
-- **Host utilization clamping**: Max observed `host_util = 1.0337` (minor 64B cache-line drain tail comparable to `AT-BLC` `1.0039`; zero `2.50` mid-turn budget collapse spikes).
+- **Host utilization clamping**: Max observed `host_util = 1.0000` across all Step 6 runs (`0` rows `> 1.0` after switching turn-end transition accounting to `max(0, consecutive_host - turn_lent_consumed)`).
+- **Useless ACT & DRAM gates (`verify_qos_results.py`)**: All feasible `SPEC2006` regimes pass `GATE_BASELINE`, `GATE_SAFETY`, `GATE_DRAM`, `GATE_UTIL_LEND`, and `GATE_QOS` (`Useless_ACTs` ratio `0.846..1.075` vs. `AT-BLC (ch)`, `0` on `BLP`/`Full`).
 - **Monotonic override clamp guard**: Enforced `low < recover <= high_exit <= high` in [`Controller.h`](../../../../ramulator/src/Controller.h) and verified under inverted overrides (`inverted_guard_215`: `IPC = 11.1583`, `Wrst/T = 0.9836x`, `100.00%` QoS).
 
 ## 3. Final Cross-Regime Results (`SPEC2006`)
@@ -28,11 +29,11 @@
 | `3.0x` | `E-BLC (Full)` | `12.3156` | `0.9674x` | `0.9637x` | `100.00%` | `8071 / 28857` | `0` |
 | `high` | `E-BLC (QoS)` | `2.7144` | `0.9708x` | `0.9615x` | `100.00%` | `0 / 0` | `0` |
 | `high` | `E-BLC (Full)` | `3.0780` | `0.9680x` | `0.9579x` | `100.00%` | `23467 / 58850` | `0` |
-| `1.50x` | `E-BLC (QoS)` | `7.4643` | `0.9656x` | `0.9606x` | `100.00%` | `0 / 0` | `69` |
-| `1.50x` | `E-BLC (BLP+QoS)` | `7.8145` | `0.9967x` | `0.9940x` | `100.00%` | `0 / 7141164` | `82` |
-| `1.50x` | `E-BLC (Full)` | `7.8145` | `0.9967x` | `0.9940x` | `100.00%` | `24962 / 7141164` | `82` |
-| `1.25x` | `E-BLC (QoS)` | `5.5903` | `1.0613x` | `1.0605x` | `0.00%` | `0 / 0` | `25423` |
-| `1.25x` | `E-BLC (Full)` | `5.5987` | `1.0616x` | `1.0605x` | `0.00%` | `23204 / 48640840` | `28359` |
+| `1.50x` | `E-BLC (QoS)` | `7.5465` | `0.9631x` | `0.9594x` | `100.00%` | `0 / 0` | `114` |
+| `1.50x` | `E-BLC (BLP+QoS)` | `8.0083` | `0.9976x` | `0.9937x` | `100.00%` | `0 / 8635918` | `158` |
+| `1.50x` | `E-BLC (Full)` | `8.0083` | `0.9976x` | `0.9937x` | `100.00%` | `24648 / 8635918` | `158` |
+| `1.25x` | `E-BLC (QoS)` | `5.4373` | `1.0153x` | `1.0002x` | `52.00%` | `0 / 0` | `45381` |
+| `1.25x` | `E-BLC (Full)` | `5.5108` | `1.0174x` | `0.9955x` | `80.00%` *(ch `95.0%`)* | `14807 / 43853655` | `47807` |
 | `med` | `E-BLC (Full)` | `5.7431` | `0.9699x` | `0.9644x` | `100.00%` | `10785 / 46853` | `0` |
 | `low (8M)` | `E-BLC (Full)` | `37.1030` | `0.9653x` | `0.9157x` | `100.00%` | `1492 / 72641` | `0` |
 | `clk 1:1` | `E-BLC (Full)` | `8.8802` | `0.9728x` | `0.9635x` | `100.00%` | `14927 / 94022` | `0` |
@@ -47,3 +48,4 @@
   - Step 3: [`step3_edge_hardening_and_row_aligned_pim_turns/`](step3_edge_hardening_and_row_aligned_pim_turns/)
   - Step 4: [`step4_threshold_calibration_and_blp_lending_ablation/`](step4_threshold_calibration_and_blp_lending_ablation/)
   - Step 5: [`step5_final_review_fixes_and_cross_regime_verification/`](step5_final_review_fixes_and_cross_regime_verification/)
+  - Step 6: [`step6_p_boost_hysteresis_and_statistical_verification/`](step6_p_boost_hysteresis_and_statistical_verification/) ([`qos_statistical_and_dram_report.md`](step6_p_boost_hysteresis_and_statistical_verification/qos_statistical_and_dram_report.md), [`qos_hypothesis_tests.csv`](step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv))
