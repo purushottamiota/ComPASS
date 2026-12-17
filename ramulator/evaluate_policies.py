@@ -531,6 +531,10 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_eblc_qos_blocked_blp_cycles = 0
     total_eblc_qos_blocked_opp_host = 0
     total_eblc_qos_pim_boosted_turns = 0
+    total_eblc_prea_vetoes = 0
+    total_eblc_prea_cooled_acts = 0
+    total_eblc_prea_delayed_cycles = 0
+    total_eblc_prea_overlap_reqs = 0
     total_host_row_hits = 0
     total_host_row_accesses = 0
     total_useless_acts = 0
@@ -621,6 +625,10 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         total_eblc_qos_blocked_blp_cycles += c_blk_blp
         total_eblc_qos_blocked_opp_host += stats.get(f'ramulator.eblc_qos_blocked_opp_host_{ch}', c_blk_lends + c_blk_blp)
         total_eblc_qos_pim_boosted_turns += stats.get(f'ramulator.eblc_qos_pim_boosted_turns_{ch}', 0)
+        total_eblc_prea_vetoes += stats.get(f'ramulator.eblc_prea_vetoes_{ch}', 0)
+        total_eblc_prea_cooled_acts += stats.get(f'ramulator.eblc_prea_cooled_acts_{ch}', 0)
+        total_eblc_prea_delayed_cycles += stats.get(f'ramulator.eblc_prea_delayed_cycles_{ch}', 0)
+        total_eblc_prea_overlap_reqs += stats.get(f'ramulator.eblc_prea_overlap_reqs_{ch}', 0)
 
         c_plat_sum = stats.get(f'ramulator.pim_latency_sum_{ch}', 0)
         c_plat_cnt = stats.get(f'ramulator.pim_read_lat_count_{ch}', 0)
@@ -893,6 +901,10 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'eblc_qos_blocked_blp_cycles': total_eblc_qos_blocked_blp_cycles,
         'eblc_qos_blocked_opp_host': total_eblc_qos_blocked_opp_host,
         'eblc_qos_pim_boosted_turns': total_eblc_qos_pim_boosted_turns,
+        'eblc_prea_vetoes': total_eblc_prea_vetoes,
+        'eblc_prea_cooled_acts': total_eblc_prea_cooled_acts,
+        'eblc_prea_delayed_cycles': total_eblc_prea_delayed_cycles,
+        'eblc_prea_overlap_reqs': total_eblc_prea_overlap_reqs,
         'pim_reqs': pim_reqs,
         'pim_bytes': pim_bytes,
         'host_bytes': host_bytes,
@@ -1181,6 +1193,10 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'eblc_qos_blocked_blp_cycles': m['eblc_qos_blocked_blp_cycles'],
             'eblc_qos_blocked_opp_host': m['eblc_qos_blocked_opp_host'],
             'eblc_qos_pim_boosted_turns': m['eblc_qos_pim_boosted_turns'],
+            'eblc_prea_vetoes': m['eblc_prea_vetoes'],
+            'eblc_prea_cooled_acts': m['eblc_prea_cooled_acts'],
+            'eblc_prea_delayed_cycles': m['eblc_prea_delayed_cycles'],
+            'eblc_prea_overlap_reqs': m['eblc_prea_overlap_reqs'],
             'core_cycs': m['core_cycs'],
             'win_host_ipc': win_host_ipc,
             'base_win_ipc': base_win_ipc,
@@ -1979,6 +1995,10 @@ def main():
         qos_blk_blp = int(round(sum(c[key].get('eblc_qos_blocked_blp_cycles', 0) for c in all_mix_comps) / num_mixes))
         qos_blk_opp = int(round(sum(c[key].get('eblc_qos_blocked_opp_host', 0) for c in all_mix_comps) / num_mixes))
         qos_pim_bst = int(round(sum(c[key].get('eblc_qos_pim_boosted_turns', 0) for c in all_mix_comps) / num_mixes))
+        prea_vetoes = int(round(sum(c[key].get('eblc_prea_vetoes', 0) for c in all_mix_comps) / num_mixes))
+        prea_cooled = int(round(sum(c[key].get('eblc_prea_cooled_acts', 0) for c in all_mix_comps) / num_mixes))
+        prea_delayed = int(round(sum(c[key].get('eblc_prea_delayed_cycles', 0) for c in all_mix_comps) / num_mixes))
+        prea_overlap = int(round(sum(c[key].get('eblc_prea_overlap_reqs', 0) for c in all_mix_comps) / num_mixes))
         cpu_cycles = int(round(sum(c[key]['cpu_cycles'] for c in all_mix_comps) / num_mixes))
         dram_cycles = int(round(sum(c[key]['dram_cycles'] for c in all_mix_comps) / num_mixes))
         pim_reqs = int(round(sum(c[key]['pim_reqs'] for c in all_mix_comps) / num_mixes))
@@ -2164,7 +2184,8 @@ def main():
                 eblc_counter_lines.append(
                     f"  [E-BLC Counters] quota_lends={q_lends}, blp_bypasses={blp_byp}, pim_blp_bypasses={pim_blp_byp}, "
                     f"lent_granted_bursts={lent_grnt}, lent_consumed_bursts={lent_cons}, "
-                    f"qos_at_risk_epochs={qos_risk_ep}, qos_blocked_lends={qos_blk_lends}, qos_blocked_blp_cycles={qos_blk_blp}, qos_pim_boosted_turns={qos_pim_bst}"
+                    f"qos_at_risk_epochs={qos_risk_ep}, qos_blocked_lends={qos_blk_lends}, qos_blocked_blp_cycles={qos_blk_blp}, qos_pim_boosted_turns={qos_pim_bst}, "
+                    f"prea_vetoes={prea_vetoes}, prea_cooled_acts={prea_cooled}, prea_delayed_cycles={prea_delayed}, prea_overlap_reqs={prea_overlap}"
                 )
 
         report_lines.append(
@@ -2251,6 +2272,10 @@ def main():
             'EBLC_QoS_Blocked_BLP_Cycles': qos_blk_blp,
             'EBLC_QoS_Blocked_Opp_Host': qos_blk_opp,
             'EBLC_QoS_PIM_Boosted_Turns': qos_pim_bst,
+            'EBLC_PREA_Vetoes': prea_vetoes,
+            'EBLC_PREA_Cooled_ACTs': prea_cooled,
+            'EBLC_PREA_Delayed_Cycles': prea_delayed,
+            'EBLC_PREA_Overlap_Reqs': prea_overlap,
             'Total_Cycles': cpu_cycles,
             'Total_DRAM_Cycles': dram_cycles,
             'Deadline_Miss': miss_val,
@@ -2322,6 +2347,7 @@ def main():
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
             'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_PIM_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
             'EBLC_QoS_At_Risk_Epochs', 'EBLC_QoS_Blocked_Lends', 'EBLC_QoS_Blocked_BLP_Cycles', 'EBLC_QoS_Blocked_Opp_Host', 'EBLC_QoS_PIM_Boosted_Turns',
+            'EBLC_PREA_Vetoes', 'EBLC_PREA_Cooled_ACTs', 'EBLC_PREA_Delayed_Cycles', 'EBLC_PREA_Overlap_Reqs',
             'Total_Cycles', 'Total_DRAM_Cycles', 'Deadline_Miss', 'Deadline_Miss_Count'
         ])
         writer.writeheader()
