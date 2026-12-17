@@ -1,0 +1,39 @@
+# Section 4.2 `E-BLC` QoS/Slack-Aware Control (`eblc_qos`) Verification Report
+
+## 1. Frozen Control Architecture & Calibrated Parameters
+- **Slack predictor**: Hardware-simple exponential moving average (`alpha = 0.25`, shift-add `>> 2`) blended `50/50` with job-cumulative service rate, using deadline-anchored elapsed time (`clk - pim_job_sched_start_clk`).
+- **Thresholds & hysteresis deadband**:
+  - `qos_thresh_high = 0.06` (`tier 1`: grow `N_limit` when `host_util > 0.50 && sr_trend >= -0.004`)
+  - `qos_thresh_high_exit = 0.04` -> `tier 0` **hold deadband** `[0.03, 0.06)` (only decrements when `log_slack_ratio < qos_thresh_recover || sr_trend < -0.015`)
+  - `qos_thresh_low = 0.00`, `qos_thresh_recover = 0.03` (`qos_at_risk` hysteresis)
+- **Row-aligned PIM escalation**: Latched `turn_P_limit` at PIM turn boundaries (`64 -> 128` only when `qos_at_risk && qos_epoch_cnt >= (prev_job_p_boosted ? 2 : 3) && N_limit <= N_min && last_qos_slack_ratio < -0.06`), resetting cleanly on pause/back-to-back rollover.
+- **Opportunistic Host Gates & Telemetry**: `eblc_qos_blocked_lends` (turn-end lending blocks) and `eblc_qos_blocked_blp_cycles` (PIM-turn BLP bypass block cycles) tracked separately; `epoch_host_budget` preserves `max(base_budget_q, min(consecutive_host, turn_base_N))` under mid-turn `qos_at_risk` clamping.
+
+## 2. Backward-Compatibility & Accounting Gates (`SPEC2006 2.15x`)
+- **`[PARITY-PASS]` (`all_flags_off`)**: Exact bit-for-bit match vs `AT-BLC` (`IPC = 10.2275`, `dram_cyc = 13,437,209`, 16 cores `record_cycs` + 4 channel timelines exact).
+- **`[PARITY-PASS]` (`lending=on, max_epoch_lend=0`)**: Exact bit-for-bit match vs `AT-BLC`.
+- **`[BLP-COMPAT-PASS]` (`rank, blp=on, qos=off`)**: Exact bit-for-bit match vs `results/eblc_blp/spec2006_2.15_blp_only` (`IPC = 10.9340`, `DRAM_cyc = 12,579,167`, all 4 channel timelines exact).
+- **Host utilization clamping**: Max observed `host_util = 1.0337` (minor 64B cache-line drain tail comparable to `AT-BLC` `1.0039`; zero `2.50` mid-turn budget collapse spikes).
+
+## 3. Final Cross-Regime Results (`SPEC2006`)
+
+| Regime | Variant | Host IPC | Worst/T | Steady/T | QoS % | Blocked Lends / BLP Cyc | Boosted Turns |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `2.15x` | `AT-BLC (ch)` | `10.2275` | `0.9180x` | `0.9058x` | `100.00%` | `0 / 0` | `0` |
+| `2.15x` | `E-BLC (QoS)` | `10.3268` | `0.9686x` | `0.9627x` | `100.00%` | `0 / 0` | `0` |
+| `2.15x` | `E-BLC (BLP+QoS)` | `11.1722` | `0.9656x` | `0.9637x` | `100.00%` | `0 / 71022` | `0` |
+| `2.15x` | `E-BLC (Full)` | `11.1601` | `0.9673x` | `0.9609x` | `100.00%` | `15262 / 64950` | `0` |
+| `3.0x` | `E-BLC (QoS)` | `11.6686` | `0.9690x` | `0.9654x` | `100.00%` | `0 / 0` | `0` |
+| `3.0x` | `E-BLC (Full)` | `12.3156` | `0.9674x` | `0.9637x` | `100.00%` | `8071 / 28857` | `0` |
+| `high` | `E-BLC (QoS)` | `2.7144` | `0.9708x` | `0.9615x` | `100.00%` | `0 / 0` | `0` |
+| `high` | `E-BLC (Full)` | `3.0780` | `0.9680x` | `0.9579x` | `100.00%` | `23467 / 58850` | `0` |
+| `1.50x` | `E-BLC (QoS)` | `7.4643` | `0.9656x` | `0.9606x` | `100.00%` | `0 / 0` | `69` |
+| `1.50x` | `E-BLC (BLP+QoS)` | `7.8145` | `0.9967x` | `0.9940x` | `100.00%` | `0 / 7141164` | `82` |
+| `1.50x` | `E-BLC (Full)` | `7.8145` | `0.9967x` | `0.9940x` | `100.00%` | `24962 / 7141164` | `82` |
+| `1.25x` | `E-BLC (QoS)` | `5.5903` | `1.0613x` | `1.0605x` | `0.00%` | `0 / 0` | `25423` |
+| `1.25x` | `E-BLC (Full)` | `5.5987` | `1.0616x` | `1.0605x` | `0.00%` | `23204 / 48640840` | `28359` |
+| `med` | `E-BLC (Full)` | `5.7431` | `0.9699x` | `0.9644x` | `100.00%` | `10785 / 46853` | `0` |
+| `low (8M)` | `E-BLC (Full)` | `37.1030` | `0.9653x` | `0.9157x` | `100.00%` | `1492 / 72641` | `0` |
+| `clk 1:1` | `E-BLC (Full)` | `8.8802` | `0.9728x` | `0.9635x` | `100.00%` | `14927 / 94022` | `0` |
+
+*(Live `SPEC2026` execution omitted locally as `ramulator/cputraces/spec2026_traces` has 0 traces on disk.)*
