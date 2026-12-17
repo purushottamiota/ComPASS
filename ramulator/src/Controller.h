@@ -1452,6 +1452,12 @@ public:
             if (configs["eblc_qos_ema_alpha"] != "") {
                 qos_ema_alpha = max(0.01, min(1.0, stod(configs["eblc_qos_ema_alpha"])));
             }
+            // Enforce monotonic ordering: low < recover <= high_exit <= high
+            if (qos_thresh_recover <= qos_thresh_low) {
+                qos_thresh_recover = qos_thresh_low + 0.005;
+            }
+            qos_thresh_high_exit = max(qos_thresh_recover, qos_thresh_high_exit);
+            qos_thresh_high = max(qos_thresh_high_exit, qos_thresh_high);
         }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
@@ -1958,7 +1964,7 @@ public:
                                 qos_smoothed_rate = fallback_rate;
                             }
                         } else {
-                            // Hardware 2-bit shift/add EMA (alpha = 0.25) over recent epoch service rate
+                            // Hardware-friendly EMA over recent epoch service rate (default alpha = 0.25, 2-bit shift/add)
                             qos_smoothed_rate = qos_ema_alpha * recent_rate + (1.0 - qos_ema_alpha) * qos_smoothed_rate;
                         }
                         double cum_rate = (pim_job_work_issued > 0) ? ((double)pim_job_work_issued / (double)log_elapsed) : fallback_rate;
