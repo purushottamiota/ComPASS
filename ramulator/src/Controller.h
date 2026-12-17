@@ -2626,9 +2626,6 @@ public:
                         } else if (find_safe_no_prea_req(&readq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask, true)) {
                             queue = &readq; req = host_req; cmd = host_cmd; is_valid_req = true;
                             is_blp_bypass_cmd = true;
-                            if (enable_prea_look && clk < compute_pim_cas_floor_clk()) {
-                                ++eblc_prea_overlap_reqs;
-                            }
                         }
                     }
                 } else {
