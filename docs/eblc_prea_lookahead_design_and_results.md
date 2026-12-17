@@ -24,7 +24,7 @@ All Config F logic in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5
    - During a `tb_pim_turn` transition on rank `prk`, if a prior Host `ACT` holds `PREA` back until `last_host_act + nRAS` (`nRAS = 134`), ready Host `RD` hits (`readq`, `clk + nRTP <= ras_done`) drain for free (`eblc_prea_overlap_reqs`).
    - Additionally, when `!qos_at_risk`, up to `prea_look_max_pim_veto` (`2` default) ready open-row Host `RD` hits on `prk` drain before issuing `Host->PIM` `Mode_PREA` (`eblc_prea_vetoes`, `eblc_prea_delayed_cycles`).
 4. **Host-Turn Lookahead Deferral & Tail `ACT` Cooling (Configurable, Ablated Off by Default):**
-   - `find_best_req()` accepts `cool_new_act_rank_mask` (with `out_cooled_act`) and `pref_same` is decoupled into soft preference (`eff_pref_same = !pim_idle`) vs. mode-switch lockout (`allow_sw_hostq`, preserved at `rem_host <= 4`).
+   - `find_best_req()` accepts `cool_new_act_rank_mask` (with `out_cooled_act`) and `pref_same` is decoupled into soft preference (`eff_pref_same = (enable_prea_look && prea_look_max_age > 1) ? !pim_idle : pref_same`) vs. mode-switch lockout (`allow_sw_hostq`, preserved at `rem_host <= 4`).
    - Bounded sibling deferral (`prea_look_max_age`), minimum dwell (`prea_look_min_dwell`), and tail `ACT` cooling (`prea_look_cool_win`) remain exposed as `.cfg` parameters for ablation; `PIM_BLP` bypasses during active deferral are blocked via `!deferring_now` and `avoid_mask |= block_pim_mask | cool_pim_mask`.
 
 ---
@@ -36,7 +36,7 @@ Four `ScalarStat` counters are exported per channel in [Controller.h](file:///c:
 - `eblc_prea_vetoes` (`PREA_Vetoes`) — `Host->PIM` open-hit veto transitions + `sibling_defer_veto` episodes
 - `eblc_prea_cooled_acts` (`PREA_Cooled_ACTs`) — tail-window cold Host `ACT` suppressions (active when `cool_win > 0`)
 - `eblc_prea_delayed_cycles` (`PREA_Delayed_Cycles`) — cycles spent delaying `Mode_PREA` (under default `max_age = 1`, `sibling_defer_veto` is off, so only the `Host->PIM` open-hit veto path triggers and increments `PREA_Vetoes` and `PREA_Delayed_Cycles` 1:1)
-- `eblc_prea_overlap_reqs` (`PREA_Overlap_Reqs`) — strictly net-new requests unlocked by `eblc_prea_look` (`tRAS`-window drain + `qos_at_risk` bubble overlap + tail overlap; baseline `!qos_at_risk` BLP bypasses already present in Config E are excluded)
+- `eblc_prea_overlap_reqs` (`PREA_Overlap_Reqs`) — overlapped DRAM commands (`PRE`, `ACT`, and `RD`/`WR`) unlocked by `eblc_prea_look` (`tRAS`-window drain + `qos_at_risk` bubble overlap + tail overlap; baseline `!qos_at_risk` BLP bypasses already present in Config E are excluded). Because a single bypassed row-conflict request can issue multiple commands (e.g., `PRE` + `ACT` + `RD`) while `EBLC_BLP_Bypasses` increments only once per unique request (`if (req->is_first_command)`), `PREA_Overlap_Reqs` can exceed `EBLC_BLP_Bypasses` (e.g., `573,694` overlapped commands vs. `461,535` unique bypassed requests on `SPEC2006 1.25x`).
 
 **Per-Channel Hardware Storage Estimate (`R = 2` ranks, `B = 16` banks, `4` BGs/rank, `Q = 32..64` queue depth):**
 
@@ -112,7 +112,7 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
 | **`1.25x`** | `Config E` | `32.1681` | `29.67%` | `77.24%` | `75,156` | `28,728` | `9,899,538` | `54.55%` | `1.0181` | `26,453` | `0 / 0 / 0` |
 | **`1.25x`** | **`Config F`** | **`35.3756`** (`+10.0%`) | **`22.48%`** | **`72.45%`** | **`56,974`** (`-24.2%`) | **`26,050`** (`-9.3%`) | **`7,949,812`** (`-19.7%`) | **`96.30%`** (`26/27`) | **`1.0030`** | **`337,064`** (`12.7x`) | `970 / 970 / 341,801` |
 
-*(Note: Under default `max_age = 1`, `sibling_defer_veto` is inactive, so only the `Host->PIM` open-hit veto path fires and `PREA_Vetoes == PREA_Delayed_Cycles` 1:1. `PREA_Overlap_Reqs` excludes baseline `!qos_at_risk` BLP bypasses.)*
+*(Note: Under default `max_age = 1`, `sibling_defer_veto` is inactive, so only the `Host->PIM` open-hit veto path fires and `PREA_Vetoes == PREA_Delayed_Cycles` 1:1. `PREA_Overlap_Reqs` excludes baseline `!qos_at_risk` BLP bypasses and counts overlapped DRAM commands (`PRE`/`ACT`/`RD`) rather than unique requests, so a single multi-command bypassed request can contribute multiple increments and allow `PREA_Overlap_Reqs > EBLC_BLP_Bypasses`.)*
 
 *Per-mix SPEC CPU2026 `1.25x` Config F breakdown:*
 - `Mix 0` (memory-heavier): Host IPC `31.4584` (`SD 25.44%`, `WstCore 73.08%`), `ModePRA 69,394`, `QoS 93.75% (15/16)`, `Wrst 1.0030x`, `V=996`, `O=465,597`.
