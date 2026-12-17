@@ -527,6 +527,8 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_eblc_lent_granted = 0
     total_eblc_lent_consumed = 0
     total_eblc_qos_at_risk_epochs = 0
+    total_eblc_qos_blocked_lends = 0
+    total_eblc_qos_blocked_blp_cycles = 0
     total_eblc_qos_blocked_opp_host = 0
     total_eblc_qos_pim_boosted_turns = 0
     total_host_row_hits = 0
@@ -611,7 +613,11 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         total_eblc_lent_granted += stats.get(f'ramulator.eblc_lent_granted_bursts_{ch}', 0)
         total_eblc_lent_consumed += stats.get(f'ramulator.eblc_lent_consumed_bursts_{ch}', 0)
         total_eblc_qos_at_risk_epochs += stats.get(f'ramulator.eblc_qos_at_risk_epochs_{ch}', 0)
-        total_eblc_qos_blocked_opp_host += stats.get(f'ramulator.eblc_qos_blocked_opp_host_{ch}', 0)
+        c_blk_lends = stats.get(f'ramulator.eblc_qos_blocked_lends_{ch}', 0)
+        c_blk_blp = stats.get(f'ramulator.eblc_qos_blocked_blp_cycles_{ch}', 0)
+        total_eblc_qos_blocked_lends += c_blk_lends
+        total_eblc_qos_blocked_blp_cycles += c_blk_blp
+        total_eblc_qos_blocked_opp_host += stats.get(f'ramulator.eblc_qos_blocked_opp_host_{ch}', c_blk_lends + c_blk_blp)
         total_eblc_qos_pim_boosted_turns += stats.get(f'ramulator.eblc_qos_pim_boosted_turns_{ch}', 0)
 
         c_plat_sum = stats.get(f'ramulator.pim_latency_sum_{ch}', 0)
@@ -880,6 +886,8 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'eblc_lent_granted': total_eblc_lent_granted,
         'eblc_lent_consumed': total_eblc_lent_consumed,
         'eblc_qos_at_risk_epochs': total_eblc_qos_at_risk_epochs,
+        'eblc_qos_blocked_lends': total_eblc_qos_blocked_lends,
+        'eblc_qos_blocked_blp_cycles': total_eblc_qos_blocked_blp_cycles,
         'eblc_qos_blocked_opp_host': total_eblc_qos_blocked_opp_host,
         'eblc_qos_pim_boosted_turns': total_eblc_qos_pim_boosted_turns,
         'pim_reqs': pim_reqs,
@@ -1165,6 +1173,8 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'eblc_lent_granted': m['eblc_lent_granted'],
             'eblc_lent_consumed': m['eblc_lent_consumed'],
             'eblc_qos_at_risk_epochs': m['eblc_qos_at_risk_epochs'],
+            'eblc_qos_blocked_lends': m['eblc_qos_blocked_lends'],
+            'eblc_qos_blocked_blp_cycles': m['eblc_qos_blocked_blp_cycles'],
             'eblc_qos_blocked_opp_host': m['eblc_qos_blocked_opp_host'],
             'eblc_qos_pim_boosted_turns': m['eblc_qos_pim_boosted_turns'],
             'core_cycs': m['core_cycs'],
@@ -1959,6 +1969,8 @@ def main():
         lent_grnt = int(round(sum(c[key]['eblc_lent_granted'] for c in all_mix_comps) / num_mixes))
         lent_cons = int(round(sum(c[key]['eblc_lent_consumed'] for c in all_mix_comps) / num_mixes))
         qos_risk_ep = int(round(sum(c[key].get('eblc_qos_at_risk_epochs', 0) for c in all_mix_comps) / num_mixes))
+        qos_blk_lends = int(round(sum(c[key].get('eblc_qos_blocked_lends', 0) for c in all_mix_comps) / num_mixes))
+        qos_blk_blp = int(round(sum(c[key].get('eblc_qos_blocked_blp_cycles', 0) for c in all_mix_comps) / num_mixes))
         qos_blk_opp = int(round(sum(c[key].get('eblc_qos_blocked_opp_host', 0) for c in all_mix_comps) / num_mixes))
         qos_pim_bst = int(round(sum(c[key].get('eblc_qos_pim_boosted_turns', 0) for c in all_mix_comps) / num_mixes))
         cpu_cycles = int(round(sum(c[key]['cpu_cycles'] for c in all_mix_comps) / num_mixes))
@@ -2146,7 +2158,7 @@ def main():
                 eblc_counter_lines.append(
                     f"  [E-BLC Counters] quota_lends={q_lends}, blp_bypasses={blp_byp}, pim_blp_bypasses={pim_blp_byp}, "
                     f"lent_granted_bursts={lent_grnt}, lent_consumed_bursts={lent_cons}, "
-                    f"qos_at_risk_epochs={qos_risk_ep}, qos_blocked_opp_host={qos_blk_opp}, qos_pim_boosted_turns={qos_pim_bst}"
+                    f"qos_at_risk_epochs={qos_risk_ep}, qos_blocked_lends={qos_blk_lends}, qos_blocked_blp_cycles={qos_blk_blp}, qos_pim_boosted_turns={qos_pim_bst}"
                 )
 
         report_lines.append(
@@ -2228,6 +2240,8 @@ def main():
             'EBLC_Lent_Granted_Bursts': lent_grnt,
             'EBLC_Lent_Consumed_Bursts': lent_cons,
             'EBLC_QoS_At_Risk_Epochs': qos_risk_ep,
+            'EBLC_QoS_Blocked_Lends': qos_blk_lends,
+            'EBLC_QoS_Blocked_BLP_Cycles': qos_blk_blp,
             'EBLC_QoS_Blocked_Opp_Host': qos_blk_opp,
             'EBLC_QoS_PIM_Boosted_Turns': qos_pim_bst,
             'Total_Cycles': cpu_cycles,
@@ -2300,7 +2314,7 @@ def main():
             'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
             'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_PIM_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
-            'EBLC_QoS_At_Risk_Epochs', 'EBLC_QoS_Blocked_Opp_Host', 'EBLC_QoS_PIM_Boosted_Turns',
+            'EBLC_QoS_At_Risk_Epochs', 'EBLC_QoS_Blocked_Lends', 'EBLC_QoS_Blocked_BLP_Cycles', 'EBLC_QoS_Blocked_Opp_Host', 'EBLC_QoS_PIM_Boosted_Turns',
             'Total_Cycles', 'Total_DRAM_Cycles', 'Deadline_Miss', 'Deadline_Miss_Count'
         ])
         writer.writeheader()
