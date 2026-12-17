@@ -1,6 +1,6 @@
 # E-BLC Config F (`eblc_prea_look`): PREA Lookahead Design, Hardware Cost, Ablations & Step 4 Verification
 
-> **Scope:** Config F implementation in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) and [evaluate_policies.py](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/evaluate_policies.py), built on top of Step 1/2 audit commit `6aaff48` ([prea_lookahead_audit_step2.md](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/docs/prea_lookahead_audit_step2.md)) and reference Config E baseline `ef74348`.
+> **Scope:** Config F implementation in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) and [evaluate_policies.py](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/evaluate_policies.py), rebased cleanly onto `origin/main` commit `1ec2414` (`P=128` hysteresis + `epoch_host_budget` clamp from `a8ea09c`, on top of Step 1/2 audit [prea_lookahead_audit_step2.md](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/docs/prea_lookahead_audit_step2.md)).
 > **Evaluated Config:** `LPDDR5_8Gb_x16 @ LPDDR5_6400`, `4 ch x 2 ranks x 16 banks`, `3:4` clock ratio (`2.40 GHz` CPU / `3.20 GHz` DRAM, `tCK = 0.3125 ns`), `pim_work = 65536/ch`, `--pim-scope eblc_rank`, all baseline policies (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`, `PIM-Only`) reused without re-running.
 
 ---
@@ -58,12 +58,11 @@ All checks (`prea_host_bank_bmp[rk] != 0`, `clk + nBL + nRTRS <= pim_cas_floor`,
 
 | Check | Command / Scope | Observed Result |
 | :--- | :--- | :--- |
-| **All-off vs `AT-BLC` (`SPEC2006 2.15x`)** | `E_BLC` (`eblc_*=off`, `scope=channel`) vs `ef74348` `s06_atblc_ch` | **`IPC 10.227524 == 10.227524`**, `diffs = 0` |
-| **PREA-look off vs `Config E` (`SPEC2006 2.15x`)** | `E_BLC` (`prea_look=off`, `scope=eblc_rank`) vs `ef74348` `s06_eblc_full_215` | **`IPC 11.160113 == 11.160113`**, `diffs = 0` |
-| **All-off vs `AT-BLC` (`SPEC2026 Mix0`)** | `E_BLC` (`eblc_*=off`, `scope=channel`) vs `ef74348` `s26_atblc_m0` | **`IPC 36.956230 == 36.956230`**, `diffs = 0` |
-| **`PREA` trace accounting (`warmup_insts=0`)** | `record_cmd_trace=on`, `expected_limit_insts=200000` across 8 trace files | **`TRACE_PREA = 7,110 == mode(6,389) + row(5) + ref(716) = 7,110`** |
-| **Address balance across final matrix** | All 11 Config F runs (`SPEC2006` + `SPEC2026`) | **`addr_overflow = 0`**, Host Rank CV `0.07%–2.49%`, BG CV `1.48%–3.26%` |
-| **`evaluate_policies.py --reparse` smoke** | `spec2006 2.15x`, cached `baseline_stats.tar.gz` + fresh Config F | Exit `0`; `[E-BLC Counters]` prints `prea_vetoes=5079, prea_cooled_acts=0, prea_delayed_cycles=5079, prea_overlap_reqs=5543`; CSVs written cleanly |
+| **All-off vs `AT-BLC` (`SPEC2006 2.15x`)** | `E_BLC` (`eblc_*=off`, `scope=channel`) vs `AT-BLC (ch)` reference | **`IPC 10.227524 == 10.227524`**, `diffs = 0` |
+| **PREA-look off vs `1ec2414 Config E` (`SPEC2006 1.25x`)** | `E_BLC` (`prea_look=off`, `scope=eblc_rank`) vs `1ec2414` `spec2006_1.25_full` CSV | **`IPC 5.5108 == 5.5108`**, **`ModePRA 94,465 == 94,465`**, **`QoS 80.00%`**, **`Wrst 1.0174`**, `prea_cnts = (0,0,0,0)` |
+| **`PREA` trace accounting (`warmup_insts=0`)** | `record_cmd_trace=on`, `expected_limit_insts=200000` across 8 trace files | **`TRACE_PREA = 7,176 == mode(6,446) + row(4) + ref(726) = 7,176`** |
+| **Address balance across final matrix** | All 11 Config F runs (`SPEC2006` + `SPEC2026`) | **`addr_overflow = 0`** everywhere |
+| **`evaluate_policies.py --reparse` smoke** | `spec2006 2.15x`, cached `baseline_stats.tar.gz` + fresh Config F | Exit `0`; `[E-BLC Counters]` prints `prea_vetoes=5279, prea_cooled_acts=0, prea_delayed_cycles=5279, prea_overlap_reqs=5274`; CSVs written cleanly |
 
 ---
 
@@ -81,39 +80,40 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
      - `defer8 + veto2` (`cool=0`): `IPC = 8.2723`, `QoS = 85.7% (12/14)`, `Wrst = 1.0011`.
      - **`veto2_only` (`max_age=1, min_dwell=0, cool_win=0, max_pim_veto=2`):** **`IPC = 8.1913 (+4.82%)`, `QoS = 100.0% (14/14)`, `Wrst = 0.9996`, `RowPRA = 2,933 (-45.6%)`**!
    - Draining up to `2` ready open-row Host hits on `prk` prior to `Host->PIM Mode_PREA` reduces `RowPRA` and lowers pressure enough to retain **100.0% QoS** at `1.50x` while preserving bubble-overlap Host IPC gains.
-3. **Why `1.25x` (`875,128` ticks) remains at `~1.062x` even with `-15.5%` to `-22.8% ModePRA`:**
-   - Under `E-BLC`, `compute_pim_turn_quota()` only escalates `P` from `64` to `128` when `last_qos_slack_ratio < -0.06`. Every cycle reclaimed from `Mode_PREA` reduction (`-15.5%` `SPEC2006`, `-22.8%` `SPEC2026 Mix0`) and bubble overlap lifts PIM slack toward `-0.05`, causing the closed-loop QoS controller to turn `P_boost` off earlier and convert all reclaimed DRAM bandwidth into **Host performance** (`+25.6%` IPC on `SPEC2006 1.25x`, `+12.9%` on `SPEC2026 1.25x Mix0`) rather than pushing `Wrst` below `1.06x` without modifying Config E's `-0.06` threshold.
+3. **Preserving Host turn-order parity (`eff_pref_same`) restores `SPEC2006 1.50x` (`100%`) and elevates `SPEC2026 1.25x` (`96.3%`):**
+   - Forcing `eff_pref_same = !pim_idle` unconditionally altered Host turn request order even before `qos_at_risk` engaged (`39` fewer PIM bursts already in Epoch 1 of `SPEC2006 1.25x`), dropping `SPEC2006 1.50x` on `1ec2414` to `92.86%` (`1.0006x`). Gating `eff_pref_same = (enable_prea_look && prea_look_max_age > 1) ? !pim_idle : pref_same` restored `SPEC2006 1.50x` to **`100.00%` (`14/14`, `0.9997x`)** and lifted **`SPEC2026 1.25x`** from `1ec2414 Config E`'s **`54.55%` (`1.0181x`)** up to **`96.30%` QoS (`26/27`, `1.0030x` worst; Mix 1 `100.00%`)** with **`-24.2%` `ModePRA`** and **`+10.0%` IPC**.
+   - On `SPEC2006 1.25x`, `1ec2414 Config E` achieved `80.00%` QoS (`1.0174x`) by blocking Host `BLP` (`19,754` bypasses) and throttling Host cores (`IPC = 5.5108`, `67.05%` slowdown). Unlocking bubble-safe `Host BLP` (`461,535` bypasses) recovers **`+24.8%` Host IPC (`6.8763`)**, improves worst-job ratio slightly (`1.0174x -> 1.0170x`), and cuts `ModePRA` (`-7.2%`), `RowPRA` (`-16.1%`), and `StallCyc` (`-9.6%`), while placing all 22 jobs just above the `875K` deadline (`1.003x–1.017x`, `0.00%` QoS) due to higher Host MSHR pressure (`~100%` `host_util`).
 
 ---
 
-## 5. Final Verified Evaluation Results (`Config E` vs. Final Rebuilt `Config F`)
+## 5. Final Verified Evaluation Results (`1ec2414 Config E` vs. Rebased `Config F`)
 
 ### A. SPEC CPU2006 (`16-core`, `2.40 GHz`, `--pim-scope eblc_rank`)
 
 | Target | Config | Host IPC | Host SD | WstCore SD | ModePRA | RowPRA | StallCyc | QoS% (Met/Tot) | Wrst/Tgt | BLP | Veto / Delay / Overlap |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`2.15x`** | `Config E` | `11.1601` | `33.28%` | `47.07%` | `54,685` | `118` | `5,252,604` | **`100.0%` (`7/7`)** | `0.9673` | `259,127` | `0 / 0 / 0` |
-| **`2.15x`** | **`Config F`** | `11.1394` | `33.40%` | **`46.27%`** | `54,781` | **`76`** (`-35.6%`) | `5,334,706` | **`100.0%` (`7/7`)** | `0.9701` | **`275,745`** | `5,079 / 5,079 / 5,543` |
-| **`1.50x`** | `Config E` | `7.8145` | `53.28%` | `66.50%` | `109,070` | `5,394` | `11,188,075` | **`100.0%` (`15/15`)** | `0.9967` | `273,175` | `0 / 0 / 0` |
-| **`1.50x`** | **`Config F`** | **`8.1913`** (`+4.8%`) | **`51.03%`** | **`64.66%`** | `109,780` | **`2,933`** (`-45.6%`) | **`10,723,768`** | **`100.0%` (`14/14`)** | `0.9996` | **`371,913`** | `380 / 380 / 484,922` |
-| **`1.25x`** | `Config E` | `5.5987` | `66.53%` | `76.43%` | `136,462` | `37,237` | `16,478,621` | `0.0%` (`0/27`) | `1.0616` | `17,288` | `0 / 0 / 0` |
-| **`1.25x`** | **`Config F`** | **`7.0344`** (`+25.6%`) | **`57.94%`** | **`73.23%`** | **`115,253`** (`-15.5%`) | **`33,380`** (`-10.4%`) | **`13,984,037`** (`-15.1%`) | `0.0%` (`0/23`) | `1.0624` | **`520,703`** (`30.1x`) | `259 / 259 / 660,252` |
+| **`2.15x`** | `Config E` | `11.1601` | `33.28%` | `47.07%` | `54,685` | `118` | `5,252,604` | **`100.00%`** | `0.9673` | `259,127` | `0 / 0 / 0` |
+| **`2.15x`** | **`Config F`** | `11.1200` | `33.52%` | **`46.38%`** | `54,855` | **`53`** (`-55.1%`) | `5,343,735` | **`100.00%`** (`7/7`) | **`0.9669`** | **`272,848`** | `5,279 / 5,279 / 5,274` |
+| **`1.50x`** | `Config E` | `8.0083` | `52.12%` | `66.50%` | `111,822` | `5,911` | `11,507,182` | **`100.00%`** | `0.9976` | `255,315` | `0 / 0 / 0` |
+| **`1.50x`** | **`Config F`** | **`8.2637`** (`+3.2%`) | **`50.59%`** | **`64.77%`** | **`109,217`** (`-2.3%`) | **`3,397`** (`-42.5%`) | **`10,749,989`** (`-6.6%`) | **`100.00%`** (`14/14`) | `0.9997` | **`378,123`** | `1,219 / 1,219 / 408,283` |
+| **`1.25x`** | `Config E` | `5.5108` | `67.05%` | `74.88%` | `94,465` | `50,215` | `13,425,334` | **`80.00%`** | `1.0174` | `19,754` | `0 / 0 / 0` |
+| **`1.25x`** | **`Config F`** | **`6.8763`** (`+24.8%`) | **`58.89%`** | **`71.19%`** | **`87,663`** (`-7.2%`) | **`42,125`** (`-16.1%`) | **`12,138,096`** (`-9.6%`) | `0.00%` (`0/22`) | **`1.0170`** | **`461,535`** (`23.4x`) | `248 / 248 / 573,694` |
 
 ### B. SPEC CPU2026 (`26-benchmark` `2 x 16-core` Mixes, Mix-Averaged)
 
-| Target | Config | Host IPC | Host SD | WstCore SD | ModePRA | RowPRA | StallCyc | QoS% (Met/Tot) | Wrst/Tgt | BLP | Veto / Delay / Overlap |
+| Target | Config | Host IPC | Host SD | WstCore SD | ModePRA | RowPRA | StallCyc | QoS% | Wrst/Tgt | BLP | Veto / Delay / Overlap |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`2.15x`** | `Config E` | `40.8575` | `10.20%` | `49.65%` | `35,141` | `562` | `3,491,845` | **`100.0%` (`9/9`)** | `0.9688` | `114,846` | `0 / 0 / 0` |
-| **`2.15x`** | **`Config F`** | `40.8420` | `10.21%` | **`49.15%`** | **`34,565`** (`-1.6%`) | `578` | `3,588,382` | **`100.0%` (`9/9`)** | **`0.9635`** | **`131,976`** | `6,772 / 6,772 / 5,173` |
-| **`1.75x`** | `Config E` | `40.1259` | `11.89%` | `58.52%` | `49,584` | `1,304` | `5,090,432` | **`100.0%` (`13/13`)** | `0.9741` | `152,558` | `0 / 0 / 0` |
-| **`1.75x`** | **`Config F`** | **`40.2306`** | **`11.64%`** | **`57.80%`** | **`49,252`** | **`1,102`** (`-15.5%`) | `5,251,008` | **`100.0%` (`13/13`)** | **`0.9714`** | **`192,414`** | `10,140 / 10,140 / 12,444` |
-| **`1.50x`** | `Config E` | `38.0486` | `16.55%` | `67.66%` | `74,897` | `1,903` | `7,823,433` | **`100.0%` (`20/20`)** | `0.9883` | `240,197` | `0 / 0 / 0` |
-| **`1.50x`** | **`Config F`** | **`38.1130`** | **`16.36%`** | **`66.78%`** | **`72,802`** (`-2.8%`) | **`1,770`** | `8,019,004` | **`100.0%` (`18/18`)** | `0.9946` | **`304,788`** | `18,006 / 18,006 / 70,522` |
-| **`1.25x`** | `Config E` | `33.4195` | `26.92%` | `79.52%` | `111,219` | `17,986` | `12,596,667` | `0.0%` (`0/37`) | `1.0612` | `12,386` | `0 / 0 / 0` |
-| **`1.25x`** | **`Config F`** | **`36.4246`** (`+9.0%`) | **`20.17%`** (`-6.75pp`) | **`75.01%`** (`-4.51pp`) | **`86,444`** (`-22.3%`) | **`17,063`** (`-5.1%`) | **`10,248,376`** (`-18.6%`) | `0.0%` (`0/30`) | `1.0621` | **`381,398`** (`30.8x`) | `853 / 853 / 392,803` |
+| **`2.15x`** | `Config E` | `40.8575` | `10.20%` | `49.65%` | `35,141` | `562` | `3,491,845` | **`100.00%`** | `0.9688` | `114,846` | `0 / 0 / 0` |
+| **`2.15x`** | **`Config F`** | **`40.8794`** | **`10.12%`** | **`48.81%`** | **`34,262`** (`-2.5%`) | `585` | `3,559,398` | **`100.00%`** (`9/9`) | `0.9704` | **`137,180`** | `6,919 / 6,919 / 4,970` |
+| **`1.75x`** | `Config E` | `40.1259` | `11.89%` | `58.52%` | `49,584` | `1,304` | `5,090,432` | **`100.00%`** | `0.9741` | `152,558` | `0 / 0 / 0` |
+| **`1.75x`** | **`Config F`** | **`40.2175`** | **`11.67%`** | **`58.13%`** | `49,665` | **`1,108`** (`-15.0%`) | `5,315,518` | **`100.00%`** (`13/13`) | **`0.9673`** | **`192,974`** | `9,917 / 9,917 / 12,156` |
+| **`1.50x`** | `Config E` | `38.0068` | `16.62%` | `67.71%` | `74,862` | `1,910` | `7,780,256` | **`100.00%`** | `0.9897` | `237,842` | `0 / 0 / 0` |
+| **`1.50x`** | **`Config F`** | `37.9492` | `16.75%` | **`66.69%`** | **`72,351`** (`-3.4%`) | **`1,837`** (`-3.8%`) | `8,009,006` | **`100.00%`** (`18/18`) | `0.9946` | **`310,529`** | `18,522 / 18,522 / 59,256` |
+| **`1.25x`** | `Config E` | `32.1681` | `29.67%` | `77.24%` | `75,156` | `28,728` | `9,899,538` | `54.55%` | `1.0181` | `26,453` | `0 / 0 / 0` |
+| **`1.25x`** | **`Config F`** | **`35.3756`** (`+10.0%`) | **`22.48%`** | **`72.45%`** | **`56,974`** (`-24.2%`) | **`26,050`** (`-9.3%`) | **`7,949,812`** (`-19.7%`) | **`96.30%`** (`26/27`) | **`1.0030`** | **`337,064`** (`12.7x`) | `970 / 970 / 341,801` |
 
 *(Note: Under default `max_age = 1`, `sibling_defer_veto` is inactive, so only the `Host->PIM` open-hit veto path fires and `PREA_Vetoes == PREA_Delayed_Cycles` 1:1. `PREA_Overlap_Reqs` excludes baseline `!qos_at_risk` BLP bypasses.)*
 
-*Per-mix SPEC CPU2026 breakdown (`Mix 0` memory-heavier / `Mix 1` lighter):*
-- `1.25x Mix 0`: Host IPC **`28.7787 -> 32.4796 (+12.86%)`**, Slowdown **`31.79% -> 23.02% (-8.77 pp)`**, ModePRA **`137,156 -> 105,826 (-22.8%)`**, Stall **`15.38M -> 12.49M (-18.8%)`**, BLP **`17,873 -> 513,724`**.
-- `1.25x Mix 1`: Host IPC **`38.0604 -> 40.3695 (+6.07%)`**, Slowdown **`22.05% -> 17.32% (-4.73 pp)`**, ModePRA **`85,282 -> 67,063 (-21.4%)`**, Stall **`9.81M -> 8.00M (-18.4%)`**, BLP **`6,900 -> 249,071`**.
+*Per-mix SPEC CPU2026 `1.25x` Config F breakdown:*
+- `Mix 0` (memory-heavier): Host IPC `31.4584` (`SD 25.44%`, `WstCore 73.08%`), `ModePRA 69,394`, `QoS 93.75% (15/16)`, `Wrst 1.0030x`, `V=996`, `O=465,597`.
+- `Mix 1` (lighter): Host IPC `39.2928` (`SD 19.53%`, `WstCore 71.82%`), `ModePRA 44,554`, `QoS 100.00% (11/11)`, `Wrst 0.9974x`, `V=945`, `O=218,005`.

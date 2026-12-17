@@ -2631,7 +2631,7 @@ public:
                 } else {
                     int rem_host = host_quota - (consecutive_host + in_flight_host);
                     bool pref_same = (!pim_idle && rem_host <= 4);
-                    bool eff_pref_same = enable_prea_look ? !pim_idle : pref_same;
+                    bool eff_pref_same = (enable_prea_look && prea_look_max_age > 1) ? !pim_idle : pref_same;
                     bool allow_sw_hostq = pim_idle || !(pref_same && has_pending_same_mode_host(hostq));
                     bool allow_sw_altq = pim_idle || !(pref_same && has_pending_same_mode_host(altq));
                     unsigned int block_pim_mask = 0;
@@ -2732,7 +2732,7 @@ public:
                                 if (enable_qos && turn_P_limit > P_limit) cur_job_p_boosted = true;
                                 int base_budget_q = enable_lending ? compute_host_base_quota() : host_quota;
                                 epoch_host_budget += enable_qos
-                                    ? max(base_budget_q, min((int)consecutive_host, turn_base_N))
+                                    ? max(base_budget_q, max(0, (int)consecutive_host - turn_lent_consumed))
                                     : base_budget_q;
                                 eblc_elastic_quota = 0;
                                 turn_lent_consumed = 0;
