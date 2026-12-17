@@ -69,7 +69,7 @@ Source: [`ramulator/results/spec2006/target2.15/compass_evaluation_metrics.csv`]
 | **`ST-BLC` (`N=64, P=64`)** | **`10.6735`** | **`36.19%`** | **`0.5674x`** (**`0.5544x`**) | **`52.67%`** | **`16.99`** (**`15.64`**) | `211.63` | `0.988` (`0.76`) | `16.19` | `21.41` | `87,818` (`11,771.7`) | `62.0 / 64.0` | `4,928.1` | `1,663,256` (`1.105x`) | `1.114x` (`1.112x`, `0.0%`) | `896,561` |
 | **`AT-BLC` (Adaptive)** | `10.2275` | `38.85%` | `0.5519x` (`0.5416x`) | `53.25%` | `16.70` (`11.91`) | `205.15` | **`0.965`** (**`0.47`**) | **`19.79`** | **`21.40`** | **`86,190`** (**`11,539.8`**) | `39.9 / 64.0` | **`1,729.2`** | **`1,363,386`** (**`0.906x`**) | **`0.918x`** (**`0.918x`**, **`100.0%`**) | **`882,138`** |
 
-*(Note: Unified `E-BLC` hooks in `Controller.h` default all `eblc_*` flags to `off` — verified bit-for-bit identical to `AT-BLC` on all 2,696 stat lines via `--eblc-parity-check` — and are gated behind `--include-eblc` in `evaluate_policies.py` for future BLP/QoS/PREA extensions.)*
+*(Note: Unified `E-BLC` hooks in `Controller.h` default all `eblc_*` flags to `off` — verified bit-for-bit identical to `AT-BLC` via `--eblc-parity-check` — and are gated behind `--include-eblc` in `evaluate_policies.py`. For the implemented Section 4.1 lending/BLP and Section 4.2 QoS/slack control results, see [`docs/eblc_lending_design_and_results.md`](./eblc_lending_design_and_results.md) and [`docs/eblc_qos_control_design_and_results.md`](./eblc_qos_control_design_and_results.md); `eblc_prea_look` remains a future extension.)*
 
 ### 2.2 `SPEC CPU2026` Primary (`2.40 GHz`, `26` Traces / `2 × 16`-Core Mixes, `2.15x` Target)
 

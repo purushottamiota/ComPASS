@@ -14,6 +14,7 @@
 - **`[PARITY-PASS]` (`lending=on, max_epoch_lend=0`)**: Exact bit-for-bit match vs `AT-BLC`.
 - **`[BLP-COMPAT-PASS]` (`rank, blp=on, qos=off`)**: Exact bit-for-bit match vs `results/eblc_blp/spec2006_2.15_blp_only` (`IPC = 10.9340`, `DRAM_cyc = 12,579,167`, all 4 channel timelines exact).
 - **Host utilization clamping**: Max observed `host_util = 1.0337` (minor 64B cache-line drain tail comparable to `AT-BLC` `1.0039`; zero `2.50` mid-turn budget collapse spikes).
+- **Monotonic override clamp guard**: Enforced `low < recover <= high_exit <= high` in [`Controller.h`](../../../../ramulator/src/Controller.h) and verified under inverted overrides (`inverted_guard_215`: `IPC = 11.1583`, `Wrst/T = 0.9836x`, `100.00%` QoS).
 
 ## 3. Final Cross-Regime Results (`SPEC2006`)
 
@@ -37,3 +38,12 @@
 | `clk 1:1` | `E-BLC (Full)` | `8.8802` | `0.9728x` | `0.9635x` | `100.00%` | `14927 / 94022` | `0` |
 
 *(Live `SPEC2026` execution omitted locally as `ramulator/cputraces/spec2026_traces` has 0 traces on disk.)*
+
+## 4. Artifact & Documentation Links
+- **Design & Full Report**: [`docs/eblc_qos_control_design_and_results.md`](../../../../docs/eblc_qos_control_design_and_results.md)
+- **Step-by-Step Index**: [`README.md`](README.md)
+  - Step 1: [`step1_hardware_slack_predictor_and_parity/`](step1_hardware_slack_predictor_and_parity/)
+  - Step 2: [`step2_slack_driven_quota_and_opp_host_gate/`](step2_slack_driven_quota_and_opp_host_gate/)
+  - Step 3: [`step3_edge_hardening_and_row_aligned_pim_turns/`](step3_edge_hardening_and_row_aligned_pim_turns/)
+  - Step 4: [`step4_threshold_calibration_and_blp_lending_ablation/`](step4_threshold_calibration_and_blp_lending_ablation/)
+  - Step 5: [`step5_final_review_fixes_and_cross_regime_verification/`](step5_final_review_fixes_and_cross_regime_verification/)
