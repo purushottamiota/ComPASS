@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-16T17:50:38.480980",
+  "git_commit": "81972fe",
+  "pim_scope": "rank",
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/user/.gemini/antigravity/brain/00eb7e4b-db1a-4abf-b4da-896f7fe7f2df/scratch/step4_out/_tar_base/spec2006/intensity_high",
+  "out_dir": "/mnt/c/Users/user/.gemini/antigravity/brain/00eb7e4b-db1a-4abf-b4da-896f7fe7f2df/scratch/step4_out/s06_high_full"
+}

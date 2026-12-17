@@ -1,0 +1,5 @@
+Run,Kind,Target_Ticks,Host_IPC,AT_BLC_IPC,Host_Slowdown_Pct,Jobs_Meeting_QoS_Pct,Worst_Job_Over_Target,Steady_Over_Target,Mean_Host_Turn_Bursts,Mean_PIM_Turn_Reqs,Mode_PREAs,PIM_Row_PREAs,BLP_Bypasses,PIM_BLP_Bypasses,Lent_Consumed,Lent_Granted,QoS_At_Risk_Epochs,QoS_Blocked_Opp_Host,QoS_PIM_Boosted_Turns
+full_def_150,raw,1050153,8.0045,,,100.00,0.9980,0.9945,15.89,64.00,108307,4826,291262,12550,0,0,850,5578770,0
+full_def_215,raw,1505219,11.1564,,,100.00,0.9665,0.9593,41.50,64.00,54570,205,250676,512,2835,2840,15,115754,0
+parity,eval,1505219,10.2275,10.2275,38.85,100.00,0.9180,0.9058,39.86,64.00,86190,837,0,0,0,0,0,0,0
+qos_def_215,raw,1505219,10.3907,,,100.00,0.9627,0.9597,45.08,64.00,88303,253,0,0,0,0,10,0,0
