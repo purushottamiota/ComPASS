@@ -368,10 +368,11 @@ public:
     double last_qos_slack_ratio = 0.0;
     int qos_slack_tier = 0;       // 1 = large slack, 0 = moderate slack, -1 = deadline at risk
     bool qos_at_risk = false;
-    double qos_thresh_high = 0.09;
-    double qos_thresh_high_exit = 0.07;
+    double qos_thresh_high = 0.06;
+    double qos_thresh_high_exit = 0.04;
     double qos_thresh_low = 0.00;
-    double qos_thresh_recover = 0.03;
+    double qos_thresh_recover = 0.025;
+    double qos_ema_alpha = 0.25;
     struct TimelineSample {
         long cycle;
         int base_N;
@@ -1427,6 +1428,21 @@ public:
             if (configs["eblc_max_epoch_lend"] != "") {
                 eblc_max_epoch_lend = max(0, stoi(configs["eblc_max_epoch_lend"]));
             }
+            if (configs["eblc_qos_thresh_high"] != "") {
+                qos_thresh_high = stod(configs["eblc_qos_thresh_high"]);
+            }
+            if (configs["eblc_qos_thresh_high_exit"] != "") {
+                qos_thresh_high_exit = stod(configs["eblc_qos_thresh_high_exit"]);
+            }
+            if (configs["eblc_qos_thresh_low"] != "") {
+                qos_thresh_low = stod(configs["eblc_qos_thresh_low"]);
+            }
+            if (configs["eblc_qos_thresh_recover"] != "") {
+                qos_thresh_recover = stod(configs["eblc_qos_thresh_recover"]);
+            }
+            if (configs["eblc_qos_ema_alpha"] != "") {
+                qos_ema_alpha = max(0.01, min(1.0, stod(configs["eblc_qos_ema_alpha"])));
+            }
         }
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
@@ -1928,7 +1944,7 @@ public:
                             }
                         } else {
                             // Hardware 2-bit shift/add EMA (alpha = 0.25) over recent epoch service rate
-                            qos_smoothed_rate = 0.25 * recent_rate + 0.75 * qos_smoothed_rate;
+                            qos_smoothed_rate = qos_ema_alpha * recent_rate + (1.0 - qos_ema_alpha) * qos_smoothed_rate;
                         }
                         double cum_rate = (pim_job_work_issued > 0) ? ((double)pim_job_work_issued / (double)log_elapsed) : fallback_rate;
                         log_qos_rate = max(0.5 * qos_smoothed_rate + 0.5 * cum_rate, 1e-6);
@@ -2283,7 +2299,9 @@ public:
                         turn_started_host_lines.clear();
                     } else if (consecutive_host >= host_quota_now && !host_started) {
                         const int lend_step = 2; // full 64B cache line (2 x 32B bursts) to stay paired with draining_host
-                        bool lend_cond = enable_qos ? (qos_slack_tier >= 1 && !qos_at_risk) : (last_epoch_delta > blc_lambda);
+                        bool lend_cond = enable_qos
+                            ? (qos_slack_tier >= 1 && !qos_at_risk && last_epoch_delta > blc_lambda)
+                            : (last_epoch_delta > blc_lambda);
                         bool has_lend_hit = enable_lending &&
                             eblc_elastic_quota + lend_step <= eblc_max_turn_lend &&
                             epoch_lent_bursts + lend_step <= eblc_max_epoch_lend &&
