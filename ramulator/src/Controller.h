@@ -381,6 +381,7 @@ public:
     bool eblc_blp = false;
     bool eblc_qos = false;
     bool eblc_prea_look = false;
+    bool cfg_protect_actq_banks = false;
     // Section 4.3 PREA-lookahead O(1) pending-work bitmap & bounded deferral state
     long prea_look_max_age = 1;
     int prea_look_min_dwell = 0;
@@ -1535,6 +1536,7 @@ public:
             qos_thresh_high_exit = max(qos_thresh_recover, qos_thresh_high_exit);
             qos_thresh_high = max(qos_thresh_high_exit, qos_thresh_high);
         }
+        cfg_protect_actq_banks = parse_flag("protect_actq_banks") && !configs.is_pim_only();
         N_min = min(N_min, N_limit);
         N_max = max(N_max, N_limit);
         turn_base_N = N_limit;
@@ -1554,6 +1556,9 @@ public:
                (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle,
                (double)pim_readq_cap, (int)eblc_lending, (int)eblc_blp, (int)eblc_qos, (int)eblc_prea_look,
                (int)eblc_max_turn_lend, (int)eblc_max_epoch_lend);
+        if (cfg_protect_actq_banks) {
+            printf("[BLC-ABLATION] ch=%d protect_actq_banks=1\n", (int)channel->id);
+        }
 
         int init_ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
         int init_banks = channel->spec->org_entry.count[int(T::Level::Bank)];
@@ -2452,6 +2457,7 @@ public:
             else { // ST_BLC, AT_BLC, and E_BLC (unified BLC core; E_BLC with all flags off is identical to AT_BLC)
                 bool enable_lending = (policy_type == PolicyType::E_BLC && eblc_lending);
                 bool enable_blp = (policy_type == PolicyType::E_BLC && eblc_blp && pim_scope_per_rank);
+                bool protect_actq = cfg_protect_actq_banks || enable_blp;
                 bool enable_qos = (policy_type == PolicyType::E_BLC && eblc_qos);
                 bool enable_prea_look = (policy_type == PolicyType::E_BLC && eblc_prea_look);
                 int pim_quota = tb_pim_turn ? turn_P_limit : compute_pim_turn_quota();
@@ -2691,17 +2697,17 @@ public:
                     }
                     bool cooled_hq = false, cooled_aq = false;
                     if (draining_host) {
-                        if (find_best_req(hostq, host_req, host_cmd, true, -1, 0, true, true, enable_blp)) {
+                        if (find_best_req(hostq, host_req, host_cmd, true, -1, 0, true, true, protect_actq)) {
                             queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                        } else if (find_best_req(altq, host_req, host_cmd, true, -1, 0, true, true, enable_blp)) {
+                        } else if (find_best_req(altq, host_req, host_cmd, true, -1, 0, true, true, protect_actq)) {
                             queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
                         }
-                    } else if (find_best_req(hostq, host_req, host_cmd, eff_pref_same, -1, block_pim_mask, false, allow_sw_hostq, enable_blp, cool_pim_mask, &cooled_hq)) {
+                    } else if (find_best_req(hostq, host_req, host_cmd, eff_pref_same, -1, block_pim_mask, false, allow_sw_hostq, protect_actq, cool_pim_mask, &cooled_hq)) {
                         queue = hostq; req = host_req; cmd = host_cmd; is_valid_req = true;
                         prea_host_defer_active = false;
                         prea_host_defer_start_clk = -1;
                         if (cooled_hq) ++eblc_prea_cooled_acts;
-                    } else if (hostq->q.empty() && find_best_req(altq, host_req, host_cmd, eff_pref_same, -1, block_pim_mask, false, allow_sw_altq, enable_blp, cool_pim_mask, &cooled_aq)) {
+                    } else if (hostq->q.empty() && find_best_req(altq, host_req, host_cmd, eff_pref_same, -1, block_pim_mask, false, allow_sw_altq, protect_actq, cool_pim_mask, &cooled_aq)) {
                         queue = altq; req = host_req; cmd = host_cmd; is_valid_req = true;
                         prea_host_defer_active = false;
                         prea_host_defer_start_clk = -1;
@@ -2745,7 +2751,7 @@ public:
                             if (sibling_defer_veto) {
                                 list<Request>::iterator probe_r;
                                 typename T::Command probe_c;
-                                if (block_pim_mask && (find_best_req(hostq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_hostq, enable_blp) || (hostq->q.empty() && find_best_req(altq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_altq, enable_blp)))) {
+                                if (block_pim_mask && (find_best_req(hostq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_hostq, protect_actq) || (hostq->q.empty() && find_best_req(altq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_altq, protect_actq)))) {
                                     deferring_now = true;
                                     ++eblc_prea_delayed_cycles;
                                     if (!prea_host_defer_active) {

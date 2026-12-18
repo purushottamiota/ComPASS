@@ -206,10 +206,10 @@ def paired_tests(diffs, n_boot=10000, seed=42):
     Returns statistical summary for paired differences `diffs`:
     mean, sd, cohen_dz, t_p, wilcoxon_p, boot_ci_lo, boot_ci_hi, sign_neg, sign_n.
 
-    Wilcoxon signed-rank policy (matching verify_qos_results.py):
+    Wilcoxon signed-rank policy (aligned across BLP/QoS audits):
     - Drops near-zero ties (`abs(x) <= 1e-12`) explicitly (`nz`) before calling SciPy.
-    - Uses `zero_method='wilcox', alternative='two-sided', method='auto'`
-      ('exact' null distribution for small sample sizes without ties, asymptotic 'approx' otherwise).
+    - Enforces `zero_method='wilcox', alternative='two-sided', method='exact'`
+      (exact null distribution across both n=16 SPEC2006 and n=26 SPEC2026 paired units).
     """
     n = len(diffs)
     mean_d = statistics.mean(diffs) if n else 0.0
@@ -219,7 +219,7 @@ def paired_tests(diffs, n_boot=10000, seed=42):
         nz = [x for x in diffs if abs(x) > 1e-12]
         if nz:
             _, w_p = scipy_stats.wilcoxon(
-                nz, zero_method='wilcox', alternative='two-sided', method='auto'
+                nz, zero_method='wilcox', alternative='two-sided', method='exact'
             )
         else:
             w_p = 1.0
@@ -312,6 +312,8 @@ def main():
     waterfall_lines = []
     causal_lines = []
     hyp_rows = []
+    ablation_rows = []
+    ablation_md = []
 
     # Collect p-values across 4 regimes for Holm-Bonferroni per hypothesis
     h_raw = {'H1': [], 'H2': [], 'H3': [], 'H4_blp': [], 'H4_lend': [], 'H5': [], 'H5_L64': []}
@@ -442,6 +444,50 @@ def main():
         st_h1_ipc = paired_tests(d_h1_ipc)
         h_raw['H1'].append((rname, st_h1, st_h1_ipc))
 
+        # Control ablation: AT-BLC (rank + protect_actq_banks) when present
+        pa_dir = os.path.join(study_dir, f"{rname}_atblc_protect_actq")
+        if os.path.exists(pa_dir):
+            pa_r, pa_st, _ = extract_row(pa_dir, 'atblc')
+            u_pa = load_paired_units(pa_dir, 'atblc', is_spec2026=is_s26)
+            d_pa_sd = [u_blp[k][1] - u_pa[k][1] for k in keys_u]
+            d_pa_ipc = [(u_blp[k][0] / u_pa[k][0] - 1.0) * 100.0 for k in keys_u]
+            st_pa = paired_tests(d_pa_sd)
+            st_pa_ipc = paired_tests(d_pa_ipc)
+            sd_pa = float(pa_r['Host_Slowdown_Pct'])
+            d_prot = sd_pa - sd_rk
+            d_pure_blp = sd_blp - sd_pa
+            for vlabel, vr, vst in [
+                ("AT-BLC (ch)", at_ch_r, at_ch_st),
+                ("AT-BLC (rank)", at_rk_r, at_rk_st),
+                ("AT-BLC (rank+protect_actq)", pa_r, pa_st),
+                ("E-BLC (BLP only)", blp_r, blp_st),
+            ]:
+                ablation_rows.append({
+                    'Regime': rname,
+                    'Variant': vlabel,
+                    'Host_IPC': vr['Host_IPC'],
+                    'Host_Slowdown_Pct': vr['Host_Slowdown_Pct'],
+                    'Worst_Core_Slowdown_Pct': vr['Worst_Core_Slowdown_Pct'],
+                    'ACT_Commands': vr['ACT_Commands'],
+                    'Useless_ACTs': int(round(vst['useless_activates'])),
+                    'Mode_PREAs': vr['PREA_Commands'],
+                    'EBLC_BLP_Bypasses': vr['EBLC_BLP_Bypasses'],
+                    'Worst_Job_Over_Target': vr['Worst_Job_Over_Target'],
+                    'Jobs_Meeting_QoS_Pct': vr['Jobs_Meeting_QoS_Pct'],
+                    'Delta_ProtectACTQ_pp': f"{d_prot:+.2f}" if vlabel == "AT-BLC (rank+protect_actq)" else "",
+                    'Agg_Delta_PureBLP_Over_Protect_pp': f"{d_pure_blp:+.2f}" if vlabel == "E-BLC (BLP only)" else "",
+                    'Paired_Mean_Delta_SD_pp': f"{st_pa['mean']:+.3f}" if vlabel == "E-BLC (BLP only)" else "",
+                    'PureBLP_vs_Protect_Wilcoxon_p': f"{st_pa['wilcoxon_p']:.6g}" if vlabel == "E-BLC (BLP only)" else "",
+                    'PureBLP_vs_Protect_IPC_Pct': f"{st_pa_ipc['mean']:+.2f}%" if vlabel == "E-BLC (BLP only)" else "",
+                })
+            ablation_md.append(
+                f"| `{rname}` | `{at_ch_r['Host_IPC']}` (`{sd_ch:.2f}%`, `{at_ch_r['ACT_Commands']}`, `{int(round(at_ch_st['useless_activates']))}`) | "
+                f"`{at_rk_r['Host_IPC']}` (`{sd_rk:.2f}%`, `{at_rk_r['ACT_Commands']}`, `{int(round(at_rk_st['useless_activates']))}`) | "
+                f"`{pa_r['Host_IPC']}` (`{sd_pa:.2f}%`, `{pa_r['ACT_Commands']}`, `{int(round(pa_st['useless_activates']))}`) | "
+                f"`{blp_r['Host_IPC']}` (`{sd_blp:.2f}%`, `{blp_r['ACT_Commands']}`, `{int(round(blp_st['useless_activates']))}`) | "
+                f"`{d_prot:+.2f}` | `{d_pure_blp:+.2f}` pp (`{st_pa['mean']:+.3f}` pp, `{st_pa_ipc['mean']:+.2f}%`, `W_p={st_pa['wilcoxon_p']:.3g}`, `{st_pa['improved_cnt']}/{st_pa['n']}`) |"
+            )
+
         # H2: BLP_only - ATBLC_ch (Total rank+BLP gain)
         d_h2_sd = [u_blp[k][1] - u_ch[k][1] for k in keys_u]
         d_h2_ipc = [(u_blp[k][0] / u_ch[k][0] - 1.0) * 100.0 for k in keys_u]
@@ -498,11 +544,19 @@ def main():
                 (l64_h_tl['mean_base_N'] - blp_tl['mean_base_N']) if (l64_h_tl and blp_tl) else 0.0,
             ))
 
-    # Apply Holm-Bonferroni per hypothesis family
+    # Apply Holm-Bonferroni per hypothesis family (pool H5 L32 + L64 into m=6 lending family)
+    n_reg = len(regimes)
     h1_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H1']])
     h2_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H2']])
-    h5_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H5']])
-    h5_l64_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H5_L64']])
+    h4a_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H4_blp']])
+    h4b_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H4_lend']])
+    h5_pooled_adj = holm_bonferroni(
+        [x[1]['wilcoxon_p'] for x in h_raw['H5']] +
+        [x[1]['wilcoxon_p'] for x in h_raw['H5_L64']]
+    )
+    h5_adj = h5_pooled_adj[:n_reg]
+    h5_l64_adj = h5_pooled_adj[n_reg:]
+    h5_l64_unpooled = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H5_L64']])
 
     for i, rname in enumerate([r[0] for r in regimes]):
         _, st1, st1_ipc = h_raw['H1'][i]
@@ -527,9 +581,9 @@ def main():
         hyp_rows.append({
             'Hypothesis': 'H3_Fairness_Tail (BLP_only)', 'Regime': rname,
             'N': nu, 'Mean_Delta_SD_pp': f"{(wst_b - wst_r):+.2f} (WstCore vs rank)",
-            'Boot_95CI_lo': f"Hrm:{hrm_r:.4f}->{hrm_b:.4f}", 'Boot_95CI_hi': f"MaxReg:{mreg_r:+.2f}pp",
-            'Cohen_dz': "N/A", 't_p': "N/A", 'Wilcoxon_p': f"{wp3:.6g}", 'Holm_p': f"{h1_adj[i]:.6g}",
-            'Note': f"imp_vs_rank={imp_rk}/{nu}, imp_vs_ch={imp_ch}/{nu}, Wst:{wst_c:.2f}%->{wst_r:.2f}%->{wst_b:.2f}%"
+            'Boot_95CI_lo': "N/A", 'Boot_95CI_hi': "N/A",
+            'Cohen_dz': "N/A", 't_p': "N/A", 'Wilcoxon_p': "N/A", 'Holm_p': "N/A",
+            'Note': f"Hrm:{hrm_r:.4f}->{hrm_b:.4f}, MaxReg:{mreg_r:+.2f}pp, imp_vs_rank={imp_rk}/{nu}, imp_vs_ch={imp_ch}/{nu}, Wst:{wst_c:.2f}%->{wst_r:.2f}%->{wst_b:.2f}% (H1 W_p={wp3:.6g})"
         })
         _, stj_b, wr_rk, wr_b = h_raw['H4_blp'][i]
         hyp_rows.append({
@@ -537,7 +591,7 @@ def main():
             'N': stj_b['n'], 'Mean_Delta_SD_pp': f"{stj_b['mean']:+.4f}T",
             'Boot_95CI_lo': f"{stj_b['ci_lo']:+.4f}T", 'Boot_95CI_hi': f"{stj_b['ci_hi']:+.4f}T",
             'Cohen_dz': f"{stj_b['dz']:+.3f}", 't_p': f"{stj_b['t_p']:.6g}",
-            'Wilcoxon_p': f"{stj_b['wilcoxon_p']:.6g}", 'Holm_p': "1.0" if stj_b['ci_hi'] <= 0.02 else f"{stj_b['wilcoxon_p']:.6g}",
+            'Wilcoxon_p': f"{stj_b['wilcoxon_p']:.6g}", 'Holm_p': f"{h4a_adj[i]:.6g}",
             'Note': f"Wrst/Tgt:{wr_rk:.4f}->{wr_b:.4f}, NI(+0.02T)={'PASS' if stj_b['ci_hi']<=0.02 else 'CHECK'}"
         })
         _, stj_l, _, wr_l = h_raw['H4_lend'][i]
@@ -546,7 +600,7 @@ def main():
             'N': stj_l['n'], 'Mean_Delta_SD_pp': f"{stj_l['mean']:+.4f}T",
             'Boot_95CI_lo': f"{stj_l['ci_lo']:+.4f}T", 'Boot_95CI_hi': f"{stj_l['ci_hi']:+.4f}T",
             'Cohen_dz': f"{stj_l['dz']:+.3f}", 't_p': f"{stj_l['t_p']:.6g}",
-            'Wilcoxon_p': f"{stj_l['wilcoxon_p']:.6g}", 'Holm_p': "1.0" if stj_l['ci_hi'] <= 0.02 else f"{stj_l['wilcoxon_p']:.6g}",
+            'Wilcoxon_p': f"{stj_l['wilcoxon_p']:.6g}", 'Holm_p': f"{h4b_adj[i]:.6g}",
             'Note': f"Wrst/Tgt:{wr_rk:.4f}->{wr_l:.4f}, NI(+0.02T)={'PASS' if stj_l['ci_hi']<=0.02 else 'CHECK'}"
         })
         _, st5, dwst5, dpra5, dbn5 = h_raw['H5'][i]
@@ -566,7 +620,7 @@ def main():
             'Boot_95CI_lo': f"{st64['ci_lo']:+.3f}", 'Boot_95CI_hi': f"{st64['ci_hi']:+.3f}",
             'Cohen_dz': f"{st64['dz']:+.3f}", 't_p': f"{st64['t_p']:.6g}",
             'Wilcoxon_p': f"{st64['wilcoxon_p']:.6g}", 'Holm_p': f"{h5_l64_adj[j]:.6g}",
-            'Note': f"Host_IPC={ipc64:.4f} ({st64_ipc['mean']:+.2f}%), WstCore={wst64:.2f}% ({dwst64:+.2f}pp), dPREA={dpra64:+d}, dBaseN={dbn64:+.2f}"
+            'Note': f"Host_IPC={ipc64:.4f} ({st64_ipc['mean']:+.2f}%), WstCore={wst64:.2f}% ({dwst64:+.2f}pp), dPREA={dpra64:+d}, dBaseN={dbn64:+.2f}, m2_Holm={h5_l64_unpooled[j]:.4g}"
         })
 
     # Write CSV
@@ -590,6 +644,7 @@ def main():
         md.append(f"| `{g['Regime']}` | **{g['GATE_BASELINE']}** | **{g['GATE_SAFETY']}** | **{g['GATE_DRAM']}** | **{g['GATE_COUNTERS']}** | **{g['GATE_QOS']}** | `{g['BLP_ChMin_Max']}` | `{g['PIM_BLP']}` | `{g['UslRatio']}` | `{g['CasDiff']}` |")
 
     md.append("\n## Attribution Waterfall (`Slowdown_Pct`)\n")
+    md.append("> **Architectural Scope Note:** ComPASS §5.1 models channel-wide `PIM-ACT` (`pim_scope = channel`). Independent per-rank mode tracking (`pim_scope = rank`, separate `CS0`/`CS1` `PREA` domains) is an explicit architectural assumption evaluated via the `Delta_Scope` (`AT-BLC (rank) - AT-BLC (ch)`) vs. `Delta_BLP` (`E-BLC (BLP) - AT-BLC (rank)`) decomposition below.\n")
     md.append("| Regime | `AT-BLC (ch)` | `AT-BLC (rank)` | `E-BLC (BLP only)` | `E-BLC (BLP+Lend32)` | `Delta_Scope (pp)` | `Delta_BLP (pp)` | `Delta_Lend (pp)` | `Total Delta (pp)` |")
     md.append("|---|---|---|---|---|---|---|---|---|")
     md.extend(waterfall_lines)
@@ -605,9 +660,23 @@ def main():
     for h in hyp_rows:
         md.append(f"| `{h['Hypothesis']}` | `{h['Regime']}` | {h['N']} | `{h['Mean_Delta_SD_pp']}` | `[{h['Boot_95CI_lo']}, {h['Boot_95CI_hi']}]` | `{h['Cohen_dz']}` | `{h['t_p']}` | `{h['Wilcoxon_p']}` | `{h['Holm_p']}` | {h['Note']} |")
 
+    if ablation_rows:
+        abl_csv_path = os.path.join(study_dir, "protect_actq_ablation.csv")
+        with open(abl_csv_path, 'w', newline='', encoding='utf-8') as f:
+            aw = csv.DictWriter(f, fieldnames=list(ablation_rows[0].keys()))
+            aw.writeheader()
+            aw.writerows(ablation_rows)
+
+        md.append("\n## Control Ablation: `protect_actq_banks` Alone vs. Cross-Rank BLP Bypasses\n")
+        md.append("Isolates `protect_actq_banks` (bank-level `actq` conflict avoidance during normal host scheduling, `0` BLP bypasses) on `AT-BLC (rank)` so `Delta_PureBLP` (`E-BLC (BLP only) - AT-BLC (rank+protect_actq)`) measures the pure effect of cross-rank BLP bypasses without `Useless_ACT` confounding.\n")
+        md.append("| Regime | `AT-BLC (ch)` (`IPC, SD, ACT, Usl`) | `AT-BLC (rank)` (`IPC, SD, ACT, Usl`) | `AT-BLC (rank+protect_actq)` (`IPC, SD, ACT, Usl`) | `E-BLC (BLP only)` (`IPC, SD, ACT, Usl`) | `Delta_Protect (pp)` | `agg ΔSD; paired (mean ΔSD, IPC%, W_p)` |")
+        md.append("|---|---|---|---|---|---|---|")
+        md.extend(ablation_md)
+
     md.append("\n## Statistical & Parity Methodology Notes\n")
-    md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and call `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='auto')`, matching `verify_qos_results.py` (`exact` null distribution for small `n` without ties, asymptotic `'approx'` otherwise).")
-    md.append("- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against frozen `ramulator/results/_raw_stats/baseline_stats.tar.gz::spec2006/target2.15/exp_atblc.stats` shows **0 differences across all 1,622 shared keys**, with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.")
+    md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and enforce `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='exact')` (exact null distribution; falls back to pure-Python normal approximation only when SciPy is absent or `n < 2`).")
+    md.append("- **Holm-Bonferroni & Schema Notes (`H3`–`H5`):** `H1` (`m=4`), `H2` (`m=4`), `H4a` (`m=4`), and `H4b` (`m=4`) each adjust two-sided Wilcoxon `p` within their family, while `H5` pools `BLP+L32` and `BLP+L64` (`m=6`, yielding `Holm_p = 0.0930` vs. unpooled `m=2` `0.0423` shown in `Note`). `H3` summarizes tail/harmonic fairness descriptively (`N/A` in CI/`p`/Holm columns, referencing `H1` Wilcoxon `p` in `Note`), and `H4` evaluates non-inferiority (`CI_hi <= +0.02T`) separately in `Note`.")
+    md.append("- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against frozen `ramulator/results/_raw_stats/baseline_stats.tar.gz::spec2006/target2.15/exp_atblc.stats` shows **0 differences across all 1,622 shared scalar keys** (**1,669 total shared keys** including `47` `*_vec` vector keys parsed by `verify_blp_results.py`), with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.")
 
     rep_md_path = os.path.join(study_dir, "blp_verification_report.md")
     with open(rep_md_path, 'w', encoding='utf-8') as f:
@@ -616,6 +685,8 @@ def main():
     print("\n".join(md))
     print(f"\n[SAVED] {rep_md_path}")
     print(f"[SAVED] {hyp_csv_path}")
+    if ablation_rows:
+        print(f"[SAVED] {os.path.join(study_dir, 'protect_actq_ablation.csv')}")
 
 
 if __name__ == '__main__':

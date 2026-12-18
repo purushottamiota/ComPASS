@@ -1,6 +1,6 @@
 # E-BLC Config F (`eblc_prea_look`): PREA Lookahead Design, Hardware Cost, Ablations & Step 4 Verification
 
-> **Scope:** Config F implementation in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) (`99b7ea8` scheduling behavior + `L3016` `(eblc_blp || eblc_prea_look)` hygiene guard) and [evaluate_policies.py](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/evaluate_policies.py), rebased cleanly onto `origin/main` commit `1ec2414` (`P=128` hysteresis + `epoch_host_budget` clamp from `a8ea09c`, on top of Step 1/2 audit [prea_lookahead_audit_step2.md](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/docs/prea_lookahead_audit_step2.md)).
+> **Scope:** Config F implementation in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) (`99b7ea8` scheduling behavior + `L3022` `(eblc_blp || eblc_prea_look)` hygiene guard) and [evaluate_policies.py](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/evaluate_policies.py), rebased cleanly onto `origin/main` commit `1ec2414` (`P=128` hysteresis + `epoch_host_budget` clamp from `a8ea09c`, on top of Step 1/2 audit [prea_lookahead_audit_step2.md](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/docs/prea_lookahead_audit_step2.md)).
 > **Evaluated Config:** `LPDDR5_8Gb_x16 @ LPDDR5_6400`, `4 ch x 2 ranks x 16 banks`, `3:4` clock ratio (`2.40 GHz` CPU / `3.20 GHz` DRAM, `tCK = 0.3125 ns`), `pim_work = 65536/ch`, `--pim-scope eblc_rank`, `--rerun-keys atblc eblc` (regime-matched `AT-BLC` and `Config F`; `Baseline`/`PIM-Only` reused from `staged_tar_baselines`, with cached `target2.15` `FR-FCFS`/`Batch`/`ST-BLC` rows excluded on non-`2.15x` targets).
 > **Deferred `LPDDR5.cpp` Cross-Rank Note:** With `LPDDR5_6400` timings (`nCL = 58`, `nCWL = 30`, `nBL = 8`, `nRTRS = 2`, `nDQSCK = 2`), sibling `RD -> WR` (`L265–268`: currently `10` ticks vs. `40` ticks) and sibling `WR -> WR` (`8` vs. `10` ticks) are slightly under-modeled, whereas cross-rank `WR -> RD` requires no stall (`30 + 8 + 2 - 58 = -18` ticks). `ramulator/src/LPDDR5.cpp` is kept frozen here (held for a future coordinated baseline rebuild) so `Section 3` and `1ec2414 Config E` baselines remain bit-exact; during `tb_pim_turn`, Config F only pulls Host BLP from `&readq`.
 
@@ -66,7 +66,7 @@ The pending-work bitmap/counter checks (`prea_host_bank_bmp[rk] != 0`, `prea_hos
 | **`PREA` trace accounting (`warmup_insts=0`)** | `record_cmd_trace=on`, `expected_limit_insts=200000` across 8 trace files | **`TRACE_PREA = 7,176 == mode(6,446) + row(4) + ref(726) = 7,176`** |
 | **Address balance across final matrix** | All 11 Config F runs (`SPEC2006` + `SPEC2026`) | **`addr_overflow = 0`** everywhere |
 | **`evaluate_policies.py --reparse` smoke** | `spec2006 2.15x`, cached `baseline_stats.tar.gz` + fresh Config F | Exit `0`; `[E-BLC Counters]` prints `prea_vetoes=5279, prea_cooled_acts=0, prea_delayed_cycles=5279, prea_overlap_reqs=5274`; CSVs written cleanly |
-| **Final `L3016`-only parity suite** | `11` Config F runs vs. `99b7ea8`, `Config E` vs. `1ec2414`, `all_flags_off` vs. `AT-BLC (ch)` | **`13/13` checks passed (`stat_diffs=0`, `tl_diffs=0`, `jl_diffs=0`)** |
+| **Final `L3022`-only parity suite** | `11` Config F runs vs. `99b7ea8`, `Config E` vs. `1ec2414`, `all_flags_off` vs. `AT-BLC (ch)` | **`13/13` checks passed (`stat_diffs=0`, `tl_diffs=0`, `jl_diffs=0`)** |
 
 ---
 
@@ -77,7 +77,7 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
 1. **Locking `allow_sw_hostq = false` for the full Host turn regresses `SPEC2006`:**
    - Setting `pref_same = !pim_idle` for both soft preference *and* `allow_sw_hostq = !(pref_same && has_pending_same_mode_host(...))` prevented mode switching whenever unready same-mode misses sat in `hostq`/`actq`. Host stalled into `65,984` uncounted `PIM_BLP` bypasses (`v2 bubble_only`), dropping `SPEC2006 2.15x` IPC from `11.1601` to `9.8621` and inflating `RowPRA` from `118` to `1,475`. Keeping `allow_sw` at `rem_host <= 4` while using `!pim_idle` only as a soft preference (`eff_pref_same`), plus blocking `PIM_BLP` during active deferral, eliminated the regression.
 2. **`sibling_defer_veto` (`max_age >= 8`) and tail `ACT` cooling (`cool_win > 0`) hurt borderline `SPEC2006 1.50x` QoS:**
-   - On `SPEC2006 1.50x` (`1,050,153` ticks, `100%` QoS target with very tight `0.9967x` margin under Config E):
+   - On `SPEC2006 1.50x` (`1,050,153` ticks, `100%` QoS target with very tight `0.9976x` margin under Config E):
      - `bubble_only` (`max_age=1, cool=0, veto=0`): `IPC = 8.1581`, **`QoS = 64.3% (9/14)`**, `Wrst = 1.0017` (`+101K` BLP bursts drained non-PIM hits early, leaving subsequent Host turns with more cold misses and `111,400 ModePRA`).
      - `cool2_only` (`cool=2`): `IPC = 8.2046`, `QoS = 92.9% (13/14)`, `Wrst = 1.0029`.
      - `defer24 + cool2 + veto2`: `IPC = 8.2608`, `QoS = 78.6% (11/14)`, `Wrst = 1.0019`.
@@ -102,7 +102,7 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
 | SPEC2026 `1.25x` — `ActGate only (carry=off)` | `35.5967` | `92.59%` | `1.0155` | `13.95` | `4,093.4` | `570,661.5` | `mix0:sched[1,2]` |
 | SPEC2026 `1.25x` — `ActGate + pboost_carry` | `35.5670` | `85.71%` | `1.0197` | `14.00` | `4,005.7` | `567,077.4` | `mix0:sched[1]; mix1:sched[1,2,10]` |
 
-   - Both `ActGate` (blocking non-PIM-rank pre-opens hurt subsequent turns and pushed `Wrst/Tgt` from `0.9997 -> 1.0005` on `SPEC2006 1.50x` and `1.0030 -> 1.0155` on `SPEC2026 1.25x`) and `pboost_carry` (cost an extra `-7.15 pp` and `-6.88 pp` QoS) regressed deadline compliance without recovering `SPEC2006 1.25x` (`1.0198`). We therefore reverted both heuristics and retained `99b7ea8` scheduling (keeping only the `L3016` `(eblc_blp || eblc_prea_look)` `epoch_host_served++` hygiene guard, which preserves `0-diff` parity across all `11/11` Config F runs).
+   - Both `ActGate` (blocking non-PIM-rank pre-opens hurt subsequent turns and pushed `Wrst/Tgt` from `0.9997 -> 1.0005` on `SPEC2006 1.50x` and `1.0030 -> 1.0155` on `SPEC2026 1.25x`) and `pboost_carry` (cost an extra `-7.15 pp` and `-6.88 pp` QoS) regressed deadline compliance without recovering `SPEC2006 1.25x` (`1.0198`). We therefore reverted both heuristics and retained `99b7ea8` scheduling (keeping only the `L3022` `(eblc_blp || eblc_prea_look)` `epoch_host_served++` hygiene guard, which preserves `0-diff` parity across all `11/11` Config F runs).
 
 ---
 

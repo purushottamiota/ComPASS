@@ -140,7 +140,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, protect_actq_banks=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -221,6 +221,9 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif eblc_prea_look_max_pim_veto is not None and (sline.startswith('eblc_prea_look_max_pim_veto =') or sline.startswith('eblc_prea_look_max_pim_veto=')):
             new_lines.append(f" eblc_prea_look_max_pim_veto = {int(eblc_prea_look_max_pim_veto)}")
             seen.add('eblc_prea_look_max_pim_veto')
+        elif protect_actq_banks is not None and (sline.startswith('protect_actq_banks =') or sline.startswith('protect_actq_banks=')):
+            new_lines.append(f" protect_actq_banks = {protect_actq_banks}")
+            seen.add('protect_actq_banks')
         else:
             new_lines.append(line)
 
@@ -270,6 +273,8 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" eblc_prea_look_cool_win = {int(eblc_prea_look_cool_win)}")
     if eblc_prea_look_max_pim_veto is not None and 'eblc_prea_look_max_pim_veto' not in seen:
         new_lines.append(f" eblc_prea_look_max_pim_veto = {int(eblc_prea_look_max_pim_veto)}")
+    if protect_actq_banks is not None and 'protect_actq_banks' not in seen:
+        new_lines.append(f" protect_actq_banks = {protect_actq_banks}")
     if expected_limit_insts is not None and 'expected_limit_insts' not in seen:
         new_lines.append(f" expected_limit_insts = {int(expected_limit_insts)}")
 
@@ -1336,6 +1341,7 @@ def main():
     parser.add_argument('--eblc-max-epoch-lend', type=int, default=None, help='Set eblc_max_epoch_lend per tREFI epoch for E-BLC (default: controller default 32)')
     parser.add_argument('--baseline-dir', default=None, help='Reuse already-run PIM-Only and baseline policies (.stats / _pim_jobs) from this read-only directory; only run E-BLC into --out-dir')
     parser.add_argument('--pim-scope', choices=['channel', 'rank', 'eblc_rank'], default='channel', help='PIM mode tracking scope for generated configs (default: channel)')
+    parser.add_argument('--protect-actq-banks', choices=['on', 'off'], default=None, help='Explicitly set protect_actq_banks on BLC schedulers (for rank control ablations; omitted by default)')
     parser.add_argument('--rerun-keys', nargs='+', default=None, help='When --baseline-dir is set, force re-running these policy keys into --out-dir (e.g. --rerun-keys atblc eblc)')
     parser.add_argument('--reuse-existing', action='store_true', help='Reuse existing .stats in results_dir when present instead of re-running')
     parser.add_argument('--eblc-parity-check', action='store_true', help='Run E-BLC (all flags off) on Mix 0 and verify byte-level parity with AT-BLC')
@@ -1495,11 +1501,12 @@ def main():
             'work': pim_work
         },
         {
-            'name': 'Throughput Balancer (AT-BLC)',
+            'name': 'Throughput Balancer (AT-BLC)' + (f" [protect_actq={args.protect_actq_banks}]" if args.protect_actq_banks is not None else ''),
             'key': 'atblc',
             'pim': True,
             'policy': 'AT_BLC',
-            'work': pim_work
+            'work': pim_work,
+            'protect_actq_banks': args.protect_actq_banks,
         },
     ]
     if args.include_eblc:
@@ -1675,6 +1682,7 @@ def main():
                     eblc_prea_look_min_dwell=exp.get('eblc_prea_look_min_dwell'),
                     eblc_prea_look_cool_win=exp.get('eblc_prea_look_cool_win'),
                     eblc_prea_look_max_pim_veto=exp.get('eblc_prea_look_max_pim_veto'),
+                    protect_actq_banks=exp.get('protect_actq_banks'),
                     expected_limit_insts=eff_expected_insts,
                 )
                 run_clk = read_cfg_clock(cfg_file)
