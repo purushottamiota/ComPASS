@@ -10,12 +10,14 @@
 
 All Config F logic in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) is strictly gated on `policy_type == PolicyType::E_BLC && eblc_prea_look && !configs.is_pim_only()`. When `eblc_prea_look = off`, zero scheduling decisions or stats change.
 
-1. **`O(1)` Per-Rank / Per-Bank / Per-BG Pending-Work Tracking:**
+**Default Active vs. Disabled Sub-Mechanisms:** Under default Config F settings, three mechanisms are **active**: (a) pre-`PREA` `tRAS`-wait `nRAS` drain, (b) bounded `Host->PIM` open-hit veto (`prea_look_max_pim_veto = 2`), and (c) `qos_at_risk` bubble-aware Host BLP overlap (`compute_pim_cas_floor_clk()`). Three lookahead-deferral/cooling mechanisms remain **disabled by default** (`prea_look_max_age = 1`, `prea_look_min_dwell = 0`, `prea_look_cool_win = 0`): sibling-deferral veto, tail `ACT` cooling, and early tail yield.
+
+1. **Per-Rank / Per-Bank / Per-BG Pending-Work Tracking ($O(1)$ bitmaps & counters):**
    - Updated incrementally on `enqueue()`, `actq` promotion, and `queue->q.erase()` via `prea_bmp_add_host()` and `prea_bmp_remove_host()`:
      - `prea_host_bank_bmp[rk]` (16-bit bank occupancy bitmap), `prea_host_bg_bmp[rk]` (4-bit bank-group bitmap)
      - `prea_host_bank_cnt[rk][bk]`, `prea_host_rd_rank_cnt[rk]`, `prea_host_wr_rank_cnt[rk]`, `prea_host_actq_cnt[rk]`
      - `prea_rank_last_host_act_clk[rk]` (last Host `ACT` timestamp for mandatory `tRAS` pre-`PREA` window calculation)
-   - `get_pim_lookahead_rank()` identifies `pim_next_r` from `pim_q.q.front()` (or `pim_gen.current_rank`) in `O(1)`.
+   - Both these pending-work bitmaps/counters and `get_pim_lookahead_rank()` (which identifies `pim_next_r` from `pim_q.q.front()` or `pim_gen.current_rank`) are $O(1)$ lookups without scanning `readq`/`writeq`/`actq`. Conversely, `compute_pim_cas_floor_clk()` scans `actq.q` and `pim_q.q` (`pim_q.max = 2`), `has_same_mode_hit_in_q()` scans its target queue, and the dormant sibling-defer age check (when `prea_look_max_age > 1`) scans `hostq->q`.
 2. **Bubble-Aware Host BLP Overlap Under `tb_pim_turn` (`qos_at_risk`):**
    - `compute_pim_cas_floor_clk()` computes the earliest cycle `pim_cas_floor` when any pending PIM request (`actq` or `pim_q`) can issue a column read (accounting for `get_prea_turnaround_ticks` `nRPab = 64`, `get_pim_rcd_ticks` `nRCD + 4 = 62` ticks, and `bank_pim_cas_ready`).
    - During `tb_pim_turn` when `qos_at_risk` is active, instead of unconditionally blocking all non-PIM Host ranks (`eblc_qos_blocked_blp_cycles` in Config E), non-accessing `PRE`/`ACT` commands on non-PIM ranks are allowed freely, and Host `RD` (`readq`) commands are permitted iff:
@@ -51,7 +53,7 @@ Four `ScalarStat` counters are exported per channel in [Controller.h](file:///c:
 | Veto / deferral / state regs | `max_pim_veto` (2b), `defer_active` (1b), `defer_start` (16b) | `19` | Bounded veto/escape tracking |
 | **Total Lookahead Logic State** | *(excl. `Stats` & existing `bank_pim_cas_ready`)* | **`373 bits`** | **~`46.6 B` per channel (<`0.19 KB` across 4 ch)** |
 
-All checks (`prea_host_bank_bmp[rk] != 0`, `clk + nBL + nRTRS <= pim_cas_floor`, `clk + nRTP <= last_act + nRAS`) are fixed-width bitwise tests and integer comparisons—no CAMs or extra multi-cycle queue scans are added on the critical path.
+The pending-work bitmap/counter checks (`prea_host_bank_bmp[rk] != 0`, `prea_host_{rd,wr,actq}_cnt`, `get_pim_lookahead_rank()`) and cycle bounds (`clk + nBL + nRTRS <= pim_cas_floor`, `clk + nRTP <= last_act + nRAS`) are fixed-width bitwise tests and integer comparisons that avoid scanning Host `readq`/`writeq` on the bitmap path itself; separately, `compute_pim_cas_floor_clk()` scans `actq.q` and `pim_q.q` (`pim_q.max = 2`), `has_same_mode_hit_in_q()` scans queues, and the dormant sibling-defer age check (`prea_look_max_age > 1`) scans `hostq->q`.
 
 ---
 
@@ -105,6 +107,8 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
 ---
 
 ## 5. Final Verified Evaluation Results (`1ec2414 Config E` vs. Retained `Config F`, Per-Job Normalized)
+
+On the 4 primary feasible regimes (`SPEC2006 2.15x` and `SPEC2026 2.15x`/`1.75x`/`1.50x`), Config F is roughly neutral versus Config E (`-0.36%` to `+0.23%` Host IPC, `ModePRA/job` flat at `-0.24%` to `+0.70%`, `StallCyc/job` `+1.73%` to `+6.53%`), with the meaningful shifts occurring on the tighter stress regimes (`SPEC2006 1.50x`, `SPEC2006 1.25x`, and `SPEC2026 1.25x`).
 
 Because Config F retires `2M` Host instructions faster at tight targets (running fewer PIM jobs before exit, e.g., `22.00` vs. `25.00` fractional jobs on `SPEC2006 1.25x` and `13.97` vs. `16.97` on `SPEC2026 1.25x`), whole-run PREA/stall totals distort comparisons. All `ModePRA/job`, `RowPRA/job`, and `StallCyc/job` values and percentage deltas below are normalized by each policy's own `frac_jobs = PIM_Requests / (4 x 65536)` (matching [prea_lookahead_comparison_summary.csv](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/section4_eblc/prea_lookahead_study/prea_lookahead_comparison_summary.csv)).
 
