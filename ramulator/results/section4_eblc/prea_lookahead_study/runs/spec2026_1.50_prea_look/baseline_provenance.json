@@ -1,8 +1,9 @@
 {
-  "timestamp": "2026-12-17T17:32:52.441080",
-  "git_commit": "99b7ea8",
+  "timestamp": "2026-12-18T09:20:15.670807",
+  "git_commit": "d617d1f",
   "pim_scope": "eblc_rank",
   "rerun_keys": [
+    "atblc",
     "eblc"
   ],
   "baseline_dir": "/mnt/c/Users/Ruchi/.gemini/antigravity/brain/660c7fdc-1226-4782-8626-1df61e64c2ac/scratch/staged_tar_baselines/spec2026/target2.15",

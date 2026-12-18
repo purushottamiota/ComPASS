@@ -381,7 +381,6 @@ public:
     bool eblc_blp = false;
     bool eblc_qos = false;
     bool eblc_prea_look = false;
-    bool eblc_prea_look_pboost_carry = true;
     // Section 4.3 PREA-lookahead O(1) pending-work bitmap & bounded deferral state
     long prea_look_max_age = 1;
     int prea_look_min_dwell = 0;
@@ -516,10 +515,7 @@ public:
         last_qos_slack_ratio = 0.0;
         qos_slack_tier = 0;
         qos_at_risk = false;
-        qos_p_boost_active = (policy_type == PolicyType::E_BLC &&
-                              eblc_prea_look &&
-                              eblc_prea_look_pboost_carry &&
-                              prev_job_p_boosted);
+        qos_p_boost_active = false;
     }
 
     int compute_host_base_quota() const {
@@ -879,8 +875,7 @@ public:
 
     bool find_safe_no_prea_req(Queue* queue, list<Request>::iterator& out_req, typename T::Command& out_cmd,
                                bool require_hit = false, int avoid_bg = -1, unsigned int avoid_rank_mask = 0,
-                               bool protect_actq_banks = false, bool allow_accessing = true, unsigned int target_rank_mask = ~0u,
-                               bool allow_opening = true) {
+                               bool protect_actq_banks = false, bool allow_accessing = true, unsigned int target_rank_mask = ~0u) {
         if (!queue || queue->q.empty()) return false;
         if (!pim_scope_per_rank && channel_switch_in_progress) return false;
 
@@ -899,7 +894,6 @@ public:
 
             typename T::Command c = get_first_cmd(it);
             if (!allow_accessing && channel->spec->is_accessing(c)) continue;
-            if (!allow_opening && channel->spec->is_opening(c)) continue;
             if (!is_ready(c, it->addr_vec)) continue;
             bool hit = is_row_hit(it);
             if (protect_actq_banks && !hit && bank_has_actq(r_id, it->addr_vec[int(T::Level::Bank)])) continue;
@@ -1501,9 +1495,6 @@ public:
             eblc_blp = parse_flag("eblc_blp");
             eblc_qos = parse_flag("eblc_qos") && !configs.is_pim_only();
             eblc_prea_look = parse_flag("eblc_prea_look") && !configs.is_pim_only();
-            if (configs["eblc_prea_look_pboost_carry"] != "") {
-                eblc_prea_look_pboost_carry = parse_flag("eblc_prea_look_pboost_carry");
-            }
             if (configs["eblc_prea_look_max_age"] != "") {
                 prea_look_max_age = max(1L, stol(configs["eblc_prea_look_max_age"]));
             }
@@ -1905,11 +1896,8 @@ public:
                     prev_epoch_clk = clk;
                     prev_epoch_pim_issued = 0;
                     last_epoch_delta = 0.0;
+                    turn_P_limit = P_limit;
                     reset_qos_slack_state();
-                    turn_P_limit = compute_pim_turn_quota();
-                    if (policy_type == PolicyType::E_BLC && eblc_qos && turn_P_limit > P_limit) {
-                        cur_job_p_boosted = true;
-                    }
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
@@ -2019,13 +2007,6 @@ public:
                     if (!any_host_started) {
                         record_host_turn_end();
                         tb_pim_turn = true;
-                        prea_pim_turn_veto_bursts = 0;
-                        prea_host_defer_active = false;
-                        prea_host_defer_start_clk = -1;
-                        turn_P_limit = compute_pim_turn_quota();
-                        if (policy_type == PolicyType::E_BLC && eblc_qos && turn_P_limit > P_limit) {
-                            cur_job_p_boosted = true;
-                        }
                         pim_resume_pending = false;
                         turn_started_host_lines.clear();
                     } else {
@@ -2221,10 +2202,7 @@ public:
                                 N_limit = max(N_min, N_limit - blc_step);
                             }
                             int min_epochs = prev_job_p_boosted ? 2 : 3;
-                            bool ep0_hold = (eblc_prea_look && eblc_prea_look_pboost_carry &&
-                                             prev_job_p_boosted && qos_epoch_cnt < 2 &&
-                                             log_slack_ratio < qos_thresh_recover);
-                            if (!qos_at_risk && !ep0_hold) {
+                            if (!qos_at_risk) {
                                 qos_p_boost_active = false;
                             } else if (qos_epoch_cnt >= min_epochs && N_limit <= N_min && log_slack_ratio < -0.02) {
                                 qos_p_boost_active = true;
@@ -2628,18 +2606,13 @@ public:
                             bool overlap_ok = false;
                             if (enable_prea_look) {
                                 long pim_cas_floor = compute_pim_cas_floor_clk();
-                                int rem_pim_turn = pim_quota - (consecutive_pim + in_flight_pim);
-                                bool act_switch_near = (rem_pim_turn <= 16) ||
-                                    (pim_gen.rank_count > 1 && pim_gen.macro_count > 0 &&
-                                     pim_gen.current_bank_idx == pim_gen.bank_count - 1 &&
-                                     pim_gen.macro_buffer[pim_gen.macro_head].cols_remaining <= 32);
-                                if (find_safe_no_prea_req(&readq, host_req, host_cmd, false, -1, pim_mask, true, true, ~0u, !act_switch_near)) {
+                                if (find_safe_no_prea_req(&readq, host_req, host_cmd, false, -1, pim_mask, true, true)) {
                                     if (!channel->spec->is_accessing(host_cmd) ||
                                         (clk + (long)get_interrank_cas_gap<T>(channel->spec) <= pim_cas_floor)) {
                                         overlap_ok = true;
                                     }
                                 }
-                                if (!overlap_ok && find_safe_no_prea_req(&readq, host_req, host_cmd, false, -1, pim_mask, true, false, ~0u, false)) {
+                                if (!overlap_ok && find_safe_no_prea_req(&readq, host_req, host_cmd, false, -1, pim_mask, true, false)) {
                                     overlap_ok = true;
                                 }
                             }
