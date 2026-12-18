@@ -1494,14 +1494,15 @@ def main():
             'pim_readq_cap': args.pim_readq_cap if args.pim_readq_cap is not None else 0.50,
         },
         {
-            'name': 'Throughput Balancer (ST-BLC)',
+            'name': 'Throughput Balancer (ST-BLC)' + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'stblc' in rerun_keys_set)) else ''),
             'key': 'stblc',
             'pim': True,
             'policy': 'ST_BLC',
-            'work': pim_work
+            'work': pim_work,
+            'protect_actq_banks': args.protect_actq_banks,
         },
         {
-            'name': 'Throughput Balancer (AT-BLC)' + (f" [protect_actq={args.protect_actq_banks}]" if args.protect_actq_banks is not None else ''),
+            'name': 'Throughput Balancer (AT-BLC)' + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else ''),
             'key': 'atblc',
             'pim': True,
             'policy': 'AT_BLC',
@@ -1519,6 +1520,8 @@ def main():
             eblc_active_parts.append('QoS')
         if args.eblc_prea_look == 'on':
             eblc_active_parts.append('PREA')
+        if args.protect_actq_banks is not None:
+            eblc_active_parts.append(f'protect_actq={args.protect_actq_banks}')
         eblc_label = f"E-BLC ({'+'.join(eblc_active_parts)})" if eblc_active_parts else "E-BLC (Flags Off)"
         experiments.append({
             'name': eblc_label,
@@ -1536,6 +1539,7 @@ def main():
             'eblc_prea_look_max_pim_veto': args.eblc_prea_look_max_pim_veto,
             'eblc_max_turn_lend': args.eblc_max_turn_lend,
             'eblc_max_epoch_lend': args.eblc_max_epoch_lend,
+            'protect_actq_banks': args.protect_actq_banks,
         })
     if args.include_sharedq_100:
         experiments.insert(2, {
@@ -1858,10 +1862,12 @@ def main():
                                 os.remove(stale_f)
                             except OSError:
                                 pass
+                    parity_protect = args.protect_actq_banks if (baseline_src_dir is None or 'atblc' in rerun_keys_set) else None
                     create_config(
                         base_cfg, p_cfg, pim=True, policy='E_BLC',
                         pim_work=pim_work, target_time=target_time, blc_lambda=0.01,
                         cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
+                        protect_actq_banks=parity_protect,
                         expected_limit_insts=eff_expected_insts,
                         **p_kwargs,
                     )

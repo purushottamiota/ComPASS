@@ -362,6 +362,8 @@ def main():
 
         # Counters gate
         cons_ratio_l32 = (l32_st['co_total'] / l32_st['gr_total']) if l32_st['gr_total'] > 0 else 1.0
+        blp_gt1_cnt = blp_tl['gt1_count'] if blp_tl is not None else 999999
+        l32_gt1_cnt = l32_tl['gt1_count'] if l32_tl is not None else 999999
         blp_gt1 = blp_tl['gt1_pct'] if blp_tl is not None else 999.0
         l32_gt1 = l32_tl['gt1_pct'] if l32_tl is not None else 999.0
         counters_ok = (
@@ -369,8 +371,8 @@ def main():
             l32_st['all_channels_gt0'] and
             (0 <= l32_st['co_total'] <= l32_st['gr_total']) and
             cons_ratio_l32 >= 0.90 and
-            blp_gt1 <= 0.15 and
-            l32_gt1 <= 0.15
+            blp_gt1_cnt == 0 and
+            l32_gt1_cnt == 0
         )
 
         # QoS gate
@@ -449,6 +451,12 @@ def main():
         if os.path.exists(pa_dir):
             pa_r, pa_st, _ = extract_row(pa_dir, 'atblc')
             u_pa = load_paired_units(pa_dir, 'atblc', is_spec2026=is_s26)
+            keys_eq = (set(u_pa.keys()) == set(keys_u))
+            usl_zero = (int(round(pa_st['useless_activates'])) == 0)
+            blp_zero = (int(pa_r['EBLC_BLP_Bypasses']) == 0)
+            qos_full = (abs(float(pa_r['Jobs_Meeting_QoS_Pct']) - 100.0) < 1e-6)
+            pa_gate_ok = (keys_eq and usl_zero and blp_zero and qos_full)
+            pa_gate_str = 'PASS' if pa_gate_ok else f"FAIL(keys={keys_eq},usl0={usl_zero},blp0={blp_zero},qos100={qos_full})"
             d_pa_sd = [u_blp[k][1] - u_pa[k][1] for k in keys_u]
             d_pa_ipc = [(u_blp[k][0] / u_pa[k][0] - 1.0) * 100.0 for k in keys_u]
             st_pa = paired_tests(d_pa_sd)
@@ -474,19 +482,19 @@ def main():
                     'EBLC_BLP_Bypasses': vr['EBLC_BLP_Bypasses'],
                     'Worst_Job_Over_Target': vr['Worst_Job_Over_Target'],
                     'Jobs_Meeting_QoS_Pct': vr['Jobs_Meeting_QoS_Pct'],
+                    'Control_Ablation_Gate': pa_gate_str if vlabel == "AT-BLC (rank+protect_actq)" else "",
                     'Delta_ProtectACTQ_pp': f"{d_prot:+.2f}" if vlabel == "AT-BLC (rank+protect_actq)" else "",
                     'Agg_Delta_PureBLP_Over_Protect_pp': f"{d_pure_blp:+.2f}" if vlabel == "E-BLC (BLP only)" else "",
                     'Paired_Mean_Delta_SD_pp': f"{st_pa['mean']:+.3f}" if vlabel == "E-BLC (BLP only)" else "",
                     'PureBLP_vs_Protect_Wilcoxon_p': f"{st_pa['wilcoxon_p']:.6g}" if vlabel == "E-BLC (BLP only)" else "",
+                    'PureBLP_vs_Protect_Holm_p': "",
                     'PureBLP_vs_Protect_IPC_Pct': f"{st_pa_ipc['mean']:+.2f}%" if vlabel == "E-BLC (BLP only)" else "",
                 })
-            ablation_md.append(
-                f"| `{rname}` | `{at_ch_r['Host_IPC']}` (`{sd_ch:.2f}%`, `{at_ch_r['ACT_Commands']}`, `{int(round(at_ch_st['useless_activates']))}`) | "
-                f"`{at_rk_r['Host_IPC']}` (`{sd_rk:.2f}%`, `{at_rk_r['ACT_Commands']}`, `{int(round(at_rk_st['useless_activates']))}`) | "
-                f"`{pa_r['Host_IPC']}` (`{sd_pa:.2f}%`, `{pa_r['ACT_Commands']}`, `{int(round(pa_st['useless_activates']))}`) | "
-                f"`{blp_r['Host_IPC']}` (`{sd_blp:.2f}%`, `{blp_r['ACT_Commands']}`, `{int(round(blp_st['useless_activates']))}`) | "
-                f"`{d_prot:+.2f}` | `{d_pure_blp:+.2f}` pp (`{st_pa['mean']:+.3f}` pp, `{st_pa_ipc['mean']:+.2f}%`, `W_p={st_pa['wilcoxon_p']:.3g}`, `{st_pa['improved_cnt']}/{st_pa['n']}`) |"
-            )
+            ablation_md.append((
+                st_pa['wilcoxon_p'], pa_gate_str, rname, at_ch_r, at_ch_st, at_rk_r, at_rk_st,
+                pa_r, pa_st, blp_r, blp_st, sd_ch, sd_rk, sd_pa, sd_blp,
+                d_prot, d_pure_blp, st_pa, st_pa_ipc
+            ))
 
         # H2: BLP_only - ATBLC_ch (Total rank+BLP gain)
         d_h2_sd = [u_blp[k][1] - u_ch[k][1] for k in keys_u]
@@ -661,6 +669,12 @@ def main():
         md.append(f"| `{h['Hypothesis']}` | `{h['Regime']}` | {h['N']} | `{h['Mean_Delta_SD_pp']}` | `[{h['Boot_95CI_lo']}, {h['Boot_95CI_hi']}]` | `{h['Cohen_dz']}` | `{h['t_p']}` | `{h['Wilcoxon_p']}` | `{h['Holm_p']}` | {h['Note']} |")
 
     if ablation_rows:
+        abl_holm = holm_bonferroni([item[0] for item in ablation_md])
+        e_idx = 0
+        for row in ablation_rows:
+            if row['Variant'] == "E-BLC (BLP only)":
+                row['PureBLP_vs_Protect_Holm_p'] = f"{abl_holm[e_idx]:.6g}"
+                e_idx += 1
         abl_csv_path = os.path.join(study_dir, "protect_actq_ablation.csv")
         with open(abl_csv_path, 'w', newline='', encoding='utf-8') as f:
             aw = csv.DictWriter(f, fieldnames=list(ablation_rows[0].keys()))
@@ -669,9 +683,16 @@ def main():
 
         md.append("\n## Control Ablation: `protect_actq_banks` Alone vs. Cross-Rank BLP Bypasses\n")
         md.append("Isolates `protect_actq_banks` (bank-level `actq` conflict avoidance during normal host scheduling, `0` BLP bypasses) on `AT-BLC (rank)` so `Delta_PureBLP` (`E-BLC (BLP only) - AT-BLC (rank+protect_actq)`) measures the pure effect of cross-rank BLP bypasses without `Useless_ACT` confounding.\n")
-        md.append("| Regime | `AT-BLC (ch)` (`IPC, SD, ACT, Usl`) | `AT-BLC (rank)` (`IPC, SD, ACT, Usl`) | `AT-BLC (rank+protect_actq)` (`IPC, SD, ACT, Usl`) | `E-BLC (BLP only)` (`IPC, SD, ACT, Usl`) | `Delta_Protect (pp)` | `agg ΔSD; paired (mean ΔSD, IPC%, W_p)` |")
-        md.append("|---|---|---|---|---|---|---|")
-        md.extend(ablation_md)
+        md.append("| Regime | `Gate` | `AT-BLC (ch)` (`IPC, SD, ACT, Usl`) | `AT-BLC (rank)` (`IPC, SD, ACT, Usl`) | `AT-BLC (rank+protect_actq)` (`IPC, SD, ACT, Usl`) | `E-BLC (BLP only)` (`IPC, SD, ACT, Usl`) | `Delta_Protect (pp)` | `agg ΔSD; paired (mean ΔSD, IPC%, W_p, Holm)` |")
+        md.append("|---|---|---|---|---|---|---|---|")
+        for idx_a, (_, pa_g, rname, at_ch_r, at_ch_st, at_rk_r, at_rk_st, pa_r, pa_st, blp_r, blp_st, sd_ch, sd_rk, sd_pa, sd_blp, d_prot, d_pure_blp, st_pa, st_pa_ipc) in enumerate(ablation_md):
+            md.append(
+                f"| `{rname}` | **{pa_g}** | `{at_ch_r['Host_IPC']}` (`{sd_ch:.2f}%`, `{at_ch_r['ACT_Commands']}`, `{int(round(at_ch_st['useless_activates']))}`) | "
+                f"`{at_rk_r['Host_IPC']}` (`{sd_rk:.2f}%`, `{at_rk_r['ACT_Commands']}`, `{int(round(at_rk_st['useless_activates']))}`) | "
+                f"`{pa_r['Host_IPC']}` (`{sd_pa:.2f}%`, `{pa_r['ACT_Commands']}`, `{int(round(pa_st['useless_activates']))}`) | "
+                f"`{blp_r['Host_IPC']}` (`{sd_blp:.2f}%`, `{blp_r['ACT_Commands']}`, `{int(round(blp_st['useless_activates']))}`) | "
+                f"`{d_prot:+.2f}` | `{d_pure_blp:+.2f}` pp (`{st_pa['mean']:+.3f}` pp, `{st_pa_ipc['mean']:+.2f}%`, `W_p={st_pa['wilcoxon_p']:.3g}`, `Holm={abl_holm[idx_a]:.3g}`, `{st_pa['improved_cnt']}/{st_pa['n']}`) |"
+            )
 
     md.append("\n## Statistical & Parity Methodology Notes\n")
     md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and enforce `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='exact')` (exact null distribution; falls back to pure-Python normal approximation only when SciPy is absent or `n < 2`).")
