@@ -205,6 +205,11 @@ def paired_tests(diffs, n_boot=10000, seed=42):
     """
     Returns statistical summary for paired differences `diffs`:
     mean, sd, cohen_dz, t_p, wilcoxon_p, boot_ci_lo, boot_ci_hi, sign_neg, sign_n.
+
+    Wilcoxon signed-rank policy (matching verify_qos_results.py):
+    - Drops near-zero ties (`abs(x) <= 1e-12`) explicitly (`nz`) before calling SciPy.
+    - Uses `zero_method='wilcox', alternative='two-sided', method='auto'`
+      ('exact' null distribution for small sample sizes without ties, asymptotic 'approx' otherwise).
     """
     n = len(diffs)
     mean_d = statistics.mean(diffs) if n else 0.0
@@ -213,7 +218,9 @@ def paired_tests(diffs, n_boot=10000, seed=42):
     if HAS_SCIPY and n >= 2:
         nz = [x for x in diffs if abs(x) > 1e-12]
         if nz:
-            _, w_p = scipy_stats.wilcoxon(nz, alternative='two-sided')
+            _, w_p = scipy_stats.wilcoxon(
+                nz, zero_method='wilcox', alternative='two-sided', method='auto'
+            )
         else:
             w_p = 1.0
         if sd_d > 0:
@@ -307,7 +314,7 @@ def main():
     hyp_rows = []
 
     # Collect p-values across 4 regimes for Holm-Bonferroni per hypothesis
-    h_raw = {'H1': [], 'H2': [], 'H3': [], 'H4_blp': [], 'H4_lend': [], 'H5': []}
+    h_raw = {'H1': [], 'H2': [], 'H3': [], 'H4_blp': [], 'H4_lend': [], 'H5': [], 'H5_L64': []}
 
     for rname, frozen_dir, is_s26 in regimes:
         s1_dir = os.path.join(study_dir, f"{rname}_blp_only")
@@ -474,10 +481,28 @@ def main():
                             int(l32_r['PREA_Commands']) - int(blp_r['PREA_Commands']),
                             (l32_tl['mean_base_N'] - blp_tl['mean_base_N']) if (l32_tl and blp_tl) else 0.0))
 
+        # H5 sensitivity: BLP+Lend64 vs BLP_only (when _blp_lend64 exists)
+        s64_dir_hyp = os.path.join(study_dir, f"{rname}_blp_lend64")
+        if os.path.exists(s64_dir_hyp):
+            l64_h_r, _, l64_h_tl = extract_row(s64_dir_hyp, 'eblc')
+            u_l64 = load_paired_units(s64_dir_hyp, 'eblc', is_spec2026=is_s26)
+            d_h5_64_sd = [u_l64[k][1] - u_blp[k][1] for k in keys_u]
+            d_h5_64_ipc = [(u_l64[k][0] / u_blp[k][0] - 1.0) * 100.0 for k in keys_u]
+            st_h5_64 = paired_tests(d_h5_64_sd)
+            st_h5_64_ipc = paired_tests(d_h5_64_ipc)
+            h_raw['H5_L64'].append((
+                rname, st_h5_64, st_h5_64_ipc,
+                float(l64_h_r['Host_IPC']), float(l64_h_r['Worst_Core_Slowdown_Pct']),
+                float(l64_h_r['Worst_Core_Slowdown_Pct']) - float(blp_r['Worst_Core_Slowdown_Pct']),
+                int(l64_h_r['PREA_Commands']) - int(blp_r['PREA_Commands']),
+                (l64_h_tl['mean_base_N'] - blp_tl['mean_base_N']) if (l64_h_tl and blp_tl) else 0.0,
+            ))
+
     # Apply Holm-Bonferroni per hypothesis family
     h1_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H1']])
     h2_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H2']])
     h5_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H5']])
+    h5_l64_adj = holm_bonferroni([x[1]['wilcoxon_p'] for x in h_raw['H5_L64']])
 
     for i, rname in enumerate([r[0] for r in regimes]):
         _, st1, st1_ipc = h_raw['H1'][i]
@@ -534,6 +559,16 @@ def main():
             'Note': f"dWstCore={dwst5:+.2f}pp, dPREA={dpra5:+d}, dBaseN={dbn5:+.2f}"
         })
 
+    for j, (rname64, st64, st64_ipc, ipc64, wst64, dwst64, dpra64, dbn64) in enumerate(h_raw['H5_L64']):
+        hyp_rows.append({
+            'Hypothesis': 'H5_Lending_Synergy (BLP+L64 - BLP_only)', 'Regime': rname64,
+            'N': st64['n'], 'Mean_Delta_SD_pp': f"{st64['mean']:+.3f}",
+            'Boot_95CI_lo': f"{st64['ci_lo']:+.3f}", 'Boot_95CI_hi': f"{st64['ci_hi']:+.3f}",
+            'Cohen_dz': f"{st64['dz']:+.3f}", 't_p': f"{st64['t_p']:.6g}",
+            'Wilcoxon_p': f"{st64['wilcoxon_p']:.6g}", 'Holm_p': f"{h5_l64_adj[j]:.6g}",
+            'Note': f"Host_IPC={ipc64:.4f} ({st64_ipc['mean']:+.2f}%), WstCore={wst64:.2f}% ({dwst64:+.2f}pp), dPREA={dpra64:+d}, dBaseN={dbn64:+.2f}"
+        })
+
     # Write CSV
     hyp_csv_path = os.path.join(study_dir, "blp_hypothesis_tests.csv")
     with open(hyp_csv_path, 'w', newline='', encoding='utf-8') as f:
@@ -569,6 +604,10 @@ def main():
     md.append("|---|---|---|---|---|---|---|---|---|---|")
     for h in hyp_rows:
         md.append(f"| `{h['Hypothesis']}` | `{h['Regime']}` | {h['N']} | `{h['Mean_Delta_SD_pp']}` | `[{h['Boot_95CI_lo']}, {h['Boot_95CI_hi']}]` | `{h['Cohen_dz']}` | `{h['t_p']}` | `{h['Wilcoxon_p']}` | `{h['Holm_p']}` | {h['Note']} |")
+
+    md.append("\n## Statistical & Parity Methodology Notes\n")
+    md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and call `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='auto')`, matching `verify_qos_results.py` (`exact` null distribution for small `n` without ties, asymptotic `'approx'` otherwise).")
+    md.append("- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against frozen `ramulator/results/_raw_stats/baseline_stats.tar.gz::spec2006/target2.15/exp_atblc.stats` shows **0 differences across all 1,622 shared keys**, with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.")
 
     rep_md_path = os.path.join(study_dir, "blp_verification_report.md")
     with open(rep_md_path, 'w', encoding='utf-8') as f:

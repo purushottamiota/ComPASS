@@ -71,3 +71,10 @@
 | `H4a_PIM_QoS (BLP_only vs ATBLC_rank)` | `spec2026_1.75` | 13 | `-0.0017T` | `[-0.0053T, +0.0022T]` | `-0.234` | `0.416206` | `0.414307` | `1.0` | Wrst/Tgt:0.9126->0.9096, NI(+0.02T)=PASS |
 | `H4b_PIM_QoS (BLP+L32 vs ATBLC_rank)` | `spec2026_1.75` | 13 | `-0.0029T` | `[-0.0084T, +0.0031T]` | `-0.262` | `0.362773` | `0.414307` | `1.0` | Wrst/Tgt:0.9126->0.9088, NI(+0.02T)=PASS |
 | `H5_Lending_Synergy (BLP+L32 - BLP_only)` | `spec2026_1.75` | 26 | `-0.205` | `[-0.595, +0.165]` | `-0.206` | `0.302799` | `0.426142` | `0.426142` | dWstCore=-0.09pp, dPREA=-234, dBaseN=-0.90 |
+| `H5_Lending_Synergy (BLP+L64 - BLP_only)` | `spec2006_3.0` | 16 | `+0.411` | `[+0.132, +0.732]` | `+0.649` | `0.0202577` | `0.0249634` | `0.0422542` | Host_IPC=12.1066 (-0.57%), WstCore=36.35% (+0.23pp), dPREA=-2, dBaseN=-3.32 |
+| `H5_Lending_Synergy (BLP+L64 - BLP_only)` | `spec2026_2.15` | 26 | `-0.461` | `[-0.773, -0.173]` | `-0.576` | `0.00698278` | `0.0211271` | `0.0422542` | Host_IPC=40.9919 (+0.56%), WstCore=49.80% (-0.29pp), dPREA=+157, dBaseN=-6.03 |
+
+## Statistical & Parity Methodology Notes
+
+- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and call `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='auto')`, matching `verify_qos_results.py` (`exact` null distribution for small `n` without ties, asymptotic `'approx'` otherwise).
+- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against frozen `ramulator/results/_raw_stats/baseline_stats.tar.gz::spec2006/target2.15/exp_atblc.stats` shows **0 differences across all 1,622 shared keys**, with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.

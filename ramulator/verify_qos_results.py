@@ -214,7 +214,9 @@ def paired_tests(diffs, n_boot=10000, seed=42):
     if HAS_SCIPY and n >= 2:
         nz = [x for x in diffs if abs(x) > 1e-12]
         if nz:
-            _, w_p = scipy_stats.wilcoxon(nz, alternative='two-sided')
+            _, w_p = scipy_stats.wilcoxon(
+                nz, zero_method='wilcox', alternative='two-sided', method='auto'
+            )
         else:
             w_p = 1.0
         if sd_d > 0:

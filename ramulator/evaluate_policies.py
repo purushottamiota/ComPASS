@@ -140,7 +140,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -209,6 +209,18 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif eblc_max_epoch_lend is not None and (sline.startswith('eblc_max_epoch_lend =') or sline.startswith('eblc_max_epoch_lend=')):
             new_lines.append(f" eblc_max_epoch_lend = {int(eblc_max_epoch_lend)}")
             seen.add('eblc_max_epoch_lend')
+        elif eblc_prea_look_max_age is not None and (sline.startswith('eblc_prea_look_max_age =') or sline.startswith('eblc_prea_look_max_age=')):
+            new_lines.append(f" eblc_prea_look_max_age = {int(eblc_prea_look_max_age)}")
+            seen.add('eblc_prea_look_max_age')
+        elif eblc_prea_look_min_dwell is not None and (sline.startswith('eblc_prea_look_min_dwell =') or sline.startswith('eblc_prea_look_min_dwell=')):
+            new_lines.append(f" eblc_prea_look_min_dwell = {int(eblc_prea_look_min_dwell)}")
+            seen.add('eblc_prea_look_min_dwell')
+        elif eblc_prea_look_cool_win is not None and (sline.startswith('eblc_prea_look_cool_win =') or sline.startswith('eblc_prea_look_cool_win=')):
+            new_lines.append(f" eblc_prea_look_cool_win = {int(eblc_prea_look_cool_win)}")
+            seen.add('eblc_prea_look_cool_win')
+        elif eblc_prea_look_max_pim_veto is not None and (sline.startswith('eblc_prea_look_max_pim_veto =') or sline.startswith('eblc_prea_look_max_pim_veto=')):
+            new_lines.append(f" eblc_prea_look_max_pim_veto = {int(eblc_prea_look_max_pim_veto)}")
+            seen.add('eblc_prea_look_max_pim_veto')
         else:
             new_lines.append(line)
 
@@ -250,6 +262,14 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" eblc_max_turn_lend = {int(eblc_max_turn_lend)}")
     if eblc_max_epoch_lend is not None and 'eblc_max_epoch_lend' not in seen:
         new_lines.append(f" eblc_max_epoch_lend = {int(eblc_max_epoch_lend)}")
+    if eblc_prea_look_max_age is not None and 'eblc_prea_look_max_age' not in seen:
+        new_lines.append(f" eblc_prea_look_max_age = {int(eblc_prea_look_max_age)}")
+    if eblc_prea_look_min_dwell is not None and 'eblc_prea_look_min_dwell' not in seen:
+        new_lines.append(f" eblc_prea_look_min_dwell = {int(eblc_prea_look_min_dwell)}")
+    if eblc_prea_look_cool_win is not None and 'eblc_prea_look_cool_win' not in seen:
+        new_lines.append(f" eblc_prea_look_cool_win = {int(eblc_prea_look_cool_win)}")
+    if eblc_prea_look_max_pim_veto is not None and 'eblc_prea_look_max_pim_veto' not in seen:
+        new_lines.append(f" eblc_prea_look_max_pim_veto = {int(eblc_prea_look_max_pim_veto)}")
     if expected_limit_insts is not None and 'expected_limit_insts' not in seen:
         new_lines.append(f" expected_limit_insts = {int(expected_limit_insts)}")
 
@@ -1308,6 +1328,10 @@ def main():
     parser.add_argument('--eblc-blp', choices=['on', 'off'], default='off', help='Set eblc_blp when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-qos', choices=['on', 'off'], default='off', help='Set eblc_qos when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-prea-look', choices=['on', 'off'], default='off', help='Set eblc_prea_look when --include-eblc is passed (default: off)')
+    parser.add_argument('--eblc-prea-look-max-age', type=int, default=None, help='Set eblc_prea_look_max_age DRAM cycles for E-BLC PREA lookahead')
+    parser.add_argument('--eblc-prea-look-min-dwell', type=int, default=None, help='Set eblc_prea_look_min_dwell host bursts before PREA lookahead exit')
+    parser.add_argument('--eblc-prea-look-cool-win', type=int, default=None, help='Set eblc_prea_look_cool_win DRAM cycles cooldown for PREA lookahead')
+    parser.add_argument('--eblc-prea-look-max-pim-veto', type=int, default=None, help='Set eblc_prea_look_max_pim_veto max consecutive vetoed PIM hits per turn')
     parser.add_argument('--eblc-max-turn-lend', type=int, default=None, help='Set eblc_max_turn_lend per host turn for E-BLC (default: controller default 16)')
     parser.add_argument('--eblc-max-epoch-lend', type=int, default=None, help='Set eblc_max_epoch_lend per tREFI epoch for E-BLC (default: controller default 32)')
     parser.add_argument('--baseline-dir', default=None, help='Reuse already-run PIM-Only and baseline policies (.stats / _pim_jobs) from this read-only directory; only run E-BLC into --out-dir')
@@ -1499,6 +1523,10 @@ def main():
             'eblc_blp': args.eblc_blp,
             'eblc_qos': args.eblc_qos,
             'eblc_prea_look': args.eblc_prea_look,
+            'eblc_prea_look_max_age': args.eblc_prea_look_max_age,
+            'eblc_prea_look_min_dwell': args.eblc_prea_look_min_dwell,
+            'eblc_prea_look_cool_win': args.eblc_prea_look_cool_win,
+            'eblc_prea_look_max_pim_veto': args.eblc_prea_look_max_pim_veto,
             'eblc_max_turn_lend': args.eblc_max_turn_lend,
             'eblc_max_epoch_lend': args.eblc_max_epoch_lend,
         })
@@ -1643,6 +1671,10 @@ def main():
                     eblc_qos=exp.get('eblc_qos'), eblc_prea_look=exp.get('eblc_prea_look'),
                     eblc_max_turn_lend=exp.get('eblc_max_turn_lend'),
                     eblc_max_epoch_lend=exp.get('eblc_max_epoch_lend'),
+                    eblc_prea_look_max_age=exp.get('eblc_prea_look_max_age'),
+                    eblc_prea_look_min_dwell=exp.get('eblc_prea_look_min_dwell'),
+                    eblc_prea_look_cool_win=exp.get('eblc_prea_look_cool_win'),
+                    eblc_prea_look_max_pim_veto=exp.get('eblc_prea_look_max_pim_veto'),
                     expected_limit_insts=eff_expected_insts,
                 )
                 run_clk = read_cfg_clock(cfg_file)

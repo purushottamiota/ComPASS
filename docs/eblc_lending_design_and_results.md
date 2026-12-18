@@ -47,9 +47,9 @@ All checks below ran after the final edits on rebuilt `./ramulator`:
 | **`SPEC2006 High`** | `2.6667` (`50.37%`) | **`2.7151`** (**`49.47%`**) | `52.72% -> 51.40%` (**`-1.32 pp`**) | `53.37 -> 43.83` | `121,581 -> 125,935` | `0.9055x` (`0.9089x`) | `100.0%` | `11,718 / 11,718` (`100%`) |
 | **`SPEC2026 2.15x`** *(2-mix)* | `39.7954` (`12.54%`) | `39.7687` (`12.60%`) | `53.51% -> 53.52%` (`+0.01 pp`) | `68.22 -> 64.47` | `56,872 -> 57,076` | `0.8803x` (`0.9115x`) | `100.0%` | `7,296 / 7,296` (`100%`) |
 
-- **Paired `t`-test across the 5 regimes (`N = 5`):**
-  - `Worst-Core Slowdown` change: **`-0.93 pp`** mean (`t = -3.717`) — lending row-hit extensions improves tail latency on memory-bound cores.
-  - Aggregate `IPC %` / `Slowdown pp` change: **`+0.37%`** (`t = +0.943`) / **`-0.16 pp`** (`t = -0.809`) — statistically neutral overall (`+1.81%` IPC gain on `SPEC2006 High` balanced by `±0.1%–0.3%` variations elsewhere), with **`Mean_Base_N` pulled down `-3.75` to `-9.54` bursts** and `Mean_Host_Turn_Bursts` slightly lower (`-0.50` bursts, `t = -3.562`).
+- **Paired statistical tests across the 5 main regimes (vs. `AT-BLC`):**
+  - *Cross-regime (`N = 5` paired `t`-test):* `Worst-Core Slowdown` changes by **`-0.93 pp`** mean (`t = -3.717`) — lending row-hit extensions eases tail latency on memory-bound cores. Aggregate `IPC %` / `Slowdown pp` is neutral (`+0.37%`, `t = +0.943` / `-0.16 pp`, `t = -0.809`), with **`Mean_Base_N` pulled down `-3.75` to `-9.54` bursts** (`49.20 -> 42.08` at `SPEC2006 2.15x`; `88.70 -> 80.19` at `SPEC2006 3.0x`) and `Mean_Host_Turn_Bursts` `-0.50` bursts (`t = -3.562`).
+  - *Within-regime paired Wilcoxon signed-rank (`16` cores on `SPEC2006`, `26` unique benchmarks on `SPEC2026`):* Only **`SPEC2006 High`** shows a statistically significant mean slowdown reduction (**`-0.848 pp`**, `15/16` cores improved, `W_p = 6.10e-5`). The other four main regimes are statistically neutral on mean slowdown (`-0.326` to `+0.051 pp`, `W_p >= 0.093`): `SPEC2006 Medium` (`-0.326 pp`, `10/16`, `W_p = 0.0934`), `SPEC2006 3.0x` (`-0.103 pp`, `13/16`, `W_p = 0.1046`), `SPEC2006 2.15x` (`-0.113 pp`, `10/16`, `W_p = 0.3484`), and `SPEC2026 2.15x` (`+0.051 pp`, `12/26`, `W_p = 0.5965`).
 
 ### 3.2 Per-Epoch Cap Sensitivity (`--eblc-max-epoch-lend` $\in \{0, 16, 32, 64, 128\}$, `max_turn_lend = 16`)
 
@@ -96,7 +96,7 @@ Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdo
 | `(32, 64)` | `10.2141` | `38.93%` | `52.49%` | `42.13` | `89,509` | `0.9025x` (`0.9090x`, `100%`) | `13,034 / 13,034` |
 | `(32, 128)` | `10.0466` | `39.94%` | `53.08%` | `41.15` | `89,728` | `0.9056x` (`0.9088x`, `100%`) | `13,818 / 13,820` |
 
-*(At `max_turn_lend = 8`, raising `max_epoch_lend` from `64` to `128` has zero effect because epochs hit the per-turn bound before reaching `64`.)*
+*(Aggressive-cap IPC regressions vs. `AT-BLC` `10.2275` IPC: `max_turn_lend = 4` regresses `-1.94%` (`10.0288` IPC); `(8, 64)` and `(8, 128)` both regress `-1.10%` (`10.1148` IPC, exact `(8, 64) == (8, 128)` equivalence because epochs hit the per-turn bound of `8` before reaching `64`); and `(32, 128)` regresses `-1.77%` (`10.0466` IPC).)*
 
 ---
 
@@ -105,6 +105,6 @@ Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdo
 1. **Measured lending behavior & parity:** Removing blind pre-lending, aligning extensions to 2-burst `64 B` lines, gating on queued row hits (`has_same_mode_hit_in_q`), isolating `epoch_host_served`, and bounding per-epoch grants (`eblc_max_epoch_lend = 32`) achieved **`99.99%–100.00%`** lent-burst consumption across all tested runs, exact dual parity against `AT-BLC` (`flags off` and `cap = 0`), `100.0%` QoS across every regime, and `-0.88` to `-1.60 pp` lower worst-core slowdown across the `SPEC2006` mixes (`t = -3.72` across all 5 regimes).
 2. **Closed-loop cancellation limits aggregate throughput gains:** Whenever `E-BLC` borrows bursts during positive-slack turns (`delta > blc_lambda`), `AT-BLC`'s fixed `0.90T` `tREFI` control loop lowers `base_N` proportionally (`49.20 -> 42.08` on `SPEC2006 2.15x`, `88.70 -> 80.19` on `SPEC2006 3.0x`), keeping average host bandwidth roughly constant (`±0.1%–0.4%` outside `SPEC2006 High` `+1.81%`) across both 1-D sweeps and the 2-D interaction points (`38.68%–39.94%` slowdown).
 3. **Follow-on `E-BLC` mechanisms implemented & next lever:**
-   - **Slack-aware QoS control (`eblc_qos`, Section 4.2 — implemented & verified):** Replaces `AT-BLC`'s fixed `0.90T` progress rule with a hardware-simple EMA (`alpha = 0.25`) + cumulative service-rate slack predictor, `[0.03, 0.06)` hold deadband, row-aligned `P = 128` escalation, and opportunistic host lending/BLP gates; see [`docs/eblc_qos_control_design_and_results.md`](./eblc_qos_control_design_and_results.md) (`100.0%` QoS on `1.50x`, `+9.12%` IPC on `SPEC2006 2.15x` and `+15.42%` IPC on `High` with `Full`).
-   - **Bank-group / cross-rank parallelism (`eblc_blp` — implemented & verified):** Overlaps non-conflicting host/PIM accesses on idle ranks during channel-split / rank-scoped execution (`results/eblc_blp/`).
-   - **Adaptive `P` / `PREA` lookahead (`eblc_prea_look` — remaining future extension):** Cutting the channel-wide `ModePRA` overhead (~11.4K–11.5K PREAs per PIM job at fixed `P = 64`).
+   - **Slack-aware QoS control (`eblc_qos` — implemented & verified):** Replaces `AT-BLC`'s fixed `0.90T` progress rule with a hardware-simple EMA (`alpha = 0.25`) + cumulative service-rate slack predictor, `[0.03, 0.06)` hold deadband, row-aligned `P = 128` escalation, and opportunistic host lending/BLP gates; see [`docs/eblc_qos_control_design_and_results.md`](./eblc_qos_control_design_and_results.md) (`100.0%` QoS on `1.50x`, `+9.12%` IPC on `SPEC2006 2.15x` and `+15.42%` IPC on `High` with `Full`).
+   - **Bank-group / cross-rank parallelism (`eblc_blp` — implemented & verified):** Overlaps non-conflicting host/PIM accesses on idle ranks during rank-scoped execution (`ramulator/results/eblc_blp/blp_verification_report.md`).
+   - **Adaptive `P` / `PREA` lookahead (`eblc_prea_look` — implemented & evaluated):** Defers PIM takeover on bounded-age queued host row hits (`eblc_prea_look`) to cut mode-switch `PREA`s; see [`docs/eblc_prea_lookahead_design_and_results.md`](./eblc_prea_lookahead_design_and_results.md).
