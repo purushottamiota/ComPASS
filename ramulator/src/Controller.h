@@ -2681,7 +2681,7 @@ public:
                                 if (rem_host <= prea_look_cool_win || pim_resume_pending) {
                                     if (sibling_host_work) {
                                         cool_pim_mask |= pnext_bit;
-                                    } else if (prea_look_min_dwell > 0 && rem_host <= 4) {
+                                    } else if (prea_look_min_dwell > 0 && rem_host <= prea_look_min_dwell) {
                                         cool_pim_mask |= pnext_bit;
                                         tail_yield_veto = true;
                                     }
@@ -2715,8 +2715,7 @@ public:
                             bool no_other_host_work = true;
                             for (int rk = 0; rk < (int)rank_in_pim_mode.size(); ++rk) {
                                 if (rk == pim_next_r) continue;
-                                int qcnt = (hostq == &writeq) ? prea_host_wr_rank_cnt[rk] : prea_host_rd_rank_cnt[rk];
-                                if (qcnt > 0 || prea_host_actq_cnt[rk] > 0) { no_other_host_work = false; break; }
+                                if (prea_host_rd_rank_cnt[rk] > 0 || prea_host_wr_rank_cnt[rk] > 0 || prea_host_actq_cnt[rk] > 0) { no_other_host_work = false; break; }
                             }
                             if (no_other_host_work && (!hostq->q.empty() || !altq->q.empty())) {
                                 if (cooled_hq || cooled_aq) ++eblc_prea_cooled_acts;
@@ -2730,6 +2729,7 @@ public:
                                 prea_host_defer_start_clk = -1;
                                 turn_P_limit = compute_pim_turn_quota();
                                 if (enable_qos && turn_P_limit > P_limit) cur_job_p_boosted = true;
+                                pim_quota = turn_P_limit;
                                 int base_budget_q = enable_lending ? compute_host_base_quota() : host_quota;
                                 epoch_host_budget += enable_qos
                                     ? max(base_budget_q, max(0, (int)consecutive_host - turn_lent_consumed))
@@ -2745,7 +2745,7 @@ public:
                             if (sibling_defer_veto) {
                                 list<Request>::iterator probe_r;
                                 typename T::Command probe_c;
-                                if (block_pim_mask && find_best_req(hostq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_hostq, enable_blp)) {
+                                if (block_pim_mask && (find_best_req(hostq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_hostq, enable_blp) || (hostq->q.empty() && find_best_req(altq, probe_r, probe_c, eff_pref_same, -1, 0, false, allow_sw_altq, enable_blp)))) {
                                     deferring_now = true;
                                     ++eblc_prea_delayed_cycles;
                                     if (!prea_host_defer_active) {
