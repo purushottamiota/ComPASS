@@ -215,7 +215,7 @@ def paired_tests(diffs, n_boot=10000, seed=42):
         nz = [x for x in diffs if abs(x) > 1e-12]
         if nz:
             _, w_p = scipy_stats.wilcoxon(
-                nz, zero_method='wilcox', alternative='two-sided', method='auto'
+                nz, zero_method='wilcox', alternative='two-sided', method='exact'
             )
         else:
             w_p = 1.0
@@ -640,9 +640,11 @@ def main():
         w.writeheader()
         w.writerows(hyp_rows)
 
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    study_rel = os.path.relpath(os.path.abspath(study_dir), repo_root).replace("\\", "/")
     md = []
     md.append("# `E-BLC` Section 4.2 QoS Control (`eblc_qos`) — DRAM & Statistical Verification Report\n")
-    md.append(f"- Study dir: `{study_dir}` | Scipy available: `{HAS_SCIPY}` | Bootstrap seed: `42` (`10,000` resamples)\n")
+    md.append(f"- Study dir: `{study_rel}` | Scipy available: `{HAS_SCIPY}` | Bootstrap seed: `42` (`10,000` resamples)\n")
 
     md.append("## Automated Validation Gates\n")
     md.append("| Regime | `GATE_BASELINE` | `GATE_SAFETY` | `GATE_DRAM` | `GATE_UTIL_LEND` | `GATE_QOS` | `Max host_util` | `Max UselessACT Ratio` |")
@@ -665,6 +667,13 @@ def main():
     md.append("|---|---|---|---|---|---|---|---|---|---|")
     for h in hyp_rows:
         md.append(f"| `{h['Hypothesis']}` | `{h['Regime']}` | {h['N']} | `{h['Mean_Delta_SD_pp']}` | `[{h['Boot_95CI_lo']}, {h['Boot_95CI_hi']}]` | `{h['Cohen_dz']}` | `{h['t_p']}` | `{h['Wilcoxon_p']}` | `{h['Holm_p']}` | {h['Note']} |")
+
+    md.append("\n## Methodology & Provenance Footnotes\n")
+    md.append("- **Wilcoxon Exact Enforcement:** All paired tests (`Q1`–`Q4`) drop near-zero ties (`abs(x) <= 1e-12`) and enforce `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='exact')` (exact null distribution even when `|ΔSD|` ties occur, resolving `Q3 spec2006_2.15` falling back from `0.0004368` `'approx'` to `3.05176e-05` exact).")
+    md.append("- **Provenance Parity (`ef74348` vs. `a8ea09c`):** The 15 `SPEC CPU2006` Step 6 runs executed immediately prior to `git commit` `a8ea09c` on the same `Controller.h` working tree (`qos_p_boost_active` hysteresis and `max(0, consecutive_host - turn_lent_consumed)` clamping, verified by `Max host_util = 1.0000` and `spec2006_1.25` `80.00%` QoS), so `ef74348`-tagged `SPEC2006` and `a8ea09c`-tagged `SPEC2026` Step 6 directories ran identical scheduling logic.")
+    md.append("- **`Q4_JobQoS` (`SPEC2026 2.15x`) Tail Note:** Wide bootstrap CI (`[-0.0712T, +0.0875T]`) is driven by `mix1 ch0 j3 = 984,070` ticks (`0.6538x` of target), where host cores drained early near the end of `mix1` and let PIM execute nearly solo close to `PIM-Only` (`0.465x`).")
+    md.append("- **`spec2026_1.25_qos` Channel-Job Count Note:** `Ch_Jobs_Meeting_QoS_Pct = 82.96%` spans `ChJobs = 135` completed channel jobs (`mix0 = [21, 21, 20, 21]` = `83`, where Channel 2 lagged by 1 job at exit; `mix1 = [13, 13, 13, 13]` = `52`).")
+    md.append("- **Embedded `AT-BLC` Caveat in Tighter-Target Step 6 Folders:** Tighter-target Step 6 folders (`spec2006_{1.25,1.50}_*` and `spec2026_{1.25,1.50,1.75}_*`) embed reused `target2.15` `AT-BLC` rows (`10.2275` / `39.7954` IPC); use regime-matched `AT-BLC` from `prea_lookahead_study/runs/spec2006_{1.25,1.50}_prea_look/` (`1.25x`: `5.8414` IPC, `0/29` met; `1.50x`: `7.5177` IPC, `100.00%` met) and `ramulator/results/spec2026/target{1.75,1.5,1.25}/` instead.")
 
     rep_md_path = os.path.join(study_dir, "qos_statistical_and_dram_report.md")
     with open(rep_md_path, 'w', encoding='utf-8') as f:

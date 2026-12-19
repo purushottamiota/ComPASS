@@ -8,8 +8,8 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": true,
-      "cwd": "c:/Users/purushottam/Desktop/memory_project/PIMSimulator/src/tests",
-      "program": "c:/Users/purushottam/Desktop/memory_project/PIMSimulator/src/tests/build/Debug/outDebug",
+      "cwd": "${workspaceFolder}/PIMSimulator/src/tests",
+      "program": "${workspaceFolder}/PIMSimulator/src/tests/build/Debug/outDebug",
       "MIMode": "gdb",
       "miDebuggerPath": "gdb",
       "setupCommands": [

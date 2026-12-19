@@ -1,6 +1,6 @@
 # E-BLC Config F (`eblc_prea_look`): PREA Lookahead Design, Hardware Cost, Ablations & Step 4 Verification
 
-> **Scope:** Config F implementation in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) (`99b7ea8` scheduling behavior + `L3022` `(eblc_blp || eblc_prea_look)` hygiene guard) and [evaluate_policies.py](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/evaluate_policies.py), rebased cleanly onto `origin/main` commit `1ec2414` (`P=128` hysteresis + `epoch_host_budget` clamp from `a8ea09c`, on top of Step 1/2 audit [prea_lookahead_audit_step2.md](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/docs/prea_lookahead_audit_step2.md)).
+> **Scope:** Config F implementation in [Controller.h](../ramulator/src/Controller.h) (`99b7ea8` scheduling behavior + `L3022` `(eblc_blp || eblc_prea_look)` hygiene guard) and [evaluate_policies.py](../ramulator/evaluate_policies.py), rebased cleanly onto `origin/main` commit `1ec2414` (`P=128` hysteresis + `epoch_host_budget` clamp from `a8ea09c`, on top of Step 1/2 audit [prea_lookahead_audit_step2.md](./prea_lookahead_audit_step2.md)).
 > **Evaluated Config:** `LPDDR5_8Gb_x16 @ LPDDR5_6400`, `4 ch x 2 ranks x 16 banks`, `3:4` clock ratio (`2.40 GHz` CPU / `3.20 GHz` DRAM, `tCK = 0.3125 ns`), `pim_work = 65536/ch`, `--pim-scope eblc_rank`, `--rerun-keys atblc eblc` (regime-matched `AT-BLC` and `Config F`; `Baseline`/`PIM-Only` reused from `staged_tar_baselines`, with cached `target2.15` `FR-FCFS`/`Batch`/`ST-BLC` rows excluded on non-`2.15x` targets).
 > **Deferred `LPDDR5.cpp` Cross-Rank Note:** With `LPDDR5_6400` timings (`nCL = 58`, `nCWL = 30`, `nBL = 8`, `nRTRS = 2`, `nDQSCK = 2`), sibling `RD -> WR` (`L265–268`: currently `10` ticks vs. `40` ticks) and sibling `WR -> WR` (`8` vs. `10` ticks) are slightly under-modeled, whereas cross-rank `WR -> RD` requires no stall (`30 + 8 + 2 - 58 = -18` ticks). `ramulator/src/LPDDR5.cpp` is kept frozen here (held for a future coordinated baseline rebuild) so `Section 3` and `1ec2414 Config E` baselines remain bit-exact; during `tb_pim_turn`, Config F only pulls Host BLP from `&readq`.
 
@@ -8,7 +8,7 @@
 
 ## 1. Architecture & Sub-Mechanisms (`Config F = E_BLC + eblc_prea_look`)
 
-All Config F logic in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) is strictly gated on `policy_type == PolicyType::E_BLC && eblc_prea_look && !configs.is_pim_only()`. When `eblc_prea_look = off`, zero scheduling decisions or stats change.
+All Config F logic in [Controller.h](../ramulator/src/Controller.h) is strictly gated on `policy_type == PolicyType::E_BLC && eblc_prea_look && !configs.is_pim_only()`. When `eblc_prea_look = off`, zero scheduling decisions or stats change.
 
 **Default Active vs. Disabled Sub-Mechanisms:** Under default Config F settings, three mechanisms are **active**: (a) pre-`PREA` `tRAS`-wait `nRAS` drain, (b) bounded `Host->PIM` open-hit veto (`prea_look_max_pim_veto = 2`), and (c) `qos_at_risk` bubble-aware Host BLP overlap (`compute_pim_cas_floor_clk()`). Three lookahead-deferral/cooling mechanisms remain **disabled by default** (`prea_look_max_age = 1`, `prea_look_min_dwell = 0`, `prea_look_cool_win = 0`): sibling-deferral veto, tail `ACT` cooling, and early tail yield.
 
@@ -34,7 +34,7 @@ All Config F logic in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5
 
 ## 2. Telemetry & Hardware Implementation Cost (Section 8 / Acceptance Criterion 7)
 
-Four `ScalarStat` counters are exported per channel in [Controller.h](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/src/Controller.h) and aggregated in [evaluate_policies.py](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/evaluate_policies.py) (`[E-BLC Counters]` banner + `compass_evaluation_metrics.csv`):
+Four `ScalarStat` counters are exported per channel in [Controller.h](../ramulator/src/Controller.h) and aggregated in [evaluate_policies.py](../ramulator/evaluate_policies.py) (`[E-BLC Counters]` banner + `compass_evaluation_metrics.csv`):
 
 - `eblc_prea_vetoes` (`PREA_Vetoes`) — `Host->PIM` open-hit veto transitions + `sibling_defer_veto` episodes
 - `eblc_prea_cooled_acts` (`PREA_Cooled_ACTs`) — tail-window cold Host `ACT` suppressions (active when `cool_win > 0`)
@@ -110,7 +110,7 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
 
 On the 4 primary feasible regimes (`SPEC2006 2.15x` and `SPEC2026 2.15x`/`1.75x`/`1.50x`), Config F is roughly neutral versus Config E (`-0.36%` to `+0.23%` Host IPC, `ModePRA/job` flat at `-0.24%` to `+0.70%`, `StallCyc/job` `+1.73%` to `+6.53%`), with the meaningful shifts occurring on the tighter stress regimes (`SPEC2006 1.50x`, `SPEC2006 1.25x`, and `SPEC2026 1.25x`).
 
-Because Config F retires `2M` Host instructions faster at tight targets (running fewer PIM jobs before exit, e.g., `22.00` vs. `25.00` fractional jobs on `SPEC2006 1.25x` and `13.97` vs. `16.97` on `SPEC2026 1.25x`), whole-run PREA/stall totals distort comparisons. All `ModePRA/job`, `RowPRA/job`, and `StallCyc/job` values and percentage deltas below are normalized by each policy's own `frac_jobs = PIM_Requests / (4 x 65536)` (matching [prea_lookahead_comparison_summary.csv](file:///c:/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/section4_eblc/prea_lookahead_study/prea_lookahead_comparison_summary.csv)).
+Because Config F retires `2M` Host instructions faster at tight targets (running fewer PIM jobs before exit, e.g., `22.00` vs. `25.00` fractional jobs on `SPEC2006 1.25x` and `13.97` vs. `16.97` on `SPEC2026 1.25x`), whole-run PREA/stall totals distort comparisons. All `ModePRA/job`, `RowPRA/job`, and `StallCyc/job` values and percentage deltas below are normalized by each policy's own `frac_jobs = PIM_Requests / (4 x 65536)` (matching [prea_lookahead_comparison_summary.csv](../ramulator/results/section4_eblc/prea_lookahead_study/prea_lookahead_comparison_summary.csv)).
 
 ### A. SPEC CPU2006 (`16-core`, `2.40 GHz`, `--pim-scope eblc_rank`)
 

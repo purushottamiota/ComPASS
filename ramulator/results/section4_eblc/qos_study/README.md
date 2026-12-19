@@ -1,6 +1,7 @@
 # Section 4.2 E-BLC QoS/Slack-Aware Control (`eblc_qos`) — Step-by-Step Study Index
 
 - **Report**: [`qos_verification_report.md`](qos_verification_report.md)
+- **Baseline Provenance Warning**: Tighter-target Step 6 folders (`spec2006_{1.25,1.50}_*` and `spec2026_{1.25,1.50,1.75}_*`) retain reused `target2.15` `AT-BLC` rows (`10.2275` / `39.7954` IPC); use regime-matched `AT-BLC` from `prea_lookahead_study/runs/spec2006_{1.25,1.50}_prea_look/` (`atblc_125`: `5.8414` IPC, `0/29` met; `atblc_150`: `7.5177` IPC, `15/15` met) and `ramulator/results/spec2026/target*/` when comparing across targets.
 
 ## Folders by Step
 
@@ -37,3 +38,7 @@
    - Final fixes (`qos_p_boost_active` hysteresis latch eliminating `64<->128` chattering on `1.25x`, `max(0, consecutive_host - turn_lent_consumed)` `epoch_host_budget` clamp reducing `max_host_util` to `1.0000`, `Useless_ACTs` export in `evaluate_policies.py`, and [`verify_qos_results.py`](../../../verify_qos_results.py) DRAM + Wilcoxon/bootstrap statistical audit).
    - Report: [`qos_statistical_and_dram_report.md`](step6_p_boost_hysteresis_and_statistical_verification/qos_statistical_and_dram_report.md)
    - Hypothesis Tests CSV: [`qos_hypothesis_tests.csv`](step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv)
+
+7. [`guard_band_sweep/`](guard_band_sweep/)
+   - 4-point `.cfg` sensitivity sweep shifting Profile B by margin `m ∈ {0.00, 0.01, 0.02, 0.03}` (`low=m, recover=0.03+m, high_exit=0.04+m, high=0.06+m`) on `SPEC CPU2006 2.15x` and `1.50x` (`Full` config, zero C++ changes).
+   - Summary & Pareto Plot: [`guard_band_pareto_summary.csv`](guard_band_sweep/guard_band_pareto_summary.csv), [`guard_band_pareto.png`](guard_band_sweep/guard_band_pareto.png) / `.pdf`

@@ -14,7 +14,8 @@
 - **`[PARITY-PASS]` (`lending=on, max_epoch_lend=0`)**: Exact bit-for-bit match vs `AT-BLC`.
 - **`[BLP-COMPAT-PASS]` (`rank, blp=on, qos=off`)**: Exact bit-for-bit match vs `results/eblc_blp/spec2006_2.15_blp_only` (`IPC = 10.9340`, `DRAM_cyc = 12,579,167`, all 4 channel timelines exact).
 - **Host utilization clamping**: Max observed `host_util = 1.0000` across all Step 6 runs (`0` rows `> 1.0` after switching turn-end transition accounting to `max(0, consecutive_host - turn_lent_consumed)`).
-- **Useless ACT & DRAM gates (`verify_qos_results.py`)**: All feasible `SPEC2006` regimes pass `GATE_BASELINE`, `GATE_SAFETY`, `GATE_DRAM`, `GATE_UTIL_LEND`, and `GATE_QOS` (`Useless_ACTs` ratio `0.846..1.075` vs. `AT-BLC (ch)`, `0` on `BLP`/`Full`).
+- **Useless ACT & DRAM gates (`verify_qos_results.py`)**: All feasible `SPEC2006` regimes pass `GATE_BASELINE`, `GATE_SAFETY`, `GATE_DRAM`, `GATE_UTIL_LEND`, and `GATE_QOS` (`Useless_ACTs` ratio `0.846..1.075` vs. `AT-BLC (ch)`, `0` on `BLP`/`Full`), using `scipy.stats.wilcoxon(..., zero_method='wilcox', alternative='two-sided', method='exact')` consistently across all `Q1`–`Q4` rows (`Q3 spec2006_2.15` exact `W_p = 3.05176e-05`).
+- **Step 6 Provenance Parity (`ef74348` vs. `a8ea09c`)**: Although the `15` `SPEC2006` Step 6 folders log commit `ef74348` and the `12` `SPEC2026` folders log `a8ea09c`, `SPEC2006` ran immediately prior to `git commit a8ea09c` on the same `Controller.h` working tree (`qos_p_boost_active` hysteresis + `max(0, consecutive_host - turn_lent_consumed)` clamp, verified by `Max host_util = 1.0000` and `spec2006_1.25` `80.00%` QoS), so there is **no `Controller.h` scheduling difference** between them.
 - **Monotonic override clamp guard**: Enforced `low < recover <= high_exit <= high` in [`Controller.h`](../../../../ramulator/src/Controller.h) and verified under inverted overrides (`inverted_guard_215`: `IPC = 11.1583`, `Wrst/T = 0.9836x`, `100.00%` QoS).
 
 ## 3. Final Cross-Regime Results (`SPEC2006`)
@@ -58,7 +59,18 @@
 | `1.25x` | `E-BLC (QoS)` | `32.3997` (`29.15%`) | `1.0192x` | `0.9960x` | **`54.55%`** | `0 / 0` | `28006` |
 | `1.25x` | `E-BLC (Full)` | `32.1681` (`29.67%`) | `1.0181x` | `0.9952x` | **`54.55%`** | `28384 / 20432168` | `25890` |
 
-## 5. Artifact & Documentation Links
+> **Result & Provenance Footnotes:**
+> - **`Q4_JobQoS` (`SPEC2026 2.15x`) early host-drain tail:** `mix1 ch0 j3` completed in `984,070` ticks (`0.6538x` of target) after host cores drained early near mix end (`host_util` dropped, letting PIM run nearly solo near `PIM-Only` `0.465x`), widening `Q4`'s bootstrap CI (`[-0.0712T, +0.0875T]`).
+> - **`spec2026_1.25_qos` channel-job count (`ChJobs = 135`):** `Ch_Jobs_Meeting_QoS_Pct = 82.96%` covers `mix0 = [21, 21, 20, 21]` (`83` channel jobs, Channel 2 lagged by 1 job at exit) plus `mix1 = [13, 13, 13, 13]` (`52` channel jobs).
+> - **Tighter-target embedded `AT-BLC` rows:** The `compass_evaluation_metrics.csv` files inside tighter-target Step 6 folders (`spec2006_{1.25,1.50}_*`, `spec2026_{1.25,1.50,1.75}_*`) embed reused `target2.15` `AT-BLC` rows (`10.2275` / `39.7954` IPC). Always source regime-matched `AT-BLC` baselines from `prea_lookahead_study/runs/spec2006_{1.25,1.50}_prea_look/` (`1.25x`: `5.8414` IPC, `0/29` met; `1.50x`: `7.5177` IPC, `15/15` met) and `ramulator/results/spec2026/target{1.75,1.5,1.25}/`.
+
+## 5. Profile B Guard-Band Sensitivity Sweep (`guard_band_sweep/`, Zero C++ Changes)
+Shifting Profile B (`low=m, recover=0.03+m, high_exit=0.04+m, high=0.06+m`) across `m ∈ {0.00, 0.01, 0.02, 0.03}` on `SPEC CPU2006` (`E-BLC Full`) exposes a clean guard-band vs. throughput Pareto trade-off while holding frozen defaults (`m = 0.00`) unchanged:
+- **`SPEC2006 2.15x`:** `Wrst/T` improves from `0.9673x -> 0.9380x` (`100.00%` QoS) with minimal IPC shift (`11.1601 -> 11.0082`, `-1.36%`).
+- **`SPEC2006 1.50x`:** `Wrst/T` pulls safely away from the `1.000x` boundary (`0.9976x -> 0.9729x`, `100.00%` QoS) by trading `Host_IPC` (`8.0083 -> 7.4093`, `-7.48%`) via tighter `qos_at_risk` BLP gating (`8.64M -> 28.12M` blocked BLP cycles) and `P = 128` boosts (`158 -> 326` turns).
+- CSV & Plot: [`guard_band_pareto_summary.csv`](guard_band_sweep/guard_band_pareto_summary.csv), [`guard_band_pareto.png`](guard_band_sweep/guard_band_pareto.png) / `.pdf`.
+
+## 6. Artifact & Documentation Links
 - **Design & Full Report**: [`docs/eblc_qos_control_design_and_results.md`](../../../../docs/eblc_qos_control_design_and_results.md)
 - **Step-by-Step Index**: [`README.md`](README.md)
   - Step 1: [`step1_hardware_slack_predictor_and_parity/`](step1_hardware_slack_predictor_and_parity/)
