@@ -72,6 +72,7 @@ Sources: [`qos_verification_report.md`](../ramulator/results/section4_eblc/qos_s
 | **`GATE_UTIL_LEND` (`max_host_util <= 1.004`)** | **`PASS`** across **all 9** `SPEC2006` + `SPEC2026` regimes (`Max host_util = 1.0000`, `0` rows `> 1.0` after `epoch_host_budget` clamp fix). |
 | **`GATE_DRAM` (`Useless_ACTs` ratio, `cap_insts`)** | **`PASS`** across **all 9** regimes (`Useless_ACTs` ratio `0.614..1.100`, `0` on `BLP`/`Full`). |
 | **Monotonic Override Guard Check** | Inverted config override test (`inverted_guard_215`) clamped safely (`IPC = 11.1583`, `Wrst/T = 0.9836x`, `100.00%` QoS). |
+| **Step 6 Provenance Equivalence (`ef74348` vs `a8ea09c`)** | `SPEC2006` runs recorded `HEAD=ef74348` with the `a8ea09c` `Controller.h` patch already compiled into `./ramulator`, while `SPEC2026` runs recorded `a8ea09c`; `git diff ef74348 a8ea09c -- ramulator/src/Controller.h` confirms identical scheduling logic across all 27 Step 6 runs. |
 
 ### 3.2 Final Cross-Regime Results (`SPEC CPU2006`)
 
@@ -114,32 +115,36 @@ Sources: [`qos_verification_report.md`](../ramulator/results/section4_eblc/qos_s
 | **`1.50x`** | `E-BLC (BLP+QoS)` | `37.9945` (`16.64%`) | `67.75%` (`0.7044`) | `16.57` / `64.10` | `0.9874x` (`0.9736x`) | `100.00%` | `0 / 256,398` | `66` |
 | **`1.50x`** | `E-BLC (Full)` | **`38.0068`** (**`16.62%`**) | `67.71%` (`0.7051`) | `16.74` / `64.08` | `0.9897x` (`0.9743x`) | `100.00%` | `33,428 / 215,303` | `56` |
 | **`1.25x`** | `AT-BLC (ch)` | `35.1640` (`22.99%`) | `82.29%` (`0.5569`) | `15.82` / `64.00` | `1.1753x` (`1.1351x`) | `0.00%` | `0 / 0` | `0` |
-| **`1.25x`** | `E-BLC (QoS)` | `32.3997` (`29.15%`) | `77.69%` (`0.5329`) | `14.45` / `105.26` | `1.0192x` (`0.9960x`) | **`54.55%`** | `0 / 0` | `28,006` |
+| **`1.25x`** | `E-BLC (QoS)` | `32.3997` (`29.15%`) | `77.69%` (`0.5329`) | `14.45` / `105.26` | `1.0192x` (`0.9960x`) | **`54.55%`** *(ch `82.96%`)* | `0 / 0` | `28,006` |
 | **`1.25x`** | `E-BLC (Full)` | `32.1681` (`29.67%`) | `77.24%` (`0.5307`) | `14.27` / `101.99` | `1.0181x` (`0.9952x`) | **`54.55%`** | `28,384 / 20,432,168` | `25,890` |
 
-### 3.4 Paired Statistical Hypothesis Tests (`SPEC2006` `n = 16` Cores, `SPEC2026` `n = 26` Benchmarks, `10,000` Bootstraps)
+*(Footnotes: On `spec2026_1.25_qos`, `ChQoS = 82.96%` spans `ChJobs = 135` (`[21,21,20,21]` on `mix0` + `[13,13,13,13]` on `mix1`) as Channel 2 lagged by 1 job at exit. Tighter-target Step 6 folders `spec2006_{1.25,1.50}_*` and `spec2026_{1.25,1.50,1.75}_*` embed `target2.15`'s reused `AT-BLC`; regime-matched `AT-BLC` values above are pulled from [`step3`](../ramulator/results/section4_eblc/qos_study/step3_edge_hardening_and_row_aligned_pim_turns/) (`atblc_125`, `atblc_150`) and `results/spec2026/target*`.)*
+
+### 3.4 Paired Statistical Hypothesis Tests (`SPEC2006` `n = 16` Cores, `SPEC2026` `n = 26` Benchmarks, Wilcoxon `method='exact'`, `10,000` Bootstraps)
 
 Source: [`qos_hypothesis_tests.csv`](../ramulator/results/section4_eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv)
 
 | Hypothesis (`Comparison`) | Regime | Mean `Delta_SD` (`pp`) | `95% Boot CI` | Cohen `d_z` | Wilcoxon `p` | Holm `p_adj` | Summary (`IPC` chg, `WstCore`, `HrmSpd`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S06 2.15x` | `-0.456` | `[-0.978, +0.020]` | `-0.436` | `0.0879` | `0.1878` | `+0.85%` (`11/16`), `-0.67 pp`, `+0.0047` |
-| **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S06 3.0x` | `-0.432` | `[-0.836, +0.014]` | `-0.475` | `0.0626` | `0.1878` | `+0.72%` (`13/16`), `-1.34 pp`, `+0.0048` |
+| **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S06 2.15x` | `-0.456` | `[-0.978, +0.020]` | `-0.436` | `0.0934` | `0.1962` | `+0.85%` (`11/16`), `-0.67 pp`, `+0.0047` |
+| **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S06 3.0x` | `-0.432` | `[-0.836, +0.014]` | `-0.475` | `0.0654` | `0.1962` | `+0.72%` (`13/16`), `-1.34 pp`, `+0.0048` |
 | **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S06 High` | **`-0.861`** | `[-1.190, -0.535]` | `-1.241` | `0.00076` | **`0.00381`** | `+1.74%` (`13/16`), `-0.64 pp`, `+0.0086` |
 | **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S26 1.75x` | **`-1.197`** | `[-1.733, -0.692]` | `-0.863` | `7.50e-05` | **`0.00045`** | `+1.51%` (`21/26`), `+0.17 pp`, `+0.0083` |
 | **`Q1` (`QoS-only` vs `AT-BLC ch`)** | `S26 1.50x` | **`-1.732`** | `[-2.637, -0.840]` | `-0.721` | `0.00251` | **`0.0100`** | `+2.51%` (`20/26`), `-0.15 pp`, `+0.0145` |
 | **`Q2` (`BLP+QoS` vs `BLP-only`)** | `S06 2.15x` | **`-1.427`** | `[-2.271, -0.441]` | `-0.727` | `0.00763` | **`0.0153`** | `+2.56%` (`14/16`), `-3.33 pp`, `+0.0153` |
 | **`Q2` (`BLP+QoS` vs `BLP-only`)** | `S26 2.15x` | `-0.285` | `[-0.666, +0.083]` | `-0.285` | `0.1974` | `0.1974` | `+0.37%` (`14/26`), `-0.64 pp`, `+0.0019` |
 | **`Q2` (`BLP+QoS` vs `BLP-only`)** | `S26 1.75x` | **`-0.592`** | `[-0.922, -0.265]` | `-0.688` | `0.00163` | **`0.00488`** | `+0.74%` (`19/26`), `+0.14 pp`, `+0.0058` |
-| **`Q3` (`Full` vs `AT-BLC ch`)** | `S06 2.15x` | **`-5.459`** | `[-6.364, -4.589]` | `-2.926` | `0.00044` | **`0.00044`** | `+10.14%` (`16/16`), `-6.18 pp`, `+0.0555` |
+| **`Q3` (`Full` vs `AT-BLC ch`)** | `S06 2.15x` | **`-5.459`** | `[-6.364, -4.589]` | `-2.926` | `3.05e-05` | **`0.00012`** | `+10.14%` (`16/16`), `-6.18 pp`, `+0.0555` |
 | **`Q3` (`Full` vs `AT-BLC ch`)** | `S06 3.0x` | **`-4.211`** | `[-5.072, -3.333]` | `-2.305` | `3.05e-05` | **`0.00012`** | `+6.63%` (`16/16`), `-5.75 pp`, `+0.0431` |
 | **`Q3` (`Full` vs `AT-BLC ch`)** | `S06 High` | **`-7.749`** | `[-9.229, -6.598]` | `-2.754` | `3.05e-05` | **`0.00012`** | `+15.68%` (`16/16`), `-7.18 pp`, `+0.0771` |
 | **`Q3` (`Full` vs `AT-BLC ch`)** | `S26 2.15x` | **`-3.135`** | `[-3.987, -2.293]` | `-1.384` | `5.96e-08` | **`4.17e-07`** | `+4.46%` (`25/26`), `-3.86 pp`, `+0.0366` |
 | **`Q3` (`Full` vs `AT-BLC ch`)** | `S26 1.75x` | **`-5.137`** | `[-6.469, -3.836]` | `-1.492` | `1.79e-07` | **`8.94e-07`** | `+7.61%` (`24/26`), `-4.24 pp`, `+0.0568` |
 | **`Q3` (`Full` vs `AT-BLC ch`)** | `S26 1.50x` | **`-5.138`** | `[-6.612, -3.732]` | `-1.342` | `5.96e-08` | **`4.17e-07`** | `+8.33%` (`25/26`), `-2.23 pp`, `+0.0557` |
 
+*(Footnote: All Wilcoxon $p$-values use `method='exact'`. In `Q4_JobQoS` (`SPEC2026 2.15x`), the wide CI (`[-0.0712T, +0.0875T]`) is driven by `mix1 ch0 j3 = 984,070` ticks (`0.6538x`), where host cores drained early and `host_util` dropped to `0.06–0.32`, letting PIM run nearly solo near `PIM-Only` (`0.465x`).)*
+
 ### Key Conclusions
 
-1. **Slack Margin Reclamation (Additive over `BLP` Across Both Suites):** Replacing `AT-BLC`'s fixed `0.90T` progress rule with the hardware-simple EMA + cumulative predictor and `[0.03, 0.06)` hold deadband shifts steady/worst completion toward `~0.961x–0.989x`, delivering significant additive gains over `BLP-only` (`SPEC2006 2.15x`: `-1.427 pp`, `p = 0.00763`; `SPEC2026 1.75x`: `-0.592 pp`, `19/26` benchmarks, `Holm p_adj = 0.00488`) and cutting slowdown vs. `AT-BLC (ch)` across all feasible regimes (`SPEC2026`: `-2.34 pp` at `2.15x`, `-4.20 pp` at `1.75x`, `-4.64 pp` at `1.50x`, `Holm p_adj <= 8.94e-07`; `SPEC2006`: `-5.46 pp` at `2.15x`, `-4.21 pp` at `3.0x`, `-7.75 pp` at `High`) while holding **`100.0%` QoS**.
+1. **Slack Margin Reclamation (Additive over `BLP` Across Both Suites):** Replacing `AT-BLC`'s fixed `0.90T` progress rule with the hardware-simple EMA + cumulative predictor and `[0.03, 0.06)` hold deadband shifts steady/worst completion toward `~0.961x–0.989x`, delivering significant additive gains over `BLP-only` (`SPEC2006 2.15x`: `-1.427 pp`, `p = 0.00763`; `SPEC2026 1.75x`: `-0.592 pp`, `19/26` benchmarks, `Holm p_adj = 0.00488`) and cutting slowdown vs. `AT-BLC (ch)` across all feasible regimes (`SPEC2026`: `-2.34 pp` at `2.15x`, `-4.20 pp` at `1.75x`, `-4.64 pp` at `1.50x`, `Holm p_adj <= 8.94e-07`; `SPEC2006`: `-5.46 pp` at `2.15x` / `Holm p_adj = 0.00012`, `-4.21 pp` at `3.0x`, `-7.75 pp` at `High`) while holding **`100.0%` QoS**.
 2. **Enforcing QoS Under Tight Headroom (`1.50x`):** Whereas aggressive `BLP + Lending (32)` without `eblc_qos` collapses on `SPEC2006 1.50x` (`21.43%` QoS, `1.0212x` worst), `eblc_qos` restores **`100.00%` QoS** on both `SPEC2006 1.50x` (`8.0083` IPC, `0.9976x` worst) and `SPEC2026 1.50x` (`38.0068` IPC, `-4.64 pp` vs. `AT-BLC`, `0.9897x` worst).
 3. **Hysteresis Impact at `1.25x`:** Latching `qos_p_boost_active` eliminates `64 <-> 128` chattering around `-0.06`, boosting `MeanP_T` to `120.26` (`SPEC2006`) / `101.99–105.26` (`SPEC2026`), bringing steady-state completion below `1.000x` (`0.9955x` on `SPEC2006`, `0.9952x` on `SPEC2026`), and lifting QoS compliance from `0.00%` (`AT-BLC`: `1.1653x` / `1.1753x` worst) to **`80.00%` system (`95.00%` ch) on `SPEC2006`** and **`54.55%` on `SPEC2026`** (`Wrst/T = 1.0174x` / `1.0181x`, `-5.05 pp` worst-core slowdown on `SPEC2026`, `Q4_JobQoS = -0.1287T`, `p = 1.63e-09`).
