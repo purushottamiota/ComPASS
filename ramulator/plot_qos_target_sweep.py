@@ -52,6 +52,7 @@ def main():
     combined_rows = []
     iso_rows = []
     by_pol = {k: [] for k, _, _, _, _ in POLICIES}
+    seen_pim_only = set()
 
     for mult, dir_name, duty_ratio in TARGETS:
         csv_path = os.path.join(spec26_dir, dir_name, 'compass_evaluation_metrics.csv')
@@ -62,8 +63,12 @@ def main():
 
         eff_duty_pct = (duty_ratio / mult) * 100.0
         tgt_ticks = int(next(r['PIM_Target_Ticks'] for r in rows if r['Key'] != 'baseline'))
-        pim_only = int(next(r['PIM_Only_Ticks'] for r in rows if r['Key'] != 'baseline'))
-        assert pim_only == 700102, f"Unexpected PIM_Only_Ticks={pim_only} in {dir_name}"
+        pim_only_vals = {int(r['PIM_Only_Ticks']) for r in rows if r['Key'] != 'baseline'}
+        assert len(pim_only_vals) == 1, f"Inconsistent PIM_Only_Ticks={pim_only_vals} in {dir_name}"
+        pim_only = next(iter(pim_only_vals))
+        assert pim_only > 0, f"Non-positive PIM_Only_Ticks={pim_only} in {dir_name}"
+        seen_pim_only.add(pim_only)
+        assert len(seen_pim_only) == 1, f"Mismatched PIM_Only_Ticks across targets: {seen_pim_only}"
 
         feasible_list = []
         for r in rows:

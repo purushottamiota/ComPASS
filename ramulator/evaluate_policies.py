@@ -140,7 +140,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, protect_actq_banks=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -221,6 +221,21 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif eblc_prea_look_max_pim_veto is not None and (sline.startswith('eblc_prea_look_max_pim_veto =') or sline.startswith('eblc_prea_look_max_pim_veto=')):
             new_lines.append(f" eblc_prea_look_max_pim_veto = {int(eblc_prea_look_max_pim_veto)}")
             seen.add('eblc_prea_look_max_pim_veto')
+        elif eblc_qos_thresh_low is not None and (sline.startswith('eblc_qos_thresh_low =') or sline.startswith('eblc_qos_thresh_low=')):
+            new_lines.append(f" eblc_qos_thresh_low = {float(eblc_qos_thresh_low)}")
+            seen.add('eblc_qos_thresh_low')
+        elif eblc_qos_thresh_recover is not None and (sline.startswith('eblc_qos_thresh_recover =') or sline.startswith('eblc_qos_thresh_recover=')):
+            new_lines.append(f" eblc_qos_thresh_recover = {float(eblc_qos_thresh_recover)}")
+            seen.add('eblc_qos_thresh_recover')
+        elif eblc_qos_thresh_high_exit is not None and (sline.startswith('eblc_qos_thresh_high_exit =') or sline.startswith('eblc_qos_thresh_high_exit=')):
+            new_lines.append(f" eblc_qos_thresh_high_exit = {float(eblc_qos_thresh_high_exit)}")
+            seen.add('eblc_qos_thresh_high_exit')
+        elif eblc_qos_thresh_high is not None and (sline.startswith('eblc_qos_thresh_high =') or sline.startswith('eblc_qos_thresh_high=')):
+            new_lines.append(f" eblc_qos_thresh_high = {float(eblc_qos_thresh_high)}")
+            seen.add('eblc_qos_thresh_high')
+        elif eblc_qos_ema_alpha is not None and (sline.startswith('eblc_qos_ema_alpha =') or sline.startswith('eblc_qos_ema_alpha=')):
+            new_lines.append(f" eblc_qos_ema_alpha = {float(eblc_qos_ema_alpha)}")
+            seen.add('eblc_qos_ema_alpha')
         elif protect_actq_banks is not None and (sline.startswith('protect_actq_banks =') or sline.startswith('protect_actq_banks=')):
             new_lines.append(f" protect_actq_banks = {protect_actq_banks}")
             seen.add('protect_actq_banks')
@@ -273,6 +288,16 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" eblc_prea_look_cool_win = {int(eblc_prea_look_cool_win)}")
     if eblc_prea_look_max_pim_veto is not None and 'eblc_prea_look_max_pim_veto' not in seen:
         new_lines.append(f" eblc_prea_look_max_pim_veto = {int(eblc_prea_look_max_pim_veto)}")
+    if eblc_qos_thresh_low is not None and 'eblc_qos_thresh_low' not in seen:
+        new_lines.append(f" eblc_qos_thresh_low = {float(eblc_qos_thresh_low)}")
+    if eblc_qos_thresh_recover is not None and 'eblc_qos_thresh_recover' not in seen:
+        new_lines.append(f" eblc_qos_thresh_recover = {float(eblc_qos_thresh_recover)}")
+    if eblc_qos_thresh_high_exit is not None and 'eblc_qos_thresh_high_exit' not in seen:
+        new_lines.append(f" eblc_qos_thresh_high_exit = {float(eblc_qos_thresh_high_exit)}")
+    if eblc_qos_thresh_high is not None and 'eblc_qos_thresh_high' not in seen:
+        new_lines.append(f" eblc_qos_thresh_high = {float(eblc_qos_thresh_high)}")
+    if eblc_qos_ema_alpha is not None and 'eblc_qos_ema_alpha' not in seen:
+        new_lines.append(f" eblc_qos_ema_alpha = {float(eblc_qos_ema_alpha)}")
     if protect_actq_banks is not None and 'protect_actq_banks' not in seen:
         new_lines.append(f" protect_actq_banks = {protect_actq_banks}")
     if expected_limit_insts is not None and 'expected_limit_insts' not in seen:
@@ -560,6 +585,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_eblc_prea_cooled_acts = 0
     total_eblc_prea_delayed_cycles = 0
     total_eblc_prea_overlap_reqs = 0
+    total_stall_refresh = 0
+    total_stall_prea_rpab = 0
+    total_stall_tras_drain = 0
+    total_stall_qos_blp_gated = 0
+    total_stall_turn_drain = 0
+    total_stall_bank_timing = 0
+    total_stall_idle = 0
     total_host_row_hits = 0
     total_host_row_accesses = 0
     total_useless_acts = 0
@@ -576,6 +608,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     ch_rds = []
     ch_wrs = []
     ch_prea_stalls = []
+    ch_stall_refresh = []
+    ch_stall_prea_rpab = []
+    ch_stall_tras_drain = []
+    ch_stall_qos_blp_gated = []
+    ch_stall_turn_drain = []
+    ch_stall_bank_timing = []
+    ch_stall_idle = []
     ch_bws = []
     ch_host_bws = []
     ch_win_host_bws = []
@@ -623,6 +662,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         c_rd = stats.get(f'ramulator.rd_count_{ch}', 0)
         c_wr = stats.get(f'ramulator.wr_count_{ch}', 0)
         c_prea_stall = stats.get(f'ramulator.prea_stall_cycles_{ch}', 0)
+        c_st_ref = stats.get(f'ramulator.stall_refresh_{ch}', 0)
+        c_st_rpab = stats.get(f'ramulator.stall_prea_rpab_{ch}', 0)
+        c_st_tras = stats.get(f'ramulator.stall_tras_drain_{ch}', 0)
+        c_st_qblp = stats.get(f'ramulator.stall_qos_blp_gated_{ch}', 0)
+        c_st_tdrn = stats.get(f'ramulator.stall_turn_drain_{ch}', 0)
+        c_st_bank = stats.get(f'ramulator.stall_bank_timing_{ch}', 0)
+        c_st_idle = stats.get(f'ramulator.stall_idle_{ch}', 0)
         c_win_hreq = stats.get(f'ramulator.pim_win_host_requests_{ch}', 0)
         c_win_hbytes = stats.get(f'ramulator.pim_win_host_read_bytes_{ch}', 0) + stats.get(f'ramulator.pim_win_host_write_bytes_{ch}', 0)
         c_win_hcyc = stats.get(f'ramulator.pim_win_done_dram_cycles_{ch}', 0)
@@ -678,6 +724,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         total_rds += c_rd
         total_wrs += c_wr
         total_prea_stalls += c_prea_stall
+        total_stall_refresh += c_st_ref
+        total_stall_prea_rpab += c_st_rpab
+        total_stall_tras_drain += c_st_tras
+        total_stall_qos_blp_gated += c_st_qblp
+        total_stall_turn_drain += c_st_tdrn
+        total_stall_bank_timing += c_st_bank
+        total_stall_idle += c_st_idle
         win_host_bytes += c_win_hbytes
         steady_win_host_bytes += c_swin_hbytes
         if c_swin_hcyc > 0:
@@ -721,6 +774,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         ch_rds.append(c_rd)
         ch_wrs.append(c_wr)
         ch_prea_stalls.append(c_prea_stall)
+        ch_stall_refresh.append(c_st_ref)
+        ch_stall_prea_rpab.append(c_st_rpab)
+        ch_stall_tras_drain.append(c_st_tras)
+        ch_stall_qos_blp_gated.append(c_st_qblp)
+        ch_stall_turn_drain.append(c_st_tdrn)
+        ch_stall_bank_timing.append(c_st_bank)
+        ch_stall_idle.append(c_st_idle)
         ch_bws.append(ch_bw)
         ch_host_bws.append(ch_hbw)
         ch_win_host_bws.append(ch_win_hbw)
@@ -947,6 +1007,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'total_rds': total_rds,
         'total_wrs': total_wrs,
         'total_prea_stalls': total_prea_stalls,
+        'total_stall_refresh': total_stall_refresh,
+        'total_stall_prea_rpab': total_stall_prea_rpab,
+        'total_stall_tras_drain': total_stall_tras_drain,
+        'total_stall_qos_blp_gated': total_stall_qos_blp_gated,
+        'total_stall_turn_drain': total_stall_turn_drain,
+        'total_stall_bank_timing': total_stall_bank_timing,
+        'total_stall_idle': total_stall_idle,
         'host_burst_hit_rate': host_burst_hit_rate,
         'pim_hit_rate': pim_hit_rate,
         'addr_overflow_requests': addr_overflow_requests,
@@ -1013,6 +1080,13 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'ch_rds': ch_rds,
         'ch_wrs': ch_wrs,
         'ch_prea_stalls': ch_prea_stalls,
+        'ch_stall_refresh': ch_stall_refresh,
+        'ch_stall_prea_rpab': ch_stall_prea_rpab,
+        'ch_stall_tras_drain': ch_stall_tras_drain,
+        'ch_stall_qos_blp_gated': ch_stall_qos_blp_gated,
+        'ch_stall_turn_drain': ch_stall_turn_drain,
+        'ch_stall_bank_timing': ch_stall_bank_timing,
+        'ch_stall_idle': ch_stall_idle,
         'ch_bws': ch_bws,
         'ch_host_bws': ch_host_bws,
         'ch_win_host_bws': ch_win_host_bws,
@@ -1251,6 +1325,13 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'rds': m['total_rds'],
             'wrs': m['total_wrs'],
             'prea_stalls': m['total_prea_stalls'],
+            'stall_refresh': m['total_stall_refresh'],
+            'stall_prea_rpab': m['total_stall_prea_rpab'],
+            'stall_tras_drain': m['total_stall_tras_drain'],
+            'stall_qos_blp_gated': m['total_stall_qos_blp_gated'],
+            'stall_turn_drain': m['total_stall_turn_drain'],
+            'stall_bank_timing': m['total_stall_bank_timing'],
+            'stall_idle': m['total_stall_idle'],
             'host_burst_hit_rate': m['host_burst_hit_rate'],
             'pim_hit_rate': m['pim_hit_rate'],
             'addr_overflow_requests': m['addr_overflow_requests'],
@@ -1337,6 +1418,11 @@ def main():
     parser.add_argument('--eblc-prea-look-min-dwell', type=int, default=None, help='Set eblc_prea_look_min_dwell host bursts before PREA lookahead exit')
     parser.add_argument('--eblc-prea-look-cool-win', type=int, default=None, help='Set eblc_prea_look_cool_win DRAM cycles cooldown for PREA lookahead')
     parser.add_argument('--eblc-prea-look-max-pim-veto', type=int, default=None, help='Set eblc_prea_look_max_pim_veto max consecutive vetoed PIM hits per turn')
+    parser.add_argument('--eblc-qos-thresh-low', type=float, default=None, help='Set eblc_qos_thresh_low slack threshold (default: controller 0.00)')
+    parser.add_argument('--eblc-qos-thresh-recover', type=float, default=None, help='Set eblc_qos_thresh_recover slack threshold (default: controller 0.03)')
+    parser.add_argument('--eblc-qos-thresh-high-exit', type=float, default=None, help='Set eblc_qos_thresh_high_exit slack threshold (default: controller 0.04)')
+    parser.add_argument('--eblc-qos-thresh-high', type=float, default=None, help='Set eblc_qos_thresh_high slack threshold (default: controller 0.06)')
+    parser.add_argument('--eblc-qos-ema-alpha', type=float, default=None, help='Set eblc_qos_ema_alpha EMA smoothing factor (default: controller 0.25)')
     parser.add_argument('--eblc-max-turn-lend', type=int, default=None, help='Set eblc_max_turn_lend per host turn for E-BLC (default: controller default 16)')
     parser.add_argument('--eblc-max-epoch-lend', type=int, default=None, help='Set eblc_max_epoch_lend per tREFI epoch for E-BLC (default: controller default 32)')
     parser.add_argument('--baseline-dir', default=None, help='Reuse already-run PIM-Only and baseline policies (.stats / _pim_jobs) from this read-only directory; only run E-BLC into --out-dir')
@@ -1537,6 +1623,11 @@ def main():
             'eblc_prea_look_min_dwell': args.eblc_prea_look_min_dwell,
             'eblc_prea_look_cool_win': args.eblc_prea_look_cool_win,
             'eblc_prea_look_max_pim_veto': args.eblc_prea_look_max_pim_veto,
+            'eblc_qos_thresh_low': args.eblc_qos_thresh_low,
+            'eblc_qos_thresh_recover': args.eblc_qos_thresh_recover,
+            'eblc_qos_thresh_high_exit': args.eblc_qos_thresh_high_exit,
+            'eblc_qos_thresh_high': args.eblc_qos_thresh_high,
+            'eblc_qos_ema_alpha': args.eblc_qos_ema_alpha,
             'eblc_max_turn_lend': args.eblc_max_turn_lend,
             'eblc_max_epoch_lend': args.eblc_max_epoch_lend,
             'protect_actq_banks': args.protect_actq_banks,
@@ -1686,6 +1777,11 @@ def main():
                     eblc_prea_look_min_dwell=exp.get('eblc_prea_look_min_dwell'),
                     eblc_prea_look_cool_win=exp.get('eblc_prea_look_cool_win'),
                     eblc_prea_look_max_pim_veto=exp.get('eblc_prea_look_max_pim_veto'),
+                    eblc_qos_thresh_low=exp.get('eblc_qos_thresh_low'),
+                    eblc_qos_thresh_recover=exp.get('eblc_qos_thresh_recover'),
+                    eblc_qos_thresh_high_exit=exp.get('eblc_qos_thresh_high_exit'),
+                    eblc_qos_thresh_high=exp.get('eblc_qos_thresh_high'),
+                    eblc_qos_ema_alpha=exp.get('eblc_qos_ema_alpha'),
                     protect_actq_banks=exp.get('protect_actq_banks'),
                     expected_limit_insts=eff_expected_insts,
                 )
@@ -1862,11 +1958,12 @@ def main():
                                 os.remove(stale_f)
                             except OSError:
                                 pass
+                    parity_scope = 'channel' if args.pim_scope == 'eblc_rank' else args.pim_scope
                     parity_protect = args.protect_actq_banks if (baseline_src_dir is None or 'atblc' in rerun_keys_set) else None
                     create_config(
                         base_cfg, p_cfg, pim=True, policy='E_BLC',
                         pim_work=pim_work, target_time=target_time, blc_lambda=0.01,
-                        cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
+                        cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=parity_scope,
                         protect_actq_banks=parity_protect,
                         expected_limit_insts=eff_expected_insts,
                         **p_kwargs,
@@ -2022,6 +2119,13 @@ def main():
         rds = int(round(sum(c[key]['rds'] for c in all_mix_comps) / num_mixes))
         wrs = int(round(sum(c[key]['wrs'] for c in all_mix_comps) / num_mixes))
         prea_stalls = int(round(sum(c[key]['prea_stalls'] for c in all_mix_comps) / num_mixes))
+        st_refresh = int(round(sum(c[key].get('stall_refresh', 0) for c in all_mix_comps) / num_mixes))
+        st_prea_rpab = int(round(sum(c[key].get('stall_prea_rpab', 0) for c in all_mix_comps) / num_mixes))
+        st_tras_drain = int(round(sum(c[key].get('stall_tras_drain', 0) for c in all_mix_comps) / num_mixes))
+        st_qos_blp = int(round(sum(c[key].get('stall_qos_blp_gated', 0) for c in all_mix_comps) / num_mixes))
+        st_turn_drain = int(round(sum(c[key].get('stall_turn_drain', 0) for c in all_mix_comps) / num_mixes))
+        st_bank_timing = int(round(sum(c[key].get('stall_bank_timing', 0) for c in all_mix_comps) / num_mixes))
+        st_idle = int(round(sum(c[key].get('stall_idle', 0) for c in all_mix_comps) / num_mixes))
         host_burst_hit_val = sum(c[key]['host_burst_hit_rate'] for c in all_mix_comps) / num_mixes
         acts_per_line_val = sum(c[key]['acts_per_host_line'] for c in all_mix_comps) / num_mixes
         wasted_acts_sw_val = sum(c[key]['wasted_acts_per_switch'] for c in all_mix_comps) / num_mixes
@@ -2322,6 +2426,13 @@ def main():
             'EBLC_PREA_Cooled_ACTs': prea_cooled,
             'EBLC_PREA_Delayed_Cycles': prea_delayed,
             'EBLC_PREA_Overlap_Reqs': prea_overlap,
+            'Stall_Refresh': st_refresh,
+            'Stall_PREA_RPab': st_prea_rpab,
+            'Stall_tRAS_Drain': st_tras_drain,
+            'Stall_QoS_BLP_Gated': st_qos_blp,
+            'Stall_Turn_Drain': st_turn_drain,
+            'Stall_Bank_Timing': st_bank_timing,
+            'Stall_Idle': st_idle,
             'Total_Cycles': cpu_cycles,
             'Total_DRAM_Cycles': dram_cycles,
             'Deadline_Miss': miss_val,
@@ -2347,6 +2458,13 @@ def main():
                 'RD_Count': int(round(sum(c[key]['ch_rds'][ch] for c in all_mix_comps) / num_mixes)),
                 'WR_Count': int(round(sum(c[key]['ch_wrs'][ch] for c in all_mix_comps) / num_mixes)),
                 'PREA_Stall_Cycles': int(round(sum(c[key]['ch_prea_stalls'][ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_Refresh': int(round(sum(c[key].get('ch_stall_refresh', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_PREA_RPab': int(round(sum(c[key].get('ch_stall_prea_rpab', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_tRAS_Drain': int(round(sum(c[key].get('ch_stall_tras_drain', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_QoS_BLP_Gated': int(round(sum(c[key].get('ch_stall_qos_blp_gated', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_Turn_Drain': int(round(sum(c[key].get('ch_stall_turn_drain', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_Bank_Timing': int(round(sum(c[key].get('ch_stall_bank_timing', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
+                'Stall_Idle': int(round(sum(c[key].get('ch_stall_idle', [0]*num_channels)[ch] for c in all_mix_comps) / num_mixes)),
                 'Host_BW_GBps': f"{(sum(c[key]['ch_host_bws'][ch] for c in all_mix_comps) / num_mixes):.3f}",
                 'Win_Host_BW_GBps': f"{(sum(c[key]['ch_win_host_bws'][ch] for c in all_mix_comps) / num_mixes):.3f}" if key != 'baseline' else "0.000",
                 'PIM_BW_GBps': f"{(sum(c[key]['ch_bws'][ch] for c in all_mix_comps) / num_mixes):.3f}",
@@ -2394,6 +2512,7 @@ def main():
             'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_PIM_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
             'EBLC_QoS_At_Risk_Epochs', 'EBLC_QoS_Blocked_Lends', 'EBLC_QoS_Blocked_BLP_Cycles', 'EBLC_QoS_Blocked_Opp_Host', 'EBLC_QoS_PIM_Boosted_Turns',
             'EBLC_PREA_Vetoes', 'EBLC_PREA_Cooled_ACTs', 'EBLC_PREA_Delayed_Cycles', 'EBLC_PREA_Overlap_Reqs',
+            'Stall_Refresh', 'Stall_PREA_RPab', 'Stall_tRAS_Drain', 'Stall_QoS_BLP_Gated', 'Stall_Turn_Drain', 'Stall_Bank_Timing', 'Stall_Idle',
             'Total_Cycles', 'Total_DRAM_Cycles', 'Deadline_Miss', 'Deadline_Miss_Count'
         ])
         writer.writeheader()
@@ -2437,6 +2556,7 @@ def main():
             'Policy', 'Key', 'Channel', 'PIM_Requests', 'Host_Requests', 'Host_CAS_Bursts', 'Host_Lines_64B', 'Win_Host_Requests',
             'ACT_Count', 'PIM_ACT_Count', 'PRE_Count', 'PREA_Count', 'PIM_Row_PREA_Count', 'Refresh_PREA_Count',
             'RD_Count', 'WR_Count', 'PREA_Stall_Cycles',
+            'Stall_Refresh', 'Stall_PREA_RPab', 'Stall_tRAS_Drain', 'Stall_QoS_BLP_Gated', 'Stall_Turn_Drain', 'Stall_Bank_Timing', 'Stall_Idle',
             'Host_BW_GBps', 'Win_Host_BW_GBps', 'PIM_BW_GBps', 'Host_Lat_ns', 'PIM_Lat_ns',
             'Host_Burst_Hit_Rate_Pct', 'PIM_Hit_Rate_Pct'
         ])

@@ -469,7 +469,12 @@ def main():
         ref_st = (at_ch_pack[1] if at_ch_pack and at_ch_pack[1] else None)
         ref_r = (at_ch_pack[0] if at_ch_pack else None)
 
-        pim_only_ok = all(int(p[0]['PIM_Only_Ticks']) in (700102, 699394) for _, p in qos_packs)
+        pim_only_vals = {int(p[0]['PIM_Only_Ticks']) for _, p in qos_packs}
+        if ref_r is not None and int(ref_r.get('PIM_Only_Ticks', 0)) > 0:
+            pim_only_vals.add(int(ref_r['PIM_Only_Ticks']))
+        if blp_pack is not None and int(blp_pack[0].get('PIM_Only_Ticks', 0)) > 0:
+            pim_only_vals.add(int(blp_pack[0]['PIM_Only_Ticks']))
+        pim_only_ok = (len(qos_packs) > 0 and len(pim_only_vals) == 1 and next(iter(pim_only_vals)) > 0)
         ovf_ok = all(int(p[0]['Addr_Overflow_Reqs']) == 0 for _, p in qos_packs)
 
         max_util_all = max((p[2]['max_util'] for _, p in qos_packs if p[2] is not None), default=0.0)
@@ -640,7 +645,6 @@ def main():
         w.writeheader()
         w.writerows(hyp_rows)
 
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     study_rel = os.path.relpath(os.path.abspath(study_dir), repo_root).replace("\\", "/")
     md = []
     md.append("# `E-BLC` Section 4.2 QoS Control (`eblc_qos`) — DRAM & Statistical Verification Report\n")

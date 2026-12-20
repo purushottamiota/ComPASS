@@ -257,19 +257,27 @@ void LPDDR5::init_timing()
     t[int(Command::WRA)].push_back({Command::RD, 1, s.nCWL + s.nBL + s.nWTR + 1});
     t[int(Command::WRA)].push_back({Command::RDA, 1, s.nCWL + s.nBL + s.nWTR + 1});
 
-    // CAS <-> CAS (between sibling ranks)
+    // CAS <-> CAS (between sibling ranks; JESD209-5C Table 377 / Ramulator 2.1)
     t[int(Command::RD)].push_back({Command::RD, 1, s.nBL + s.nRTRS, true});
     t[int(Command::RD)].push_back({Command::RDA, 1, s.nBL + s.nRTRS, true});
     t[int(Command::RDA)].push_back({Command::RD, 1, s.nBL + s.nRTRS, true});
     t[int(Command::RDA)].push_back({Command::RDA, 1, s.nBL + s.nRTRS, true});
-    t[int(Command::RD)].push_back({Command::WR, 1, s.nBL + s.nRTRS, true});
-    t[int(Command::RD)].push_back({Command::WRA, 1, s.nBL + s.nRTRS, true});
-    t[int(Command::RDA)].push_back({Command::WR, 1, s.nBL + s.nRTRS, true});
-    t[int(Command::RDA)].push_back({Command::WRA, 1, s.nBL + s.nRTRS, true});
+    t[int(Command::RD)].push_back({Command::WR, 1, s.nCL + s.nBL + 8 - s.nCWL, true});
+    t[int(Command::RD)].push_back({Command::WRA, 1, s.nCL + s.nBL + 8 - s.nCWL, true});
+    t[int(Command::RDA)].push_back({Command::WR, 1, s.nCL + s.nBL + 8 - s.nCWL, true});
+    t[int(Command::RDA)].push_back({Command::WRA, 1, s.nCL + s.nBL + 8 - s.nCWL, true});
+    t[int(Command::WR)].push_back({Command::WR, 1, s.nBL + s.nRTRS, true});
+    t[int(Command::WR)].push_back({Command::WRA, 1, s.nBL + s.nRTRS, true});
+    t[int(Command::WRA)].push_back({Command::WR, 1, s.nBL + s.nRTRS, true});
+    t[int(Command::WRA)].push_back({Command::WRA, 1, s.nBL + s.nRTRS, true});
+    t[int(Command::WR)].push_back({Command::RD, 1, max(s.nBL, s.nCWL + s.nBL + s.nRTRS - s.nCL), true});
+    t[int(Command::WR)].push_back({Command::RDA, 1, max(s.nBL, s.nCWL + s.nBL + s.nRTRS - s.nCL), true});
+    t[int(Command::WRA)].push_back({Command::RD, 1, max(s.nBL, s.nCWL + s.nBL + s.nRTRS - s.nCL), true});
+    t[int(Command::WRA)].push_back({Command::RDA, 1, max(s.nBL, s.nCWL + s.nBL + s.nRTRS - s.nCL), true});
 
     // CAS <-> PREA
     t[int(Command::RD)].push_back({Command::PREA, 1, s.nRTP});
-    t[int(Command::WR)].push_back({Command::PREA, 1, s.nCWL + s.nBL + s.nWR});
+    t[int(Command::WR)].push_back({Command::PREA, 1, s.nCWL + s.nBL + 4 + s.nWR});
 
     // RAS <-> RAS
     t[int(Command::ACT)].push_back({Command::ACT, 1, s.nRRD});
@@ -279,9 +287,13 @@ void LPDDR5::init_timing()
     t[int(Command::PRE)].push_back({Command::PRE, 1, s.nPPD});
 
     // RAS <-> REF
+    t[int(Command::ACT)].push_back({Command::REF, 1, s.nRC});
     t[int(Command::PRE)].push_back({Command::REF, 1, s.nRPpb});
     t[int(Command::PREA)].push_back({Command::REF, 1, s.nRPab});
+    t[int(Command::RDA)].push_back({Command::REF, 1, s.nRPpb + s.nRTP});
+    t[int(Command::WRA)].push_back({Command::REF, 1, s.nCWL + s.nBL + 4 + s.nWR + s.nRPpb});
     t[int(Command::REF)].push_back({Command::ACT, 1, s.nRFCab});
+    t[int(Command::REF)].push_back({Command::PREA, 1, s.nRFCab});
 
     // REF <-> REF / REFPB
     t[int(Command::REF)].push_back({Command::REF, 1, s.nRFCab});
@@ -299,10 +311,10 @@ void LPDDR5::init_timing()
     t[int(Command::ACT)].push_back({Command::WRA, 1, s.nRCD});
 
     t[int(Command::RD)].push_back({Command::PRE, 1, s.nRTP});
-    t[int(Command::WR)].push_back({Command::PRE, 1, s.nCWL + s.nBL + s.nWR});
+    t[int(Command::WR)].push_back({Command::PRE, 1, s.nCWL + s.nBL + 4 + s.nWR});
 
     t[int(Command::RDA)].push_back({Command::ACT, 1, s.nRTP + s.nRPpb});
-    t[int(Command::WRA)].push_back({Command::ACT, 1, s.nCWL + s.nBL + s.nWR + s.nRPpb});
+    t[int(Command::WRA)].push_back({Command::ACT, 1, s.nCWL + s.nBL + 4 + s.nWR + s.nRPpb});
 
     // RAS <-> RAS
     t[int(Command::ACT)].push_back({Command::ACT, 1, s.nRC});

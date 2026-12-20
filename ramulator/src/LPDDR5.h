@@ -190,9 +190,11 @@ public:
         int nSR, nXSR;
     } speed_table[int(Speed::MAX)] = {
         // LPDDR5-6400: rate 6400 Mb/s, WCK freq 3200MHz, tCK_sim 0.3125ns (Rayson: 800MHz CK, 4:1 WCK:CK)
-        // Core row/CAS timings (nCL..nFAW) are kept for 8Gb (Micron Y4BM/Rayson defer them to General LPDDR5 Spec 2/3;
-        // Intel doc 655258 is DC-only). nPBR2PBR (90ns=288) & nPBR2ACT (7.5ns=24, BG/16B) match Micron Table 4 & Rayson Table 2.
-        {6400, 3200.0, 0.3125, 8, 4, 2, 2, 58, 58, 58, 64, 30, 134, 192, 24, 24, 60, 4, 16, 64, 672, 320, 12480, 288, 24, 15, 24, 32, 696}
+        // Core array/CAS timings aligned to JESD209-5C Table 339 (1 CK = 4 WCK):
+        // nCL=68 (17 CK), nRCD=60 (15 CK), nRPpb=60 (15 CK), nRPab=68 (17 CK), nCWL=36 (9 CK),
+        // nRAS=136 (34 CK), nRC=196 (49 CK), nWR=112 (28 CK).
+        // Refresh extensions: nPBR2PBR=288 (90ns) & nPBR2ACT=24 (7.5ns, BG/16B) match Micron Y4BM Table 4 & Rayson Table 2.
+        {6400, 3200.0, 0.3125, 8, 4, 2, 2, 68, 60, 60, 68, 36, 136, 196, 24, 24, 112, 4, 16, 64, 672, 320, 12480, 288, 24, 15, 24, 32, 696}
     }, speed_entry;
 
     int read_latency;

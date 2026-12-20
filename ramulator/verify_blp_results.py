@@ -328,7 +328,8 @@ def main():
         l32_r, l32_st, l32_tl = extract_row(s2_dir, 'eblc')
 
         # --- HARD GATES ---
-        pim_only_ok = all(int(x['PIM_Only_Ticks']) == 700102 for x in (at_ch_r, at_rk_r, blp_r, l32_r))
+        pim_only_vals = {int(x['PIM_Only_Ticks']) for x in (at_ch_r, at_rk_r, blp_r, l32_r)}
+        pim_only_ok = (len(pim_only_vals) == 1 and next(iter(pim_only_vals)) > 0)
         ovf_ok = all(int(x['Addr_Overflow_Reqs']) == 0 for x in (at_ch_r, at_rk_r, blp_r, l32_r))
 
         # DRAM constraints: useless_activates ratio, refresh cadence (4 ch * 2 ranks = 8 ranks), exec latency, record_insts & CAS equivalence

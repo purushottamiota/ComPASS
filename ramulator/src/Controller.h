@@ -332,6 +332,8 @@ public:
     ScalarStat rd_count;
     ScalarStat wr_count;
     ScalarStat prea_stall_cycles;
+    ScalarStat stall_refresh, stall_prea_rpab, stall_tras_drain;
+    ScalarStat stall_qos_blp_gated, stall_turn_drain, stall_bank_timing, stall_idle;
     ScalarStat pim_start_ticks, pim_done_ticks, pim_completed, pim_jobs_done;
     ScalarStat pim_max_job_ticks, pim_steady_mean_ticks, pim_missed_jobs;
     ScalarStat eblc_blp_bypasses, eblc_pim_blp_bypasses, eblc_quota_lends;
@@ -1220,6 +1222,41 @@ public:
             .desc("DRAM cycles stalled on Host<->PIM or PIM-row PREA turnaround")
             .precision(0)
             ;
+        stall_refresh
+            .name("stall_refresh_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles with pending refresh queue entries per channel")
+            .precision(0)
+            ;
+        stall_prea_rpab
+            .name("stall_prea_rpab_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles inside post-PREA nRPab turnaround window per channel")
+            .precision(0)
+            ;
+        stall_tras_drain
+            .name("stall_tras_drain_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles waiting on tRAS/tWR/tRTP before PREA per channel")
+            .precision(0)
+            ;
+        stall_qos_blp_gated
+            .name("stall_qos_blp_gated_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles where QoS gated a ready Host BLP bypass per channel")
+            .precision(0)
+            ;
+        stall_turn_drain
+            .name("stall_turn_drain_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles draining in-flight requests at BLC turn end per channel")
+            .precision(0)
+            ;
+        stall_bank_timing
+            .name("stall_bank_timing_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles due to bank/bus timing (tRCD/tRP/tCL/tWTR/tRRD/tFAW) per channel")
+            .precision(0)
+            ;
+        stall_idle
+            .name("stall_idle_" + to_string(channel->id))
+            .desc("Post-warmup stall cycles with all controller request queues empty per channel")
+            .precision(0)
+            ;
         pim_start_ticks
             .name("pim_start_ticks_" + to_string(channel->id))
             .desc("DRAM tick when first PIM request was generated per channel")
@@ -1312,7 +1349,7 @@ public:
             ;
         eblc_prea_delayed_cycles
             .name("eblc_prea_delayed_cycles_" + to_string(channel->id))
-            .desc("E-BLC PREA-lookahead cycles spent deferring Mode_PREA per channel")
+            .desc("E-BLC PREA-lookahead Mode_PREA veto/deferral event count (1 per Host->PIM open-hit veto or sibling-defer cycle)")
             .precision(0)
             ;
         eblc_prea_overlap_reqs
@@ -1878,6 +1915,7 @@ public:
             ++pim_jobs_done;
             pim_job_work_completed = 0;
             pim_job_work_issued = 0;
+            if (tb_pim_turn) record_pim_turn_end();
             prev_job_p_boosted = cur_job_p_boosted;
             cur_job_p_boosted = false;
             reset_qos_slack_state();
@@ -1890,7 +1928,6 @@ public:
                 pim_job_sched_start_clk = next_sched_start;
                 if (next_pim_job_release_clk > clk) {
                     pim_job_paused = true;
-                    if (tb_pim_turn) record_pim_turn_end();
                     tb_pim_turn = false;
                     turn_P_limit = P_limit;
                 } else {
@@ -1901,6 +1938,13 @@ public:
                     prev_epoch_clk = clk;
                     prev_epoch_pim_issued = 0;
                     last_epoch_delta = 0.0;
+                    consecutive_pim = 0;
+                    consecutive_host = 0;
+                    eblc_elastic_quota = 0;
+                    turn_lent_consumed = 0;
+                    prea_pim_turn_veto_bursts = 0;
+                    prea_host_defer_active = false;
+                    prea_host_defer_start_clk = -1;
                     turn_P_limit = P_limit;
                     reset_qos_slack_state();
                     epoch_host_served = 0;
@@ -1910,7 +1954,6 @@ public:
                 }
             } else {
                 pim_job_paused = true;
-                if (tb_pim_turn) record_pim_turn_end();
                 tb_pim_turn = false;
             }
         }
@@ -1998,6 +2041,9 @@ public:
                 consecutive_host = 0;
                 eblc_elastic_quota = 0;
                 turn_lent_consumed = 0;
+                prea_pim_turn_veto_bursts = 0;
+                prea_host_defer_active = false;
+                prea_host_defer_start_clk = -1;
                 if (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC) {
                     bool any_host_started = !turn_started_host_lines.empty();
                     if (!any_host_started) {
@@ -2283,6 +2329,8 @@ public:
         // Scheduling policies (force identical FR-FCFS host-only state during warmup):
         prune_started_host_lines();
         bool is_blp_bypass_cmd = false;
+        bool dbg_qos_blp_gated = false;
+        bool dbg_turn_draining = false;
         if (!is_valid_req) {
             Queue* hostq = !write_mode ? &readq : &writeq;
             Queue* altq = (hostq == &readq) ? &writeq : &readq;
@@ -2564,6 +2612,7 @@ public:
                 bool draining_host = (!pim_idle && !tb_pim_turn && host_started &&
                                       (pim_resume_pending || (consecutive_host + in_flight_host >= host_quota) || all_host_empty));
                 bool draining_pim = (tb_pim_turn && pim_started && (consecutive_pim + in_flight_pim >= pim_quota));
+                dbg_turn_draining = (draining_host || draining_pim);
                 list<Request>::iterator host_req, pim_req;
                 typename T::Command host_cmd, pim_cmd;
 
@@ -2628,6 +2677,7 @@ public:
                                 ++eblc_prea_overlap_reqs;
                             } else if (find_safe_no_prea_req(&readq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask, true)) {
                                 ++eblc_qos_blocked_blp_cycles;
+                                dbg_qos_blp_gated = true;
                             }
                         } else if (find_safe_no_prea_req(&readq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask, true)) {
                             queue = &readq; req = host_req; cmd = host_cmd; is_valid_req = true;
@@ -2785,9 +2835,9 @@ public:
                 Queue* hostq = !write_mode ? &readq : &writeq;
                 bool is_blc = (policy_type == PolicyType::ST_BLC || policy_type == PolicyType::AT_BLC || policy_type == PolicyType::E_BLC);
                 Queue* active_q = (is_blc && tb_pim_turn) ? &pim_q : hostq;
+                bool has_prea_need = false;
+                bool has_same_mode_waiting = false;
                 if (active_q && !active_q->q.empty()) {
-                    bool has_prea_need = false;
-                    bool has_same_mode_waiting = false;
                     for (const auto& r : active_q->q) {
                         if (needs_mode_switch_prea(r) || needs_pim_row_switch_prea(r)) {
                             has_prea_need = true;
@@ -2795,11 +2845,29 @@ public:
                             has_same_mode_waiting = true;
                         }
                     }
-                    int rpab_win = get_prea_turnaround_ticks<T>(channel->spec);
-                    bool post_prea_wait = (last_mode_or_pim_prea_clk >= 0 && (clk - last_mode_or_pim_prea_clk) <= rpab_win);
-                    if (post_prea_wait || (has_prea_need && !has_same_mode_waiting)) {
-                        prea_stall_cycles++;
-                    }
+                }
+                int rpab_win = get_prea_turnaround_ticks<T>(channel->spec);
+                bool post_prea_wait = (last_mode_or_pim_prea_clk >= 0 && (clk - last_mode_or_pim_prea_clk) <= rpab_win);
+                if (active_q && !active_q->q.empty() && (post_prea_wait || (has_prea_need && !has_same_mode_waiting))) {
+                    prea_stall_cycles++;
+                }
+
+                // Mutually exclusive observational stall breakdown (read-only)
+                bool all_qs_empty = readq.q.empty() && writeq.q.empty() && actq.q.empty() && pim_q.q.empty() && otherq.q.empty();
+                if (all_qs_empty) {
+                    stall_idle++;
+                } else if (!otherq.q.empty()) {
+                    stall_refresh++;
+                } else if (post_prea_wait) {
+                    stall_prea_rpab++;
+                } else if (has_prea_need && !has_same_mode_waiting) {
+                    stall_tras_drain++;
+                } else if (dbg_qos_blp_gated) {
+                    stall_qos_blp_gated++;
+                } else if (dbg_turn_draining) {
+                    stall_turn_drain++;
+                } else {
+                    stall_bank_timing++;
                 }
             }
             // we couldn't find a command to schedule -- let's try to be speculative

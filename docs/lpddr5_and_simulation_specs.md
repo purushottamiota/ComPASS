@@ -13,7 +13,7 @@ All values below reflect the verified configuration in [`configs/LPDDR5-PIM.cfg`
 | **Intel Alder Lake Datasheet Vol. 1** (`Doc ID: 655258`, `lpddr5-dc-specification`) | DC electrical specifications ($V_{IL}$, $V_{IH}$, etc.) | Referenced for platform DC context; contains no DRAM AC timings. |
 | **Micron Y4BM LPDDR5/LPDDR5X Addendum** (`Rev. D 08/2022`) | 12Gb die geometry (Table 3) and 12Gb refresh AC parameters (Table 4); defers row/CAS AC tables to *General LPDDR5 Specs 1/2/3* (p. 2) | Used for `LPDDR5_12Gb_x16` geometry and `tRFCab`, `tRFCpb`, `tPBR2PBR`, `tPBR2ACT`. |
 | **Rayson LPDDR5 Datasheet** (`RS768M32LG5D2FDB-31BT` / `RS1536M32LG5D4FDB-31BT`, `Rev. 1.1 2024-07-18`) | `6400 Mb/s/pin`, `800 MHz CK / 3200 MHz WCK` (`4:1`), `12.8 GB/s` per x16 channel, 12Gb addressing (Sec. 3.3), 12Gb refresh AC parameters (Table 2) | Used for clock/bandwidth mapping (`6400` rate, `12.8 GB/s/ch`), `LPDDR5_12Gb_x16` geometry, and refresh parameters. |
-| **Existing Ramulator `LPDDR5-6400` (`8Gb`) Preset + JEDEC 8Gb `tRFCab`/`tREFI`** | Core row/CAS timings (`nCL` through `nFAW`) and 8Gb baseline config | Preserved for active default `LPDDR5_8Gb_x16` |
+| **JESD209-5C Table 339 (`LPDDR5-6400`, `4 WCK = 1 CK`) + Ramulator 2.1 Timing Model** | Core array/CAS timings (`nCL=68`, `nRCD=60`, `nRPpb=60`, `nRPab=68`, `nCWL=36`, `nRAS=136`, `nRC=196`, `nWR=112`), `WR->PRE/PREA` `+4` WCK (`1 CK`), rank-to-rank `RD->WR`/`WR->WR`/`WR->RD`, and rank `ACT/RDA/WRA->REF` / `REF->PREA` | Updated in [`src/LPDDR5.h`](../ramulator/src/LPDDR5.h) & [`src/LPDDR5.cpp`](../ramulator/src/LPDDR5.cpp) (`4:1` WCK ticks); split `ACT1`/`ACT2`, `CAS` `nWCKPST`, and a separate `BankGroup` tree level remain v1.0 simplifications |
 
 ---
 
@@ -80,26 +80,26 @@ All tick counts below are expressed in **`0.3125 ns`** simulator DRAM ticks (`1 
 
 | Field | Ticks (`0.3125 ns`) | Time (`ns`) | Description / Derivation | Source Status |
 | :--- | :---: | :---: | :--- | :--- |
-| `nBL` | `8` | `2.500 ns` | BL16 burst duration on 16-bit bus (`6400 Mb/s`) | Rayson / JEDEC `16n` BL16 |
-| `nCCD` | `4` | `1.250 ns` | Same-rank CAS-to-CAS command spacing (bounded by channel `nBL = 8`) | Preserved existing preset |
-| `nRTRS` | `2` | `0.625 ns` | Rank-to-rank switching penalty | Preserved existing preset |
-| `nDQSCK` | `2` | `0.625 ns` | DQS-to-CK timing offset | Preserved existing preset |
-| `nCL` | `58` | `18.125 ns` | CAS Read Latency (`read_latency = nCL + nBL = 66` ticks = `20.625 ns`) | Preserved 8Gb preset (Core Spec 2/3) |
-| `nRCD` | `58` | `18.125 ns` | Row-to-Column delay (`ceil(18 ns / 0.3125 ns)`) | Preserved 8Gb preset (~`18 ns`) |
-| `nRPpb` | `58` | `18.125 ns` | Per-bank row precharge (`ceil(18 ns / 0.3125 ns)`) | Preserved 8Gb preset (~`18 ns`) |
-| `nRPab` | `64` | `20.000 ns` | All-bank row precharge (`PREA -> ACT`, `PREA -> REF`) | Preserved existing 8Gb preset |
-| `nCWL` | `30` | `9.375 ns` | CAS Write Latency | Preserved 8Gb preset (Core Spec 2/3) |
-| `nRAS` | `134` | `41.875 ns` | Row active time (`ACT -> PRE/PREA`, ~`42 ns`) | Preserved 8Gb preset |
-| `nRC` | `192` | `60.000 ns` | Row cycle time (`ACT -> ACT` same bank = `134 + 58`) | Preserved 8Gb preset (`60 ns`) |
-| `nRTP` | `24` | `7.500 ns` | Read-to-Precharge (`RD -> PRE/PREA`) | Preserved 8Gb preset (`7.5 ns`) |
-| `nWTR` | `24` | `7.500 ns` | Write-to-Read turnaround | Preserved 8Gb preset |
-| `nWR` | `60` | `18.750 ns` | Write recovery (`WR -> PRE/PREA` uses `nCWL + nBL + nWR = 98` ticks = `30.625 ns`) | Preserved 8Gb preset |
-| `nPPD` | `4` | `1.250 ns` | `PRE -> PRE` command spacing | Preserved existing preset |
-| `nRRD` | `16` | `5.000 ns` | `ACT -> ACT` different banks (`5 ns`) | Preserved 8Gb preset |
-| `nFAW` | `64` | `20.000 ns` | Four-Activate Window (`4 * 5 ns`) | Preserved 8Gb preset |
-| `nCKE` | `15` | `4.688 ns` | Minimum CKE pulse width | Preserved existing preset |
-| `nXP` | `24` | `7.500 ns` | Exit power-down to valid command | Preserved existing preset |
-| `nSR` | `32` | `10.000 ns` | Minimum self-refresh time | Preserved existing preset |
+| `nBL` | `8` | `2.500 ns` | BL16 burst duration on 16-bit bus (`6400 Mb/s`, `2 CK`) | JESD209-5C Table 339 / Rayson |
+| `nCCD` | `4` | `1.250 ns` | Same-rank CAS-to-CAS command spacing (bounded by channel `nBL = 8`) | Preserved v1.0 preset |
+| `nRTRS` | `2` | `0.625 ns` | Rank-to-rank switching penalty (`nBL + nRTRS = 10` WCK for `RD->RD`, `WR->WR`) | Preserved v1.0 preset |
+| `nDQSCK` | `2` | `0.625 ns` | DQS-to-CK timing offset | Preserved v1.0 preset |
+| `nCL` | `68` | `21.250 ns` | CAS Read Latency (`17 CK`; `read_latency = nCL + nBL = 76` ticks = `23.750 ns`) | JESD209-5C Table 339 |
+| `nRCD` | `60` | `18.750 ns` | Row-to-Column delay (`15 CK`) | JESD209-5C Table 339 |
+| `nRPpb` | `60` | `18.750 ns` | Per-bank row precharge (`15 CK`) | JESD209-5C Table 339 |
+| `nRPab` | `68` | `21.250 ns` | All-bank row precharge (`17 CK`; `PREA -> ACT`, `PREA -> REF`) | JESD209-5C Table 339 |
+| `nCWL` | `36` | `11.250 ns` | CAS Write Latency (`9 CK`) | JESD209-5C Table 339 |
+| `nRAS` | `136` | `42.500 ns` | Row active time (`34 CK`; `ACT -> PRE/PREA`) | JESD209-5C Table 339 |
+| `nRC` | `196` | `61.250 ns` | Row cycle time (`49 CK`; `ACT -> ACT` same bank / `ACT -> REF`) | JESD209-5C Table 339 |
+| `nRTP` | `24` | `7.500 ns` | Read-to-Precharge (`6 CK`; `RD -> PRE/PREA`) | JESD209-5C Table 339 |
+| `nWTR` | `24` | `7.500 ns` | Write-to-Read turnaround | Preserved v1.0 preset |
+| `nWR` | `112` | `35.000 ns` | Write recovery (`28 CK`; `WR -> PRE/PREA` uses `nCWL + nBL + 4 + nWR = 160` ticks = `50.000 ns`) | JESD209-5C Table 339 |
+| `nPPD` | `4` | `1.250 ns` | `PRE -> PRE` command spacing | Preserved v1.0 preset |
+| `nRRD` | `16` | `5.000 ns` | `ACT -> ACT` different banks (`4 CK` = `5 ns`) | JESD209-5C Table 339 |
+| `nFAW` | `64` | `20.000 ns` | Four-Activate Window (`16 CK` = `20 ns`) | JESD209-5C Table 339 |
+| `nCKE` | `15` | `4.688 ns` | Minimum CKE pulse width | Preserved v1.0 preset |
+| `nXP` | `24` | `7.500 ns` | Exit power-down to valid command | Preserved v1.0 preset |
+| `nSR` | `32` | `10.000 ns` | Minimum self-refresh time | Preserved v1.0 preset |
 
 ### 5.2 Refresh & Per-Bank Refresh Timings (`LPDDR5::init_speed()` & `init_timing()`)
 
@@ -112,7 +112,7 @@ All tick counts below are expressed in **`0.3125 ns`** simulator DRAM ticks (`1 
 | `nPBR2ACT` | **`24` (`7.5 ns`)** | **`24` (`7.5 ns`)** | Different-bank `REFPB -> ACT` (`sibling = true`, BG/16B mode). Replaced `nRRD` (`16` = `5.0 ns`) per **Micron Table 4 & Rayson Table 2**. |
 | `nREFI` (`1X`) | `12,480` (`3.900 us`) | `12,480` (`3.900 us`) | Refresh interval (`2X = 6240`, `4X = 3120` supported in `REFI_TABLE`). |
 
-> **Deferred `LPDDR5.cpp` Cross-Rank DQ Timing Note (Held for Coordinated Rebuild):** Audit of `src/LPDDR5.cpp` (`speed_table[LPDDR5_6400]`: `nBL=8, nRTRS=2, nDQSCK=2, nCL=58, nCWL=30`) noted two missing `sibling = true` entries at `Level::Rank`: cross-rank `RD -> WR` (`nBL + nRTRS = 10` ticks vs. physical `nCL + nBL + nDQSCK + nRTRS - nCWL = 40` ticks) and cross-rank `WR -> WR` (`nBL + nRTRS = 10` ticks), while cross-rank `WR -> RD` (`30 + 8 + 2 - 58 = -18`) does not collide. `src/LPDDR5.cpp` is intentionally kept frozen here so all baseline, lending, BLP, QoS, and PREA-lookahead comparisons remain on identical AC timing; any fix should be bundled into a future coordinated rebuild (e.g., alongside DQ-free PIM MAC sensitivity).
+> **JEDEC & Cross-Rank Turnaround Fixes (`src/LPDDR5.h` & `src/LPDDR5.cpp`):** `speed_table[LPDDR5_6400]` uses JESD209-5C Table 339 WCK equivalents (`nCL=68`, `nRCD=60`, `nRPpb=60`, `nRPab=68`, `nCWL=36`, `nRAS=136`, `nRC=196`, `nWR=112`), and `LPDDR5::init_timing()` enforces sibling-rank `RD -> WR` (`nCL + nBL + 8 - nCWL = 48` WCK ticks), `WR -> WR` (`nBL + nRTRS = 10` ticks), `WR -> RD` (`max(nBL, nCWL + nBL + nRTRS - nCL)`), `WR -> PRE/PREA` (`+4` WCK = `1 CK`), and `Level::Rank` refresh safety (`ACT -> REF = nRC`, `RDA -> REF = nRPpb + nRTP`, `WRA -> REF = nCWL + nBL + 4 + nWR + nRPpb`, `REF -> PREA = nRFCab`). Split-activate (`ACT1`/`ACT2`), `CAS` `nWCKPST` sync, and a separate `BankGroup` tree level remain v1.0 modeling simplifications. *(Note: Previously archived result directories predating this pre-regeneration JEDEC rebuild reflect the earlier `nCL=58`/`nWR=60` preset.)*
 
 ---
 
@@ -146,7 +146,8 @@ Implemented identically in [`evaluate_policies.py`](../ramulator/evaluate_polici
   - `Host_Slowdown_Pct`: $(1 - \text{IPC}_{\text{coexec}} / \text{IPC}_{\text{baseline}}) \times 100$ (whole-run)
   - `Weighted_Speedup` / `Harmonic_Speedup` / `Worst_Core_Slowdown_Pct`: arithmetic mean, harmonic mean ($\frac{N}{\sum_c \text{IPC}_{\text{base},c}/\text{IPC}_c}$), and max slowdown across all 16 cores
   - `ACTs_Per_Host_Line` (`ACT / HostLines_64B`), `Wasted_ACTs_Per_Switch` (`max(0, ACT - ACT_per_line_base * HostLines) / Mode_PREAs`), & `Host_Burst_Hit_Rate_Pct` (`(read_row_hits + write_row_hits) / total_host_accesses`, guaranteed non-negative; negative-prone `Host_Line_Hit_Rate_Pct` removed)
-- **QoS, Turn-Length & Command Accounting:**
+- **QoS, Turn-Length, Stall Breakdown & Command Accounting:**
+  - `Stall_Refresh` / `Stall_PREA_RPab` / `Stall_tRAS_Drain` / `Stall_QoS_BLP_Gated` / `Stall_Turn_Drain` / `Stall_Bank_Timing` / `Stall_Idle`: mutually exclusive post-warmup observational stall breakdown exported per policy and per channel (`Controller::tick()` `!is_valid_req` path) for "Where Time Goes" attribution.
   - `QoS_At_Risk_Epochs` / `QoS_Blocked_Lends` / `QoS_Blocked_BLP_Cycles` / `QoS_PIM_Boosted_Turns`: Section 4.2 (`eblc_qos`) telemetry exported alongside `_N_timeline_ch*.csv` (`qos_rate,qos_slack_ratio,qos_tier,qos_at_risk`) in [`eblc_qos_control_design_and_results.md`](./eblc_qos_control_design_and_results.md).
   - `PIM_Start_Ticks`: $\min_{ch} (\text{pim\_start\_ticks}_{ch})$ (identical across policies via warmup `FR-FCFS` isolation)
   - `PIM_Steady_Ticks` (`SteadyMn`) & `Steady_Over_Target` (`Stdy/Tgt`, `j >= 1` mean): primary QoS latency metric for steady-state streamed jobs (`MaxJob` / `Max/Tgt` also tracked), plus `Ch_PIM_Comp_StdDev_Ticks` (Fig. 9-style cross-channel steady completion std dev)
