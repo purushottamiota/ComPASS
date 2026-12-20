@@ -210,12 +210,17 @@ def main():
     print(f"[OUTPUT] Saved {png_path} and {pdf_path}")
 
     # Write markdown summary inside qos_target_sweep/README.md
+    pim_only_val = int(combined_rows[0]['PIM_Only_Ticks']) if combined_rows else 709928
+    pim_only_ms = pim_only_val * 0.3125 / 1e6
+    active_bw_gbps = (65536 * 4 * 32 / float(pim_only_val)) * 3.20 if pim_only_val > 0 else 0.0
+    tgt_map = {f"{float(r['Target_Multiplier']):.2f}x": f"{int(r['PIM_Target_Ticks']):,}" for r in combined_rows}
+    duty_map = {f"{float(r['Target_Multiplier']):.2f}x": f"{r['Effective_PIM_Duty_Pct']}%" for r in combined_rows}
     md_lines = [
         "# SPEC CPU2026 Tighter-Target QoS Sweep (`2.15x` to `1.25x`)",
         "",
-        "All sweep points verify `PIM-Only = 700,102` ticks (`0.2188 ms`, `Active BW = 38.34 GB/s`) and `addr_overflow_requests == 0` under `2.40 GHz / 3:4` (`translation = Random`, `srand(0)`).",
+        f"All sweep points verify `PIM-Only = {pim_only_val:,}` ticks (`{pim_only_ms:.4f} ms`, `Active BW = {active_bw_gbps:.2f} GB/s`) and `addr_overflow_requests == 0` under `2.40 GHz / 3:4` (`translation = Random`, `srand(0)`).",
         "",
-        "> **Release-Period & Fixed-Schedule Caveat:** Under `pim_duty_cycle = 0.83`, the fixed periodic release interval is `period = round(T / 0.83)`. Tightening `T` from `2.15x` (`1,505,219` ticks) down to `1.75x` (`1,225,178`), `1.50x` (`1,050,153`), and `1.25x` (`875,128`) raises effective PIM duty (`0.83 / multiplier`) from **`38.6% -> 47.4% -> 55.3% -> 66.4%`**. Deadlines are measured against fixed nominal releases (`s0 + j * period`), counting expired unfinished tail jobs (`s0 + j * period + T <= sim_end`) as misses (`6.43x` on `FR-FCFS` and `5.49x` on `ST-BLC` at `1.25x` due to queue slippage). Under ComPASS's fixed **`P = 64` (1 LPDDR5 row) and `N_min = 16`**, `1.25x` exceeds `AT-BLC`'s capacity ceiling (`Worst = 1.175x`), whereas relaxing the row-boundary yield condition to `P = 128` (2 PIM rows/turn) can reach `846K` (`< 875K`).",
+        f"> **Release-Period & Fixed-Schedule Caveat:** Under `pim_duty_cycle = 0.83`, the fixed periodic release interval is `period = round(T / 0.83)`. Tightening `T` from `2.15x` (`{tgt_map.get('2.15x', 'N/A')}` ticks) down to `1.75x` (`{tgt_map.get('1.75x', 'N/A')}`), `1.50x` (`{tgt_map.get('1.50x', 'N/A')}`), and `1.25x` (`{tgt_map.get('1.25x', 'N/A')}`) raises effective PIM duty (`0.83 / multiplier`) from **`{duty_map.get('2.15x', '38.6%')} -> {duty_map.get('1.75x', '47.4%')} -> {duty_map.get('1.50x', '55.3%')} -> {duty_map.get('1.25x', '66.4%')}`**. Deadlines are measured against fixed nominal releases (`s0 + j * period`), counting expired unfinished tail jobs (`s0 + j * period + T <= sim_end`) as misses. Under ComPASS's fixed **`P = 64` (1 LPDDR5 row) and `N_min = 16`**, `1.25x` exceeds `AT-BLC`'s capacity ceiling, whereas relaxing the row-boundary yield condition to `P = 128` (2 PIM rows/turn) keeps worst jobs near `~897K` ticks (vs. `887,410` target) in the `N=16, P=128` sweep.",
         "",
         "## System-Level QoS & Slowdown Summary",
         "",

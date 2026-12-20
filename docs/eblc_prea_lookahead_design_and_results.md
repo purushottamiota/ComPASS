@@ -65,7 +65,7 @@ The pending-work bitmap/counter checks (`prea_host_bank_bmp[rk] != 0`, `prea_hos
 | **PREA-look off vs `1ec2414 Config E` (`SPEC2006 1.25x`)** | `E_BLC` (`prea_look=off`, `scope=eblc_rank`) vs `1ec2414` `spec2006_1.25_full` CSV | **`IPC 5.5108 == 5.5108`**, **`ModePRA 94,465 == 94,465`**, **`QoS 80.00%`**, **`Wrst 1.0174`**, `prea_cnts = (0,0,0,0)` |
 | **`PREA` trace accounting (`warmup_insts=0`)** | `record_cmd_trace=on`, `expected_limit_insts=200000` across 8 trace files | **`TRACE_PREA = 7,176 == mode(6,446) + row(4) + ref(726) = 7,176`** |
 | **Address balance across final matrix** | All 11 Config F runs (`SPEC2006` + `SPEC2026`) | **`addr_overflow = 0`** everywhere |
-| **`evaluate_policies.py --reparse` smoke** | `spec2006 2.15x`, cached `baseline_stats.tar.gz` + fresh Config F | Exit `0`; `[E-BLC Counters]` prints `prea_vetoes=5279, prea_cooled_acts=0, prea_delayed_cycles=5279, prea_overlap_reqs=5274`; CSVs written cleanly |
+| **`evaluate_policies.py --reparse` smoke** | `spec2006 2.15x`, pre-JESD209-5C `AT-BLC` baseline + fresh Config F | Exit `0`; `[E-BLC Counters]` prints `prea_vetoes=5279, prea_cooled_acts=0, prea_delayed_cycles=5279, prea_overlap_reqs=5274`; CSVs written cleanly |
 | **Final `L3022`-only parity suite** | `11` Config F runs vs. `99b7ea8`, `Config E` vs. `1ec2414`, `all_flags_off` vs. `AT-BLC (ch)` | **`13/13` checks passed (`stat_diffs=0`, `tl_diffs=0`, `jl_diffs=0`)** |
 
 ---
