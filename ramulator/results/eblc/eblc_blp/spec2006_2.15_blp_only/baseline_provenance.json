@@ -1,11 +1,11 @@
 {
-  "timestamp": "2026-12-16T14:31:48.738477",
-  "git_commit": "d03fb35",
+  "timestamp": "2026-12-20T17:29:18.547502",
+  "git_commit": "733ff3e",
   "pim_scope": "rank",
   "rerun_keys": [
     "atblc",
     "eblc"
   ],
   "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2006/target2.15",
-  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc_blp/spec2006_2.15_blp_only"
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/eblc_blp/spec2006_2.15_blp_only"
 }

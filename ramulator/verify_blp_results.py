@@ -697,8 +697,28 @@ def main():
 
     md.append("\n## Statistical & Parity Methodology Notes\n")
     md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and enforce `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='exact')` (exact null distribution; falls back to pure-Python normal approximation only when SciPy is absent or `n < 2`).")
-    md.append("- **Holm-Bonferroni & Schema Notes (`H3`–`H5`):** `H1` (`m=4`), `H2` (`m=4`), `H4a` (`m=4`), and `H4b` (`m=4`) each adjust two-sided Wilcoxon `p` within their family, while `H5` pools `BLP+L32` and `BLP+L64` (`m=6`, yielding `Holm_p = 0.0930` vs. unpooled `m=2` `0.0423` shown in `Note`). `H3` summarizes tail/harmonic fairness descriptively (`N/A` in CI/`p`/Holm columns, referencing `H1` Wilcoxon `p` in `Note`), and `H4` evaluates non-inferiority (`CI_hi <= +0.02T`) separately in `Note`.")
-    md.append("- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against the pre-JESD209-5C `spec2006/target2.15/exp_atblc.stats` anchor showed **0 differences across all 1,622 shared scalar keys** (**1,669 total shared keys** including `47` `*_vec` vector keys parsed by `verify_blp_results.py`), with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.")
+    m_h5_pool = len(h_raw['H5']) + len(h_raw['H5_L64'])
+    m_h5_l64 = len(h_raw['H5_L64'])
+    l64_notes = ", ".join(
+        f"`{h_raw['H5_L64'][j][0]}` `Holm_p={h5_l64_adj[j]:.4g}` vs. unpooled `m={m_h5_l64}` `{h5_l64_unpooled[j]:.4g}`"
+        for j in range(m_h5_l64)
+    )
+    md.append(f"- **Holm-Bonferroni & Schema Notes (`H3`–`H5`):** `H1` (`m={n_reg}`), `H2` (`m={n_reg}`), `H4a` (`m={n_reg}`), and `H4b` (`m={n_reg}`) each adjust two-sided Wilcoxon `p` within their family, while `H5` pools `BLP+L32` and `BLP+L64` (`m={m_h5_pool}`, yielding {l64_notes}). `H3` summarizes tail/harmonic fairness descriptively (`N/A` in CI/`p`/Holm columns, referencing `H1` Wilcoxon `p` in `Note`), and `H4` evaluates non-inferiority (`CI_hi <= +0.02T`) separately in `Note`.")
+
+    noop_eblc = os.path.join(study_dir, "gate_channel_blp_noop", "exp_eblc.stats")
+    anchor_atblc = os.path.join(base_dir, "results", "spec2006", "target2.15", "exp_atblc.stats")
+    if os.path.exists(noop_eblc) and os.path.exists(anchor_atblc):
+        st_noop = parse_stats(noop_eblc)
+        st_anch = parse_stats(anchor_atblc)
+        shared_keys = sorted(set(st_noop.keys()) & set(st_anch.keys()))
+        shared_vec = [k for k in shared_keys if k.endswith('_vec')]
+        shared_scalar = [k for k in shared_keys if not k.endswith('_vec')]
+        diffs_noop = [k for k in shared_keys if st_noop[k] != st_anch[k]]
+        added_keys = sorted(set(st_noop.keys()) - set(st_anch.keys()))
+        added_nz = [k for k in added_keys if st_noop[k] != 0]
+        md.append(
+            f"- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against `ramulator/results/spec2006/target2.15/exp_atblc.stats` showed **{len(diffs_noop)} differences across all {len(shared_scalar):,} shared scalar keys** (**{len(shared_keys):,} total shared keys** including `{len(shared_vec)}` `*_vec` vector keys parsed by `verify_blp_results.py`), with `{len(added_keys)}` newly added counter keys (`{len(added_nz)}` non-zero)."
+        )
 
     rep_md_path = os.path.join(study_dir, "blp_verification_report.md")
     with open(rep_md_path, 'w', encoding='utf-8') as f:
