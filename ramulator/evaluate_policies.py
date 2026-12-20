@@ -29,6 +29,7 @@ import subprocess
 import math
 import csv
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 SPEED_SPECS = {
@@ -1433,6 +1434,7 @@ def main():
     parser.add_argument('--eblc-parity-check', action='store_true', help='Run E-BLC (all flags off) on Mix 0 and verify byte-level parity with AT-BLC')
     parser.add_argument('--mix', choices=['all', 'high', 'medium', 'low'], default='all', help='SPEC2006 host-intensity mix subset (default: all)')
     parser.add_argument('--expected-insts', type=int, default=None, help='Override expected_limit_insts per core (default: 8,000,000 for --mix low, 2,000,000 otherwise)')
+    parser.add_argument('--workers', type=int, default=1, help='Number of parallel Ramulator worker processes across policies/mixes (default: 1)')
     parser.add_argument('--reparse', action='store_true', help='Regenerate tables/CSVs from existing .stats files in results_dir without running simulations')
     args = parser.parse_args()
 
@@ -1734,36 +1736,19 @@ def main():
     per_mix_csv_rows = []
     per_bench_accum = {}  # bench -> policy_key -> list of (ipc, base_ipc)
 
+    pending_jobs = []
+    written_cfgs = set()
     for m_idx, mix_traces in enumerate(mixes):
         mix_tag = f"_mix{m_idx}" if len(mixes) > 1 else ""
-        if len(mixes) > 1:
-            print(f"\n#######################################################")
-            print(f"Evaluating 16-Core Mix {m_idx + 1}/{len(mixes)}: {[os.path.basename(t) for t in mix_traces]}")
-            print(f"#######################################################")
-
-        mix_results = {}
         for exp in experiments:
-            name = exp['name']
             key = exp['key']
-            print(f"\n=======================================================")
-            print(f"Running Experiment{f' [Mix {m_idx + 1}/{len(mixes)}]' if len(mixes) > 1 else ''}: {name}")
-            print(f"=======================================================")
-
             use_baseline_src = (baseline_src_dir is not None and key not in rerun_keys_set)
             exp_src_dir = baseline_src_dir if use_baseline_src else results_dir
             cfg_file = os.path.join(exp_src_dir, '_cfgs', f"{cfg_prefix}exp_{key}.cfg")
             stats_file = os.path.join(exp_src_dir, f"exp_{key}{mix_tag}.stats")
-
             if args.reparse or use_baseline_src or (args.reuse_existing and os.path.exists(stats_file)):
-                if not os.path.exists(stats_file):
-                    print(f"Error: Expected existing stats at '{stats_file}'")
-                    sys.exit(1)
-                legacy_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
-                local_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_{key}.cfg")
-                use_cfg = cfg_file if os.path.exists(cfg_file) else (local_cfg if os.path.exists(local_cfg) else (legacy_cfg if os.path.exists(legacy_cfg) else base_cfg))
-                run_clk = read_cfg_clock(use_cfg)
-                print(f"[REUSE] Loaded {name} stats from '{stats_file}'")
-            else:
+                continue
+            if cfg_file not in written_cfgs:
                 create_config(
                     base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'],
                     pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
@@ -1785,43 +1770,92 @@ def main():
                     protect_actq_banks=exp.get('protect_actq_banks'),
                     expected_limit_insts=eff_expected_insts,
                 )
-                run_clk = read_cfg_clock(cfg_file)
-                print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={key}")
+                written_cfgs.add(cfg_file)
+            pending_jobs.append((m_idx, mix_tag, mix_traces, exp, cfg_file, stats_file))
 
-                cmd = [exec_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + mix_traces
-                print("Executing:", " ".join(cmd[:5]), f"... [{len(mix_traces)} traces]")
+    def _run_one_sim(job):
+        m_idx, mix_tag, mix_traces, exp, cfg_file, stats_file = job
+        key = exp['key']
+        name = exp['name']
+        run_clk = read_cfg_clock(cfg_file)
+        job_stage = tempfile.mkdtemp(prefix=f"ram_job_{key}_m{m_idx}_")
+        os.makedirs(os.path.join(job_stage, 'results'), exist_ok=True)
+        try:
+            cmd = [exec_bin, cfg_file, "--mode=cpu", "--stats", stats_file] + mix_traces
+            ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=job_stage)
+            if ret.returncode != 0:
+                return (False, m_idx, name, key, cmd, ret.stdout)
+            if m_idx == 0 and len(mixes) > 1:
+                shutil.copy2(stats_file, os.path.join(results_dir, f"exp_{key}.stats"))
+            if key in ('atblc', 'eblc'):
+                for ch in range(run_clk['channels']):
+                    tl_src = os.path.join(job_stage, 'results', f"{key}_N_timeline_ch{ch}.csv")
+                    if os.path.exists(tl_src):
+                        if m_idx == 0:
+                            shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline_ch{ch}.csv"))
+                        if len(mixes) > 1:
+                            shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline{mix_tag}_ch{ch}.csv"))
+            for ch in range(run_clk['channels']):
+                jl_src = os.path.join(job_stage, 'results', f"pim_jobs_ch{ch}.csv")
+                if os.path.exists(jl_src):
+                    if m_idx == 0:
+                        shutil.copy2(jl_src, os.path.join(results_dir, f"{key}_pim_jobs_ch{ch}.csv"))
+                    if len(mixes) > 1:
+                        shutil.copy2(jl_src, os.path.join(results_dir, f"{key}_pim_jobs{mix_tag}_ch{ch}.csv"))
+            return (True, m_idx, name, key, cmd, "")
+        finally:
+            shutil.rmtree(job_stage, ignore_errors=True)
 
-                for stale_pat in ("pim_jobs_ch*.csv", "*_N_timeline_ch*.csv"):
-                    for stale_f in glob.glob(os.path.join(stage_cwd, 'results', stale_pat)):
-                        try:
-                            os.remove(stale_f)
-                        except OSError:
-                            pass
-
-                ret = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
-                if ret.returncode != 0:
-                    print(f"Error running {name}:")
-                    print(ret.stdout)
+    if pending_jobs and args.workers > 1:
+        n_workers = min(max(1, args.workers), len(pending_jobs))
+        print(f"\n[PARALLEL] Launching {len(pending_jobs)} simulations across {n_workers} workers...")
+        with ThreadPoolExecutor(max_workers=n_workers) as pool:
+            futs = [pool.submit(_run_one_sim, j) for j in pending_jobs]
+            for fut in as_completed(futs):
+                ok, m_idx, name, key, cmd, err_out = fut.result()
+                if not ok:
+                    print(f"Error running {name} (mix {m_idx}):\n{err_out}")
                     sys.exit(1)
-                else:
-                    print("Run completed successfully.")
-                    if m_idx == 0 and len(mixes) > 1:
-                        shutil.copy2(stats_file, os.path.join(results_dir, f"exp_{key}.stats"))
-                    if key in ('atblc', 'eblc'):
-                        for ch in range(run_clk['channels']):
-                            tl_src = os.path.join(stage_cwd, 'results', f"{key}_N_timeline_ch{ch}.csv")
-                            if os.path.exists(tl_src):
-                                if m_idx == 0:
-                                    shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline_ch{ch}.csv"))
-                                if len(mixes) > 1:
-                                    shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline{mix_tag}_ch{ch}.csv"))
-                    for ch in range(run_clk['channels']):
-                        jl_src = os.path.join(stage_cwd, 'results', f"pim_jobs_ch{ch}.csv")
-                        if os.path.exists(jl_src):
-                            if m_idx == 0:
-                                shutil.copy2(jl_src, os.path.join(results_dir, f"{key}_pim_jobs_ch{ch}.csv"))
-                            if len(mixes) > 1:
-                                shutil.copy2(jl_src, os.path.join(results_dir, f"{key}_pim_jobs{mix_tag}_ch{ch}.csv"))
+                print(f"[PARALLEL DONE] mix={m_idx} exp={key} ({name})")
+    elif pending_jobs:
+        for j in pending_jobs:
+            m_idx, _, mix_traces, exp, cfg_file, _ = j
+            run_clk = read_cfg_clock(cfg_file)
+            print(f"\n=======================================================")
+            print(f"Running Experiment{f' [Mix {m_idx + 1}/{len(mixes)}]' if len(mixes) > 1 else ''}: {exp['name']}")
+            print(f"=======================================================")
+            print_clock_banner(run_clk, target_time=target_time, prefix=f" exp={exp['key']}")
+            ok, _, name, key, cmd, err_out = _run_one_sim(j)
+            if not ok:
+                print(f"Error running {name}:\n{err_out}")
+                sys.exit(1)
+            print("Run completed successfully.")
+
+    for m_idx, mix_traces in enumerate(mixes):
+        mix_tag = f"_mix{m_idx}" if len(mixes) > 1 else ""
+        if len(mixes) > 1:
+            print(f"\n#######################################################")
+            print(f"Evaluating 16-Core Mix {m_idx + 1}/{len(mixes)}: {[os.path.basename(t) for t in mix_traces]}")
+            print(f"#######################################################")
+
+        mix_results = {}
+        for exp in experiments:
+            name = exp['name']
+            key = exp['key']
+            use_baseline_src = (baseline_src_dir is not None and key not in rerun_keys_set)
+            exp_src_dir = baseline_src_dir if use_baseline_src else results_dir
+            cfg_file = os.path.join(exp_src_dir, '_cfgs', f"{cfg_prefix}exp_{key}.cfg")
+            stats_file = os.path.join(exp_src_dir, f"exp_{key}{mix_tag}.stats")
+
+            if not os.path.exists(stats_file):
+                print(f"Error: Expected existing stats at '{stats_file}'")
+                sys.exit(1)
+            legacy_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
+            local_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_{key}.cfg")
+            use_cfg = cfg_file if os.path.exists(cfg_file) else (local_cfg if os.path.exists(local_cfg) else (legacy_cfg if os.path.exists(legacy_cfg) else base_cfg))
+            run_clk = read_cfg_clock(use_cfg)
+            if args.reparse or use_baseline_src or (args.reuse_existing and (m_idx, mix_tag, mix_traces, exp, cfg_file, stats_file) not in pending_jobs):
+                print(f"[REUSE] Loaded {name} stats from '{stats_file}'")
 
             job_log_paths = []
             for ch in range(run_clk['channels']):
