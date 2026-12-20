@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-20T17:15:04.619541",
+  "git_commit": "2c65a85",
+  "pim_scope": "eblc_rank",
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2026/target1.25",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/adaptive_lending/s26_1.25/blp_s64"
+}

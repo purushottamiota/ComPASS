@@ -695,6 +695,91 @@ def main():
                 f"`{d_prot:+.2f}` | `{d_pure_blp:+.2f}` pp (`{st_pa['mean']:+.3f}` pp, `{st_pa_ipc['mean']:+.2f}%`, `W_p={st_pa['wilcoxon_p']:.3g}`, `Holm={abl_holm[idx_a]:.3g}`, `{st_pa['improved_cnt']}/{st_pa['n']}`) |"
             )
 
+    # Extended all-multiplier coverage (1.25x-3.00x, SPEC2006 & SPEC2026)
+    all_regimes = [
+        ("spec2006_1.25", os.path.join(base_dir, "results", "spec2006", "target1.25"), False, "adaptive_lending/s06_1.25"),
+        ("spec2006_1.5",  os.path.join(base_dir, "results", "spec2006", "target1.5"),  False, "adaptive_lending/s06_1.5"),
+        ("spec2006_1.75", os.path.join(base_dir, "results", "spec2006", "target1.75"), False, "adaptive_lending/s06_1.75"),
+        ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False, "rank_anchor"),
+        ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False, "rank_anchor"),
+        ("spec2026_1.25", os.path.join(base_dir, "results", "spec2026", "target1.25"), True,  "adaptive_lending/s26_1.25"),
+        ("spec2026_1.5",  os.path.join(base_dir, "results", "spec2026", "target1.5"),  True,  "adaptive_lending/s26_1.5"),
+        ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True,  "rank_anchor"),
+        ("spec2026_2.15", os.path.join(base_dir, "results", "spec2026", "target2.15"), True,  "rank_anchor"),
+        ("spec2026_3.0",  os.path.join(base_dir, "results", "spec2026", "target3.0"),  True,  "adaptive_lending/s26_3.0"),
+    ]
+    all_mult_rows = []
+    md.append("\n## Extended All-Multiplier BLP Summary (`1.25x–3.00x`, `SPEC2006` & `SPEC2026`)\n")
+    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`) without re-running simulations: the 4 primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while the 6 additional multipliers (`adaptive_lending/*` `eblc_rank` runs) compare directly against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
+    md.append("| Regime | Source | Variant | `AT-BLC(ch) IPC (SD, QoS%)` | `Variant IPC (SD)` | `Delta vs AT(ch) (pp, IPC%, W_p)` | `QoS% (Wrst/Tgt)` | `ModePRA` | `UselessACT` | `HostBLP / PIM_BLP` | `Lent(C/G)` | `Checks` |")
+    md.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for rname, frozen_dir, is_s26, src_tag in all_regimes:
+        at_ch_r, at_ch_st, _ = extract_row(frozen_dir, 'atblc')
+        u_ch = load_paired_units(frozen_dir, 'atblc', is_spec2026=is_s26)
+        for vdir, vlabel in [("blp_only", "E-BLC (BLP)"), ("blp_lend32", "E-BLC (BLP+L32)"), ("blp_lend64", "E-BLC (BLP+L64)")]:
+            vpath = os.path.join(study_dir, f"{rname}_{vdir}")
+            if not os.path.exists(vpath):
+                continue
+            vr, vst, vtl = extract_row(vpath, 'eblc')
+            u_v = load_paired_units(vpath, 'eblc', is_spec2026=is_s26)
+            keys_m = sorted(set(u_ch.keys()) & set(u_v.keys()))
+            st_m_sd = paired_tests([u_v[k][1] - u_ch[k][1] for k in keys_m])
+            st_m_ipc = paired_tests([(u_v[k][0] / u_ch[k][0] - 1.0) * 100.0 for k in keys_m])
+            agg_dsd = float(vr['Host_Slowdown_Pct']) - float(at_ch_r['Host_Slowdown_Pct'])
+            gt1_cnt = vtl['gt1_count'] if vtl is not None else -1
+            chk_ok = (
+                int(vr['PIM_Only_Ticks']) == int(at_ch_r['PIM_Only_Ticks']) and
+                int(vr['Addr_Overflow_Reqs']) == 0 and
+                int(round(vst['useless_activates'])) == 0 and
+                vst['all_channels_gt0'] and
+                (0 <= vst['co_total'] <= vst['gr_total']) and
+                gt1_cnt == 0
+            )
+            chk_str = "PASS" if chk_ok else f"CHECK(usl={int(round(vst['useless_activates']))},gt1={gt1_cnt})"
+            md.append(
+                f"| `{rname}` | `{src_tag}` | `{vlabel}` | `{at_ch_r['Host_IPC']}` (`{float(at_ch_r['Host_Slowdown_Pct']):.2f}%`, `{float(at_ch_r['Jobs_Meeting_QoS_Pct']):.1f}%`) | "
+                f"`{vr['Host_IPC']}` (`{float(vr['Host_Slowdown_Pct']):.2f}%`) | "
+                f"`{agg_dsd:+.2f}` pp (`{st_m_ipc['mean']:+.2f}%`, `W_p={st_m_sd['wilcoxon_p']:.3g}`) | "
+                f"`{float(vr['Jobs_Meeting_QoS_Pct']):.2f}%` (`{float(vr['Worst_Job_Over_Target']):.3f}x`) | "
+                f"`{vr['PREA_Commands']}` | `{int(round(vst['useless_activates']))}` | "
+                f"`{int(round(vst['blp_total']))} / {int(round(vst['pim_blp_total']))}` | "
+                f"`{int(round(vst['co_total']))}/{int(round(vst['gr_total']))}` | **{chk_str}** |"
+            )
+            all_mult_rows.append({
+                'Regime': rname,
+                'Source': src_tag,
+                'Variant': vlabel,
+                'ATBLC_ch_IPC': at_ch_r['Host_IPC'],
+                'ATBLC_ch_SD_Pct': at_ch_r['Host_Slowdown_Pct'],
+                'ATBLC_ch_QoS_Pct': at_ch_r['Jobs_Meeting_QoS_Pct'],
+                'Host_IPC': vr['Host_IPC'],
+                'Host_SD_Pct': vr['Host_Slowdown_Pct'],
+                'Agg_Delta_SD_pp_vs_ATch': f"{agg_dsd:+.2f}",
+                'Paired_Mean_Delta_SD_pp': f"{st_m_sd['mean']:+.3f}",
+                'Paired_IPC_Pct': f"{st_m_ipc['mean']:+.2f}",
+                'Wilcoxon_p_vs_ATch': f"{st_m_sd['wilcoxon_p']:.6g}",
+                'Improved_Cores_or_Mixes': f"{st_m_sd['improved_cnt']}/{st_m_sd['n']}",
+                'QoS_Pct': vr['Jobs_Meeting_QoS_Pct'],
+                'Ch_QoS_Pct': vr['Ch_Jobs_Meeting_QoS_Pct'],
+                'Worst_Over_Target': vr['Worst_Job_Over_Target'],
+                'Mode_PREAs': vr['PREA_Commands'],
+                'Useless_ACTs': int(round(vst['useless_activates'])),
+                'Host_BLP_Bypasses': int(round(vst['blp_total'])),
+                'PIM_BLP_Bypasses': int(round(vst['pim_blp_total'])),
+                'Lent_Consumed': int(round(vst['co_total'])),
+                'Lent_Granted': int(round(vst['gr_total'])),
+                'MaxUtil_gt1_Count': gt1_cnt,
+                'Addr_Overflow': vr['Addr_Overflow_Reqs'],
+                'Checks': chk_str,
+            })
+
+    if all_mult_rows:
+        all_mult_csv = os.path.join(study_dir, "all_multipliers_blp_summary.csv")
+        with open(all_mult_csv, 'w', newline='', encoding='utf-8') as f:
+            mw = csv.DictWriter(f, fieldnames=list(all_mult_rows[0].keys()))
+            mw.writeheader()
+            mw.writerows(all_mult_rows)
+
     md.append("\n## Statistical & Parity Methodology Notes\n")
     md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and enforce `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='exact')` (exact null distribution; falls back to pure-Python normal approximation only when SciPy is absent or `n < 2`).")
     m_h5_pool = len(h_raw['H5']) + len(h_raw['H5_L64'])
