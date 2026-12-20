@@ -32,7 +32,7 @@ All Config F logic in [Controller.h](../ramulator/src/Controller.h) is strictly 
 
 ---
 
-## 2. Telemetry & Hardware Implementation Cost (Section 8 / Acceptance Criterion 7)
+## 2. Telemetry & Hardware Implementation Cost
 
 Four `ScalarStat` counters are exported per channel in [Controller.h](../ramulator/src/Controller.h) and aggregated in [evaluate_policies.py](../ramulator/evaluate_policies.py) (`[E-BLC Counters]` banner + `compass_evaluation_metrics.csv`):
 
@@ -110,7 +110,7 @@ We tested three iterative design hypotheses before freezing `Config F` defaults:
 
 On the 4 primary feasible regimes (`SPEC2006 2.15x` and `SPEC2026 2.15x`/`1.75x`/`1.50x`), Config F is roughly neutral versus Config E (`-0.36%` to `+0.23%` Host IPC, `ModePRA/job` flat at `-0.24%` to `+0.70%`, `StallCyc/job` `+1.73%` to `+6.53%`), with the meaningful shifts occurring on the tighter stress regimes (`SPEC2006 1.50x`, `SPEC2006 1.25x`, and `SPEC2026 1.25x`).
 
-Because Config F retires `2M` Host instructions faster at tight targets (running fewer PIM jobs before exit, e.g., `22.00` vs. `25.00` fractional jobs on `SPEC2006 1.25x` and `13.97` vs. `16.97` on `SPEC2026 1.25x`), whole-run PREA/stall totals distort comparisons. All `ModePRA/job`, `RowPRA/job`, and `StallCyc/job` values and percentage deltas below are normalized by each policy's own `frac_jobs = PIM_Requests / (4 x 65536)` (matching [prea_lookahead_comparison_summary.csv](../ramulator/results/section4_eblc/prea_lookahead_study/prea_lookahead_comparison_summary.csv)).
+Because Config F retires `2M` Host instructions faster at tight targets (running fewer PIM jobs before exit, e.g., `22.00` vs. `25.00` fractional jobs on `SPEC2006 1.25x` and `13.97` vs. `16.97` on `SPEC2026 1.25x`), whole-run PREA/stall totals distort comparisons. All `ModePRA/job`, `RowPRA/job`, and `StallCyc/job` values and percentage deltas below are normalized by each policy's own `frac_jobs = PIM_Requests / (4 x 65536)` (matching [prea_lookahead_comparison_summary.csv](../ramulator/results/eblc/prea_lookahead_study/prea_lookahead_comparison_summary.csv)).
 
 ### A. SPEC CPU2006 (`16-core`, `2.40 GHz`, `--pim-scope eblc_rank`)
 

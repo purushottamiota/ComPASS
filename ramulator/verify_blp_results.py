@@ -5,10 +5,10 @@ Statistical Hypothesis Testing for E-BLC Rank-Level Parallelism (BLP).
 
 Reads raw .stats, compass_evaluation_metrics.csv, per_core_time_to_limit.csv,
 per_benchmark_ipc.csv, per_channel_breakdown.csv, *_N_timeline*.csv, and
-*_pim_jobs*.csv directly under ramulator/results/eblc_blp/ and
+*_pim_jobs*.csv directly under ramulator/results/eblc/eblc_blp/ and
 baseline directories, generating:
-  - results/eblc_blp/blp_verification_report.md
-  - results/eblc_blp/blp_hypothesis_tests.csv
+  - results/eblc/eblc_blp/blp_verification_report.md
+  - results/eblc/eblc_blp/blp_hypothesis_tests.csv
 """
 
 import csv
@@ -291,7 +291,7 @@ def extract_row(dir_path, key):
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    study_dir = os.path.join(base_dir, "results", "eblc_blp")
+    study_dir = os.path.join(base_dir, "results", "eblc", "eblc_blp")
     regimes = [
         ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False),
         ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False),
@@ -698,7 +698,7 @@ def main():
     md.append("\n## Statistical & Parity Methodology Notes\n")
     md.append("- **Wilcoxon Signed-Rank Configuration:** Paired tests explicitly drop near-zero ties (`nz = [x for x in diffs if abs(x) > 1e-12]`) and enforce `scipy.stats.wilcoxon(nz, zero_method='wilcox', alternative='two-sided', method='exact')` (exact null distribution; falls back to pure-Python normal approximation only when SciPy is absent or `n < 2`).")
     md.append("- **Holm-Bonferroni & Schema Notes (`H3`–`H5`):** `H1` (`m=4`), `H2` (`m=4`), `H4a` (`m=4`), and `H4b` (`m=4`) each adjust two-sided Wilcoxon `p` within their family, while `H5` pools `BLP+L32` and `BLP+L64` (`m=6`, yielding `Holm_p = 0.0930` vs. unpooled `m=2` `0.0423` shown in `Note`). `H3` summarizes tail/harmonic fairness descriptively (`N/A` in CI/`p`/Holm columns, referencing `H1` Wilcoxon `p` in `Note`), and `H4` evaluates non-inferiority (`CI_hi <= +0.02T`) separately in `Note`.")
-    md.append("- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against the pre-JESD209-5C `spec2006/target2.15/exp_atblc.stats` anchor showed **0 differences across all 1,622 shared scalar keys** (**1,669 total shared keys** including `47` `*_vec` vector keys parsed by `verify_blp_results.py`), with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.")
+    md.append("- **Channel-Scope No-Op Parity (`gate_channel_blp_noop`):** Comparing `ramulator/results/eblc/eblc_blp/gate_channel_blp_noop/exp_eblc.stats` (`--pim-scope channel --eblc-blp on --eblc-lending off`) against the pre-JESD209-5C `spec2006/target2.15/exp_atblc.stats` anchor showed **0 differences across all 1,622 shared scalar keys** (**1,669 total shared keys** including `47` `*_vec` vector keys parsed by `verify_blp_results.py`), with only the four zero-valued `ramulator.eblc_pim_blp_bypasses_0..3` counters added.")
 
     rep_md_path = os.path.join(study_dir, "blp_verification_report.md")
     with open(rep_md_path, 'w', encoding='utf-8') as f:

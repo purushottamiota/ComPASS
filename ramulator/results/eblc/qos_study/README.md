@@ -1,4 +1,4 @@
-# Section 4.2 E-BLC QoS/Slack-Aware Control (`eblc_qos`) — Step-by-Step Study Index
+# E-BLC QoS/Slack-Aware Control (`eblc_qos`) — Step-by-Step Study Index
 
 - **Report**: [`qos_verification_report.md`](qos_verification_report.md)
 - **Baseline Provenance Warning**: Tighter-target Step 6 folders (`spec2006_{1.25,1.50}_*` and `spec2026_{1.25,1.50,1.75}_*`) retain reused `target2.15` `AT-BLC` rows (`10.2275` / `39.7954` IPC); use regime-matched `AT-BLC` from `prea_lookahead_study/runs/spec2006_{1.25,1.50}_prea_look/` (`atblc_125`: `5.8414` IPC, `0/29` met; `atblc_150`: `7.5177` IPC, `15/15` met) and `ramulator/results/spec2026/target*/` when comparing across targets.

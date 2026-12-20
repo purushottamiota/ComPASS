@@ -1,4 +1,4 @@
-# Section 4.3 (`eblc_prea_look`, Config F) — Step 1 Verification & Step 2 `PREA` Root-Cause Audit
+# `eblc_prea_look` (Config F) — Step 1 Verification & Step 2 `PREA` Root-Cause Audit
 
 **Baseline commit verified:** `ef74348` (`main == origin/main`)  
 **Scope:** Rebuilt `ramulator` at `ef74348`, verified baseline parity and live `SPEC CPU2026` execution (`E-BLC Full`), audited all `PREA` / stall / `Wasted_ACT` paths in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) and [`ramulator/src/LPDDR5.cpp`](../ramulator/src/LPDDR5.cpp), and profiled exact `Mode_PREA` / `PIM_Row_PREA` / `PREA_Stall_Cycles` causes using an isolated read-only diagnostic build (`diag_ramulator`, zero behavioral perturbation verified against unmodified runs).

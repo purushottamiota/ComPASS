@@ -1,6 +1,6 @@
 # `E-BLC` Row-Hit Lending: Design Decisions, Verification & Results Summary
 
-This document records the architecture, design decisions, invariant verification, and experimental results of the **`E-BLC` (`eblc_lending`)** row-hit lending extension implemented in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) and evaluated via [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py) under [`ramulator/results/eblc_lending/`](../ramulator/results/eblc_lending/).
+This document records the architecture, design decisions, invariant verification, and experimental results of the **`E-BLC` (`eblc_lending`)** row-hit lending extension implemented in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) and evaluated via [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py) under [`ramulator/results/eblc/eblc_lending/`](../ramulator/results/eblc/eblc_lending/).
 
 > **Isolation Scope:** In [`ramulator/src/Controller.h`](../ramulator/src/Controller.h), the `E-BLC` lending logic is gated behind `policy_type == PolicyType::E_BLC && eblc_lending`. The five baseline configurations (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`) and `E-BLC` with all flags `off` were not modified or re-run; all `E-BLC` evaluations reuse the existing baseline `.stats` and job logs read-only via `--baseline-dir` (`baseline_provenance.json` recorded against commit `6c076cc`).
 
@@ -31,7 +31,7 @@ All checks below ran after the final edits on rebuilt `./ramulator`:
    - `eblc_max_turn_lend = 0` and `eblc_max_epoch_lend = 0` with `eblc_lending = on` both match `AT-BLC` across all `1,669` `.stats` entries.
    - `addr_overflow_requests == 0` and `eblc_blp_bypasses == 0` across all runs.
    - **Lent-Burst Utilization:** `eblc_lent_consumed_bursts == eblc_lent_granted_bursts` (`100.00%`) across all cross-regime and 1-D sweep runs, and `99.99%` (`13,818 / 13,820`) at `(32, 128)` (`0 <= consumed <= granted` in all cases, vs. `12.7%` on `SPEC2026` prior to these fixes).
-   - **Timeline Bounds:** Across `20,330+` Wave-1 rows and `16,000+` sweep/interaction rows, `base_N ∈ [16, 128]`, `lent_quota` is even and `<= max_turn_lend`, and `effective_N == min(128, base_N + lent_quota)` (`bad = 0` on bounds checks); rows with `host_util > 1.0` match `AT-BLC`'s `0.00%–0.09%` (`<= 1.0039`, attributable to paired second-half `b1` completion at turn end).
+   - **Timeline Bounds:** Across `20,330+` cross-regime rows and `16,000+` sweep/interaction rows, `base_N ∈ [16, 128]`, `lent_quota` is even and `<= max_turn_lend`, and `effective_N == min(128, base_N + lent_quota)` (`bad = 0` on bounds checks); rows with `host_util > 1.0` match `AT-BLC`'s `0.00%–0.09%` (`<= 1.0039`, attributable to paired second-half `b1` completion at turn end).
 
 ---
 
@@ -106,5 +106,5 @@ Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdo
 2. **Closed-loop cancellation limits aggregate throughput gains:** Whenever `E-BLC` borrows bursts during positive-slack turns (`delta > blc_lambda`), `AT-BLC`'s fixed `0.90T` `tREFI` control loop lowers `base_N` proportionally (`49.20 -> 42.08` on `SPEC2006 2.15x`, `88.70 -> 80.19` on `SPEC2006 3.0x`), keeping average host bandwidth roughly constant (`±0.1%–0.4%` outside `SPEC2006 High` `+1.81%`) across both 1-D sweeps and the 2-D interaction points (`38.68%–39.94%` slowdown).
 3. **Follow-on `E-BLC` mechanisms implemented & next lever:**
    - **Slack-aware QoS control (`eblc_qos` — implemented & verified):** Replaces `AT-BLC`'s fixed `0.90T` progress rule with a hardware-simple EMA (`alpha = 0.25`) + cumulative service-rate slack predictor, `[0.03, 0.06)` hold deadband, row-aligned `P = 128` escalation, and opportunistic host lending/BLP gates; see [`docs/eblc_qos_control_design_and_results.md`](./eblc_qos_control_design_and_results.md) (`100.0%` QoS on `1.50x`, `+9.12%` IPC on `SPEC2006 2.15x` and `+15.42%` IPC on `High` with `Full`).
-   - **Bank-group / cross-rank parallelism (`eblc_blp` — implemented & verified):** Overlaps non-conflicting host/PIM accesses on idle ranks during rank-scoped execution (`ramulator/results/eblc_blp/blp_verification_report.md`).
+   - **Bank-group / cross-rank parallelism (`eblc_blp` — implemented & verified):** Overlaps non-conflicting host/PIM accesses on idle ranks during rank-scoped execution (`ramulator/results/eblc/eblc_blp/blp_verification_report.md`).
    - **Adaptive `P` / `PREA` lookahead (`eblc_prea_look` — implemented & evaluated):** Defers PIM takeover on bounded-age queued host row hits (`eblc_prea_look`) to cut mode-switch `PREA`s; see [`docs/eblc_prea_lookahead_design_and_results.md`](./eblc_prea_lookahead_design_and_results.md).

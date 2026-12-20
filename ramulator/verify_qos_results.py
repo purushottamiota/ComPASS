@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Automated Verification, DRAM-Constraint Audit, Synergy Attribution & Formal
-Statistical Hypothesis Testing for E-BLC Section 4.2 QoS Control (eblc_qos).
+Statistical Hypothesis Testing for E-BLC QoS Control (eblc_qos).
 
 Supports both:
   1. The Step 5 verification directory (`step5_final_review_fixes_and_cross_regime_verification/runs/`)
@@ -314,7 +314,7 @@ def resolve_first_existing(candidates):
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     default_study = os.path.join(
-        base_dir, "results", "section4_eblc", "qos_study",
+        base_dir, "results", "eblc", "qos_study",
         "step5_final_review_fixes_and_cross_regime_verification",
     )
     parser = argparse.ArgumentParser(description="Verify E-BLC QoS results, DRAM invariants, and statistical tests.")
@@ -323,7 +323,7 @@ def main():
 
     study_dir = os.path.abspath(args.study_dir)
     runs_dir = os.path.join(study_dir, "runs") if os.path.isdir(os.path.join(study_dir, "runs")) else study_dir
-    blp_root = os.path.join(base_dir, "results", "eblc_blp")
+    blp_root = os.path.join(base_dir, "results", "eblc", "eblc_blp")
 
     # Define candidate regimes (both Step-5 naming and canonical eval_policies naming)
     regime_specs = [
@@ -647,7 +647,7 @@ def main():
 
     study_rel = os.path.relpath(os.path.abspath(study_dir), repo_root).replace("\\", "/")
     md = []
-    md.append("# `E-BLC` Section 4.2 QoS Control (`eblc_qos`) — DRAM & Statistical Verification Report\n")
+    md.append("# `E-BLC` QoS Control (`eblc_qos`) — DRAM & Statistical Verification Report\n")
     md.append(f"- Study dir: `{study_rel}` | Scipy available: `{HAS_SCIPY}` | Bootstrap seed: `42` (`10,000` resamples)\n")
 
     md.append("## Automated Validation Gates\n")

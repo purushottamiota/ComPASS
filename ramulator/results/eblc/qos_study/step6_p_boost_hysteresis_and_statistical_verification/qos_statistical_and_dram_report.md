@@ -1,6 +1,6 @@
-# `E-BLC` Section 4.2 QoS Control (`eblc_qos`) — DRAM & Statistical Verification Report
+# `E-BLC` QoS Control (`eblc_qos`) — DRAM & Statistical Verification Report
 
-- Study dir: `ramulator/results/section4_eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification` | Scipy available: `True` | Bootstrap seed: `42` (`10,000` resamples)
+- Study dir: `ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification` | Scipy available: `True` | Bootstrap seed: `42` (`10,000` resamples)
 
 ## Automated Validation Gates
 

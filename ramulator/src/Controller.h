@@ -384,7 +384,7 @@ public:
     bool eblc_qos = false;
     bool eblc_prea_look = false;
     bool cfg_protect_actq_banks = false;
-    // Section 4.3 PREA-lookahead O(1) pending-work bitmap & bounded deferral state
+    // E-BLC PREA-lookahead O(1) pending-work bitmap & bounded deferral state
     long prea_look_max_age = 1;
     int prea_look_min_dwell = 0;
     int prea_look_cool_win = 0;

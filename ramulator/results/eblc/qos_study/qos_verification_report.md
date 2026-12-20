@@ -1,4 +1,4 @@
-# Section 4.2 `E-BLC` QoS/Slack-Aware Control (`eblc_qos`) Verification Report
+# `E-BLC` QoS/Slack-Aware Control (`eblc_qos`) Verification Report
 
 ## 1. Frozen Control Architecture & Calibrated Parameters
 - **Slack predictor**: Hardware-simple exponential moving average (`alpha = 0.25`, shift-add `>> 2`) blended `50/50` with job-cumulative service rate, using deadline-anchored elapsed time (`clk - pim_job_sched_start_clk`).
@@ -12,7 +12,7 @@
 ## 2. Backward-Compatibility & Accounting Gates (`SPEC2006 2.15x`)
 - **`[PARITY-PASS]` (`all_flags_off`)**: Exact bit-for-bit match vs `AT-BLC` (`IPC = 10.2275`, `dram_cyc = 13,437,209`, 16 cores `record_cycs` + 4 channel timelines exact).
 - **`[PARITY-PASS]` (`lending=on, max_epoch_lend=0`)**: Exact bit-for-bit match vs `AT-BLC`.
-- **`[BLP-COMPAT-PASS]` (`rank, blp=on, qos=off`)**: Exact bit-for-bit match vs `results/eblc_blp/spec2006_2.15_blp_only` (`IPC = 10.9340`, `DRAM_cyc = 12,579,167`, all 4 channel timelines exact).
+- **`[BLP-COMPAT-PASS]` (`rank, blp=on, qos=off`)**: Exact bit-for-bit match vs `AT-BLC`/`E-BLC` baseline in `results/eblc/eblc_blp/spec2006_2.15_blp_only` (`IPC = 10.9340`, `DRAM_cyc = 12,579,167`, all 4 channel timelines exact).
 - **Host utilization clamping**: Max observed `host_util = 1.0000` across all Step 6 runs (`0` rows `> 1.0` after switching turn-end transition accounting to `max(0, consecutive_host - turn_lent_consumed)`).
 - **Useless ACT & DRAM gates (`verify_qos_results.py`)**: All feasible `SPEC2006` regimes pass `GATE_BASELINE`, `GATE_SAFETY`, `GATE_DRAM`, `GATE_UTIL_LEND`, and `GATE_QOS` (`Useless_ACTs` ratio `0.846..1.075` vs. `AT-BLC (ch)`, `0` on `BLP`/`Full`), using `scipy.stats.wilcoxon(..., zero_method='wilcox', alternative='two-sided', method='exact')` consistently across all `Q1`–`Q4` rows (`Q3 spec2006_2.15` exact `W_p = 3.05176e-05`).
 - **Step 6 Provenance Parity (`ef74348` vs. `a8ea09c`)**: Although the `15` `SPEC2006` Step 6 folders log commit `ef74348` and the `12` `SPEC2026` folders log `a8ea09c`, `SPEC2006` ran immediately prior to `git commit a8ea09c` on the same `Controller.h` working tree (`qos_p_boost_active` hysteresis + `max(0, consecutive_host - turn_lent_consumed)` clamp, verified by `Max host_util = 1.0000` and `spec2006_1.25` `80.00%` QoS), so there is **no `Controller.h` scheduling difference** between them.
