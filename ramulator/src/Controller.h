@@ -338,6 +338,7 @@ public:
     ScalarStat pim_max_job_ticks, pim_steady_mean_ticks, pim_missed_jobs;
     ScalarStat eblc_blp_bypasses, eblc_pim_blp_bypasses, eblc_quota_lends;
     ScalarStat eblc_lent_granted_bursts, eblc_lent_consumed_bursts;
+    ScalarStat eblc_adapt_lend_0_epochs, eblc_adapt_lend_32_epochs, eblc_adapt_lend_64_epochs;
     ScalarStat eblc_qos_at_risk_epochs, eblc_qos_blocked_lends, eblc_qos_blocked_blp_cycles, eblc_qos_pim_boosted_turns;
     ScalarStat eblc_prea_vetoes, eblc_prea_cooled_acts, eblc_prea_delayed_cycles, eblc_prea_overlap_reqs;
     ScalarStat host_turns_count, pim_turns_count;
@@ -380,6 +381,7 @@ public:
     double blc_lambda = 0.01;
     double pim_readq_cap = 0.50;
     bool eblc_lending = false;
+    bool eblc_adaptive_lending = false;
     bool eblc_blp = false;
     bool eblc_qos = false;
     bool eblc_prea_look = false;
@@ -438,6 +440,9 @@ public:
     int eblc_elastic_quota = 0;
     int eblc_max_turn_lend = 16;
     int eblc_max_epoch_lend = 32;
+    int adaptive_epoch_lend = 0;
+    int lend_cooldown_epochs = 0;
+    double prev_epoch_delta_lend = 0.0;
     int epoch_lent_bursts = 0;
     int turn_lent_consumed = 0;
     int turn_base_N = 64;
@@ -519,6 +524,9 @@ public:
         qos_slack_tier = 0;
         qos_at_risk = false;
         qos_p_boost_active = false;
+        adaptive_epoch_lend = 0;
+        lend_cooldown_epochs = 0;
+        prev_epoch_delta_lend = 0.0;
     }
 
     int compute_host_base_quota() const {
@@ -1317,6 +1325,21 @@ public:
             .desc("Total E-BLC lent host bursts consumed past base N_limit per channel")
             .precision(0)
             ;
+        eblc_adapt_lend_0_epochs
+            .name("eblc_adapt_lend_0_epochs_" + to_string(channel->id))
+            .desc("E-BLC tREFI epochs selecting adaptive epoch lend cap = 0")
+            .precision(0)
+            ;
+        eblc_adapt_lend_32_epochs
+            .name("eblc_adapt_lend_32_epochs_" + to_string(channel->id))
+            .desc("E-BLC tREFI epochs selecting adaptive epoch lend cap = 32")
+            .precision(0)
+            ;
+        eblc_adapt_lend_64_epochs
+            .name("eblc_adapt_lend_64_epochs_" + to_string(channel->id))
+            .desc("E-BLC tREFI epochs selecting adaptive epoch lend cap = 64")
+            .precision(0)
+            ;
         eblc_qos_at_risk_epochs
             .name("eblc_qos_at_risk_epochs_" + to_string(channel->id))
             .desc("E-BLC QoS epochs spent in deadline-at-risk protection mode per channel")
@@ -1530,6 +1553,7 @@ public:
         };
         if (policy_type == PolicyType::E_BLC) {
             eblc_lending = parse_flag("eblc_lending");
+            eblc_adaptive_lending = parse_flag("eblc_adaptive_lending") && !configs.is_pim_only();
             eblc_blp = parse_flag("eblc_blp");
             eblc_qos = parse_flag("eblc_qos") && !configs.is_pim_only();
             eblc_prea_look = parse_flag("eblc_prea_look") && !configs.is_pim_only();
@@ -1587,12 +1611,12 @@ public:
             pim_scope_per_rank = false;
         }
         // Gate 1 evidence: print the quota parameters actually in force for this channel
-        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g rq_cap=%g eblc_flags=%d,%d,%d,%d max_lend=%d max_ep_lend=%d\n",
+        printf("[BLC-CONFIG] ch=%d policy=%s scope=%s N=%d P=%d N_min=%d N_max=%d step=%d lambda=%g batch=%d stream=%d duty=%g rq_cap=%g eblc_flags=%d,%d,%d,%d adapt_lend=%d max_lend=%d max_ep_lend=%d\n",
                (int)channel->id, pol_str.c_str(), pim_scope_per_rank ? "rank" : "channel",
                (int)N_limit, (int)P_limit, (int)N_min, (int)N_max,
                (int)blc_step, (double)blc_lambda, (int)batch_size, (int)pim_streaming, (double)pim_duty_cycle,
                (double)pim_readq_cap, (int)eblc_lending, (int)eblc_blp, (int)eblc_qos, (int)eblc_prea_look,
-               (int)eblc_max_turn_lend, (int)eblc_max_epoch_lend);
+               (int)eblc_adaptive_lending, (int)eblc_max_turn_lend, (int)eblc_max_epoch_lend);
         if (cfg_protect_actq_banks) {
             printf("[BLC-ABLATION] ch=%d protect_actq_banks=1\n", (int)channel->id);
         }
@@ -2165,6 +2189,8 @@ public:
                         : (long)consecutive_host;
                     long active_budget = epoch_host_budget + (tb_pim_turn ? 0L : cur_turn_base);
                     double host_util = (double)epoch_host_served / (double)max(1L, active_budget);
+                    int last_epoch_lent = epoch_lent_bursts;
+                    int prev_N_before_update = N_limit;
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
@@ -2268,6 +2294,46 @@ public:
                         double predicted_rem = (recent_rate > 1e-9) ? ((double)pim_rem / recent_rate) : ((double)pim_rem * fallback_ticks_per_req);
                         double predicted_comp = (double)elapsed_in_job + predicted_rem;
                         log_slack = (target_time_T > 0) ? ((double)target_time_T - predicted_comp) : 0.0;
+                    }
+
+                    if (policy_type == PolicyType::E_BLC && eblc_lending && eblc_adaptive_lending) {
+                        bool n_dropped = (N_limit < prev_N_before_update);
+                        double d_trend = delta - prev_epoch_delta_lend;
+                        if (eblc_qos) {
+                            double sr_diff = (qos_epoch_cnt >= 2) ? (log_slack_ratio - (last_qos_slack_ratio - 0.0)) : 0.0;
+                            (void)sr_diff;
+                            if (last_epoch_lent > 0 && (n_dropped || qos_at_risk || qos_slack_tier < 1)) {
+                                lend_cooldown_epochs = 2;
+                            }
+                            if (lend_cooldown_epochs > 0) {
+                                lend_cooldown_epochs--;
+                                adaptive_epoch_lend = 0;
+                            } else if (target_time_T <= 0 || qos_at_risk || qos_epoch_cnt < 3 || qos_slack_tier < 1 || host_util <= 0.50 || n_dropped) {
+                                adaptive_epoch_lend = 0;
+                            } else if ((log_slack_ratio >= 0.12 || (log_slack_ratio >= qos_thresh_high && N_limit >= N_max - blc_step)) && host_util > 0.70) {
+                                adaptive_epoch_lend = 64;
+                            } else {
+                                adaptive_epoch_lend = 32;
+                            }
+                        } else {
+                            if (last_epoch_lent > 0 && (n_dropped || delta <= blc_lambda || d_trend < -0.005)) {
+                                lend_cooldown_epochs = 2;
+                            }
+                            if (lend_cooldown_epochs > 0) {
+                                lend_cooldown_epochs--;
+                                adaptive_epoch_lend = 0;
+                            } else if (n_dropped || delta <= blc_lambda || host_util <= 0.50) {
+                                adaptive_epoch_lend = 0;
+                            } else if (((delta >= 0.025 && d_trend >= -0.002) || (N_limit >= N_max - blc_step && delta > blc_lambda && d_trend >= 0.0)) && host_util > 0.65) {
+                                adaptive_epoch_lend = 64;
+                            } else {
+                                adaptive_epoch_lend = 32;
+                            }
+                        }
+                        if (adaptive_epoch_lend == 64) ++eblc_adapt_lend_64_epochs;
+                        else if (adaptive_epoch_lend == 32) ++eblc_adapt_lend_32_epochs;
+                        else ++eblc_adapt_lend_0_epochs;
+                        prev_epoch_delta_lend = delta;
                     }
 
                     prev_epoch_clk = clk;
@@ -2568,12 +2634,18 @@ public:
                         turn_started_host_lines.clear();
                     } else if (consecutive_host >= host_quota_now && !host_started) {
                         const int lend_step = 2; // full 64B cache line (2 x 32B bursts) to stay paired with draining_host
+                        bool enable_adaptive = (enable_lending && eblc_adaptive_lending);
+                        int epoch_lend_cap_now = enable_adaptive ? adaptive_epoch_lend : eblc_max_epoch_lend;
                         bool lend_cond = enable_qos
-                            ? (qos_slack_tier >= 1 && !qos_at_risk && last_epoch_delta > blc_lambda)
-                            : (last_epoch_delta > blc_lambda);
+                            ? (enable_adaptive
+                                ? (qos_slack_tier >= 1 && !qos_at_risk && epoch_lend_cap_now > 0)
+                                : (qos_slack_tier >= 1 && !qos_at_risk && last_epoch_delta > blc_lambda))
+                            : (enable_adaptive
+                                ? (epoch_lend_cap_now > 0 && last_epoch_delta > blc_lambda)
+                                : (last_epoch_delta > blc_lambda));
                         bool has_lend_hit = enable_lending &&
                             eblc_elastic_quota + lend_step <= eblc_max_turn_lend &&
-                            epoch_lent_bursts + lend_step <= eblc_max_epoch_lend &&
+                            epoch_lent_bursts + lend_step <= epoch_lend_cap_now &&
                             host_quota_now + lend_step <= N_max &&
                             (has_same_mode_hit_in_q(hostq) || (hostq->q.empty() && has_same_mode_hit_in_q(altq)));
                         if (has_lend_hit && lend_cond) {

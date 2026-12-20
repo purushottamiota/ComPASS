@@ -141,7 +141,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -192,6 +192,9 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif eblc_lending is not None and (sline.startswith('eblc_lending =') or sline.startswith('eblc_lending=')):
             new_lines.append(f" eblc_lending = {eblc_lending}")
             seen.add('eblc_lending')
+        elif eblc_adaptive_lending is not None and (sline.startswith('eblc_adaptive_lending =') or sline.startswith('eblc_adaptive_lending=')):
+            new_lines.append(f" eblc_adaptive_lending = {eblc_adaptive_lending}")
+            seen.add('eblc_adaptive_lending')
         elif eblc_blp is not None and (sline.startswith('eblc_blp =') or sline.startswith('eblc_blp=')):
             new_lines.append(f" eblc_blp = {eblc_blp}")
             seen.add('eblc_blp')
@@ -271,6 +274,8 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" pim_scope = {pim_scope}")
     if eblc_lending is not None and 'eblc_lending' not in seen:
         new_lines.append(f" eblc_lending = {eblc_lending}")
+    if eblc_adaptive_lending is not None and 'eblc_adaptive_lending' not in seen:
+        new_lines.append(f" eblc_adaptive_lending = {eblc_adaptive_lending}")
     if eblc_blp is not None and 'eblc_blp' not in seen:
         new_lines.append(f" eblc_blp = {eblc_blp}")
     if eblc_qos is not None and 'eblc_qos' not in seen:
@@ -577,6 +582,9 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
     total_eblc_pim_blp_bypasses = 0
     total_eblc_lent_granted = 0
     total_eblc_lent_consumed = 0
+    total_eblc_adapt_lend_0 = 0
+    total_eblc_adapt_lend_32 = 0
+    total_eblc_adapt_lend_64 = 0
     total_eblc_qos_at_risk_epochs = 0
     total_eblc_qos_blocked_lends = 0
     total_eblc_qos_blocked_blp_cycles = 0
@@ -690,6 +698,9 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         total_eblc_pim_blp_bypasses += stats.get(f'ramulator.eblc_pim_blp_bypasses_{ch}', 0)
         total_eblc_lent_granted += stats.get(f'ramulator.eblc_lent_granted_bursts_{ch}', 0)
         total_eblc_lent_consumed += stats.get(f'ramulator.eblc_lent_consumed_bursts_{ch}', 0)
+        total_eblc_adapt_lend_0 += stats.get(f'ramulator.eblc_adapt_lend_0_epochs_{ch}', 0)
+        total_eblc_adapt_lend_32 += stats.get(f'ramulator.eblc_adapt_lend_32_epochs_{ch}', 0)
+        total_eblc_adapt_lend_64 += stats.get(f'ramulator.eblc_adapt_lend_64_epochs_{ch}', 0)
         total_eblc_qos_at_risk_epochs += stats.get(f'ramulator.eblc_qos_at_risk_epochs_{ch}', 0)
         c_blk_lends = stats.get(f'ramulator.eblc_qos_blocked_lends_{ch}', 0)
         c_blk_blp = stats.get(f'ramulator.eblc_qos_blocked_blp_cycles_{ch}', 0)
@@ -982,6 +993,9 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'eblc_pim_blp_bypasses': total_eblc_pim_blp_bypasses,
         'eblc_lent_granted': total_eblc_lent_granted,
         'eblc_lent_consumed': total_eblc_lent_consumed,
+        'eblc_adapt_lend_0': total_eblc_adapt_lend_0,
+        'eblc_adapt_lend_32': total_eblc_adapt_lend_32,
+        'eblc_adapt_lend_64': total_eblc_adapt_lend_64,
         'eblc_qos_at_risk_epochs': total_eblc_qos_at_risk_epochs,
         'eblc_qos_blocked_lends': total_eblc_qos_blocked_lends,
         'eblc_qos_blocked_blp_cycles': total_eblc_qos_blocked_blp_cycles,
@@ -1288,6 +1302,9 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'eblc_pim_blp_bypasses': m['eblc_pim_blp_bypasses'],
             'eblc_lent_granted': m['eblc_lent_granted'],
             'eblc_lent_consumed': m['eblc_lent_consumed'],
+            'eblc_adapt_lend_0': m['eblc_adapt_lend_0'],
+            'eblc_adapt_lend_32': m['eblc_adapt_lend_32'],
+            'eblc_adapt_lend_64': m['eblc_adapt_lend_64'],
             'eblc_qos_at_risk_epochs': m['eblc_qos_at_risk_epochs'],
             'eblc_qos_blocked_lends': m['eblc_qos_blocked_lends'],
             'eblc_qos_blocked_blp_cycles': m['eblc_qos_blocked_blp_cycles'],
@@ -1412,6 +1429,7 @@ def main():
     parser.add_argument('--include-sharedq-100', action='store_true', help='Also run 100%% shared readq variants (frfcfs_100pct, batch_100pct)')
     parser.add_argument('--include-eblc', action='store_true', help='Also include E-BLC in evaluation tables and CSVs')
     parser.add_argument('--eblc-lending', choices=['on', 'off'], default='on', help='Set eblc_lending when --include-eblc is passed (default: on)')
+    parser.add_argument('--eblc-adaptive-lending', choices=['on', 'off'], default='off', help='Set eblc_adaptive_lending over {0,32,64} when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-blp', choices=['on', 'off'], default='off', help='Set eblc_blp when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-qos', choices=['on', 'off'], default='off', help='Set eblc_qos when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-prea-look', choices=['on', 'off'], default='off', help='Set eblc_prea_look when --include-eblc is passed (default: off)')
@@ -1601,7 +1619,7 @@ def main():
     if args.include_eblc:
         eblc_active_parts = []
         if args.eblc_lending == 'on':
-            eblc_active_parts.append('Lending')
+            eblc_active_parts.append('AdaptLend' if args.eblc_adaptive_lending == 'on' else 'Lending')
         if args.eblc_blp == 'on':
             eblc_active_parts.append('BLP')
         if args.eblc_qos == 'on':
@@ -1618,6 +1636,7 @@ def main():
             'policy': 'E_BLC',
             'work': pim_work,
             'eblc_lending': args.eblc_lending,
+            'eblc_adaptive_lending': args.eblc_adaptive_lending,
             'eblc_blp': args.eblc_blp,
             'eblc_qos': args.eblc_qos,
             'eblc_prea_look': args.eblc_prea_look,
@@ -1754,7 +1773,7 @@ def main():
                     pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
                     pim_readq_cap=exp.get('pim_readq_cap'),
                     cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
-                    eblc_lending=exp.get('eblc_lending'), eblc_blp=exp.get('eblc_blp'),
+                    eblc_lending=exp.get('eblc_lending'), eblc_adaptive_lending=exp.get('eblc_adaptive_lending'), eblc_blp=exp.get('eblc_blp'),
                     eblc_qos=exp.get('eblc_qos'), eblc_prea_look=exp.get('eblc_prea_look'),
                     eblc_max_turn_lend=exp.get('eblc_max_turn_lend'),
                     eblc_max_epoch_lend=exp.get('eblc_max_epoch_lend'),
@@ -2174,6 +2193,9 @@ def main():
         pim_blp_byp = int(round(sum(c[key]['eblc_pim_blp_bypasses'] for c in all_mix_comps) / num_mixes))
         lent_grnt = int(round(sum(c[key]['eblc_lent_granted'] for c in all_mix_comps) / num_mixes))
         lent_cons = int(round(sum(c[key]['eblc_lent_consumed'] for c in all_mix_comps) / num_mixes))
+        adapt_0_ep = int(round(sum(c[key].get('eblc_adapt_lend_0', 0) for c in all_mix_comps) / num_mixes))
+        adapt_32_ep = int(round(sum(c[key].get('eblc_adapt_lend_32', 0) for c in all_mix_comps) / num_mixes))
+        adapt_64_ep = int(round(sum(c[key].get('eblc_adapt_lend_64', 0) for c in all_mix_comps) / num_mixes))
         qos_risk_ep = int(round(sum(c[key].get('eblc_qos_at_risk_epochs', 0) for c in all_mix_comps) / num_mixes))
         qos_blk_lends = int(round(sum(c[key].get('eblc_qos_blocked_lends', 0) for c in all_mix_comps) / num_mixes))
         qos_blk_blp = int(round(sum(c[key].get('eblc_qos_blocked_blp_cycles', 0) for c in all_mix_comps) / num_mixes))
@@ -2368,6 +2390,7 @@ def main():
                 eblc_counter_lines.append(
                     f"  [E-BLC Counters] quota_lends={q_lends}, blp_bypasses={blp_byp}, pim_blp_bypasses={pim_blp_byp}, "
                     f"lent_granted_bursts={lent_grnt}, lent_consumed_bursts={lent_cons}, "
+                    f"adapt_lend_epochs(0/32/64)={adapt_0_ep}/{adapt_32_ep}/{adapt_64_ep}, "
                     f"qos_at_risk_epochs={qos_risk_ep}, qos_blocked_lends={qos_blk_lends}, qos_blocked_blp_cycles={qos_blk_blp}, qos_pim_boosted_turns={qos_pim_bst}, "
                     f"prea_vetoes={prea_vetoes}, prea_cooled_acts={prea_cooled}, prea_delayed_cycles={prea_delayed}, prea_overlap_reqs={prea_overlap}"
                 )
@@ -2451,6 +2474,9 @@ def main():
             'EBLC_PIM_BLP_Bypasses': pim_blp_byp,
             'EBLC_Lent_Granted_Bursts': lent_grnt,
             'EBLC_Lent_Consumed_Bursts': lent_cons,
+            'EBLC_Adapt_Lend_0_Epochs': adapt_0_ep,
+            'EBLC_Adapt_Lend_32_Epochs': adapt_32_ep,
+            'EBLC_Adapt_Lend_64_Epochs': adapt_64_ep,
             'EBLC_QoS_At_Risk_Epochs': qos_risk_ep,
             'EBLC_QoS_Blocked_Lends': qos_blk_lends,
             'EBLC_QoS_Blocked_BLP_Cycles': qos_blk_blp,
@@ -2544,6 +2570,7 @@ def main():
             'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
             'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_PIM_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
+            'EBLC_Adapt_Lend_0_Epochs', 'EBLC_Adapt_Lend_32_Epochs', 'EBLC_Adapt_Lend_64_Epochs',
             'EBLC_QoS_At_Risk_Epochs', 'EBLC_QoS_Blocked_Lends', 'EBLC_QoS_Blocked_BLP_Cycles', 'EBLC_QoS_Blocked_Opp_Host', 'EBLC_QoS_PIM_Boosted_Turns',
             'EBLC_PREA_Vetoes', 'EBLC_PREA_Cooled_ACTs', 'EBLC_PREA_Delayed_Cycles', 'EBLC_PREA_Overlap_Reqs',
             'Stall_Refresh', 'Stall_PREA_RPab', 'Stall_tRAS_Drain', 'Stall_QoS_BLP_Gated', 'Stall_Turn_Drain', 'Stall_Bank_Timing', 'Stall_Idle',

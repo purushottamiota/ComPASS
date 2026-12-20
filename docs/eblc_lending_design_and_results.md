@@ -98,6 +98,17 @@ Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdo
 
 *(Aggressive-cap IPC regressions vs. `AT-BLC` `10.2275` IPC: `max_turn_lend = 4` regresses `-1.94%` (`10.0288` IPC); `(8, 64)` and `(8, 128)` both regress `-1.10%` (`10.1148` IPC, exact `(8, 64) == (8, 128)` equivalence because epochs hit the per-turn bound of `8` before reaching `64`); and `(32, 128)` regresses `-1.77%` (`10.0466` IPC).)*
 
+### 3.5 Cross-Mode Static (`0`, `32`, `64`) vs. Adaptive (`{0, 32, 64}`) Lending Summary (JESD209-5C)
+
+To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}` (`--eblc-adaptive-lending on`) outperforms static caps across all `E-BLC` feature combinations (`base_ch`, `blp`, `qos`, `blp_qos`, and `full`), all `80` configurations (`5` modes × `4` lending settings × `4` regimes: `SPEC2006 {3.0x, 2.15x, 1.50x}` and `SPEC2026 2.15x`) were run on the JESD209-5C build (`ramulator/results/eblc/adaptive_lending/ablation_summary.csv`):
+
+- **Overall Scorecard (`(QoS >= 99%, Host_IPC)` across 20 mode × regime cells):** Lending `off` (`0`) wins **`9/20`** cells (`7` strict wins + `2` exact ties at `SPEC2006 1.50x`), `adaptive {0, 32, 64}` wins **`5/20`**, `static 32` wins **`3/20`**, and `static 64` wins **`3/20`**.
+- **Where Adaptive (`{0, 32, 64}`) Outperforms Static (`0`, `32`, `64`):**
+  - `blp` at `SPEC2006 3.0x` (`11.6882` IPC / `27.51%` SD / `100%` QoS vs. `11.5607–11.6432` static) and `SPEC2026 2.15x` (`40.6923` IPC / `10.22%` SD / `100%` QoS vs. `40.5932–40.6768`).
+  - `full` at `SPEC2026 2.15x` (`40.6789` IPC / `10.26%` SD / `100%` QoS vs. `40.5251–40.5801`).
+  - `SPEC2006 1.50x` in `qos` (`7.0149` IPC vs. `6.9162`) and `blp_qos` (`7.0769` IPC, **`100.00%` QoS** vs. `7.0515`, `94.12%`).
+- **Why Lending `off` Wins Under `eblc_qos` on `SPEC2006 2.15x / 3.0x`:** When `eblc_qos` is enabled, `base_N` already adapts smoothly to the QoS margin. Extra borrowed bursts (`14.4K–16.3K` under `adapt`) push predicted slack down on the next `tREFI` boundary, driving `base_N` lower (`40.99 -> 38.52` in `full 2.15x`, `80.62 -> 75.93` in `full 3.0x`) and raising `Mode PREAs` (`54,787 -> 56,069`), so `full` with lending `off` (`10.7290` at `2.15x`, `11.8360` at `3.0x`) remains the highest-throughput configuration on `SPEC2006`.
+
 ---
 
 ## 4. Key Takeaways & Next Extensions
