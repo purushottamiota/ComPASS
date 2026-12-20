@@ -100,14 +100,14 @@ Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdo
 
 ### 3.5 Cross-Mode Static (`0`, `32`, `64`) vs. Adaptive (`{0, 32, 64}`) Lending Summary (JESD209-5C)
 
-To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}` (`--eblc-adaptive-lending on`) outperforms static caps across all `E-BLC` feature combinations (`base_ch`, `blp`, `qos`, `blp_qos`, and `full`), all `80` configurations (`5` modes × `4` lending settings × `4` regimes: `SPEC2006 {3.0x, 2.15x, 1.50x}` and `SPEC2026 2.15x`) were run on the JESD209-5C build (`ramulator/results/eblc/adaptive_lending/ablation_summary.csv`):
+To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}` (`--eblc-adaptive-lending on`) outperforms static caps across all `E-BLC` feature combinations (`base_ch`, `blp`, `qos`, `blp_qos`, and `full`), all `200` configurations (`5` modes × `4` lending settings × `5` multipliers `{1.25x, 1.50x, 1.75x, 2.15x, 3.0x}` × `2` suites `SPEC2006` and `SPEC2026`) were evaluated on the JESD209-5C build (`ramulator/results/eblc/adaptive_lending/ablation_summary.csv`, `0` address overflows, `Cons <= Grnt` across all `200` runs):
 
-- **Overall Scorecard (`(QoS >= 99%, Host_IPC)` across 20 mode × regime cells):** Lending `off` (`0`) wins **`9/20`** cells (`7` strict wins + `2` exact ties at `SPEC2006 1.50x`), `adaptive {0, 32, 64}` wins **`5/20`**, `static 32` wins **`3/20`**, and `static 64` wins **`3/20`**.
+- **Overall Scorecard (`(QoS >= 99%, Host_IPC)` across all `50` mode × regime cells):** Lending `off` (`0`) strictly wins **`14/50`** cells (`+ 16` exact 4-way ties at `1.25x` and `1.50x` where tight slack gates lending off), `adaptive {0, 32, 64}` strictly wins **`9/50`**, `static 32` strictly wins **`6/50`**, and `static 64` strictly wins **`5/50`**.
 - **Where Adaptive (`{0, 32, 64}`) Outperforms Static (`0`, `32`, `64`):**
-  - `blp` at `SPEC2006 3.0x` (`11.6882` IPC / `27.51%` SD / `100%` QoS vs. `11.5607–11.6432` static) and `SPEC2026 2.15x` (`40.6923` IPC / `10.22%` SD / `100%` QoS vs. `40.5932–40.6768`).
-  - `full` at `SPEC2026 2.15x` (`40.6812` IPC / `10.26%` SD / `100%` QoS vs. `40.5095–40.5718`).
-  - `SPEC2006 1.50x` in `qos` (`7.0149` IPC vs. `6.9162`) and `blp_qos` (`7.0769` IPC, **`100.00%` QoS** vs. `7.0515`, `94.12%`).
-- **Why Lending `off` Wins Under `eblc_qos` on `SPEC2006` (`3.0x`, `2.15x`, `1.50x`):** When `eblc_qos` is enabled, `base_N` already adapts smoothly to the QoS margin. Extra borrowed bursts (`14.4K–16.4K` under `adapt`) push predicted slack down on the next `tREFI` boundary, driving `base_N` lower (`40.99 -> 38.52` in `full 2.15x`, `80.62 -> 75.93` in `full 3.0x`) and raising `Mode PREAs`, so `full` with lending `off` (`10.7551` at `2.15x`, `11.8267` at `3.0x`, `7.1596` / `100.00%` QoS at `1.50x`) remains the strongest overall `SPEC2006` configuration.
+  - `blp` at `SPEC2006 3.0x` (`11.6882` IPC / `27.51%` SD / `100%` QoS vs. `11.5607–11.6432` static), `SPEC2026 2.15x` (`40.6923` IPC / `10.22%` SD / `100%` QoS vs. `40.5932–40.6768`), and `SPEC2026 3.0x` (`40.8467` IPC / `9.87%` SD / `100%` QoS vs. `40.7583–40.8411`).
+  - `full` at `SPEC2026 2.15x` (`40.6812` IPC / `10.26%` SD / `100%` QoS vs. `40.5095–40.5718`) and `SPEC2026 1.50x` (`37.6979` IPC / `17.02%` SD / `100%` QoS vs. `37.6567–37.6571`).
+  - Tight `1.50x` regimes in `qos` / `blp_qos`: `SPEC2006 1.50x` (`qos`: `7.0149` vs. `6.9162`; `blp_qos`: `7.0769`, **`100.00%` QoS** vs. `7.0515`, `94.12%`) and `SPEC2026 1.50x` (`blp_qos`: **`38.0045` IPC / `16.33%` SD / `100.00%` QoS** vs. `37.5243` / `17.44%`), plus `SPEC2026 3.0x` `blp_qos` (`40.8518` vs. `40.7500–40.8402`).
+- **Why Lending `off` Often Leads Under `eblc_qos`:** When `eblc_qos` is enabled with positive headroom (`1.75x`, `2.15x`, `3.0x` on `SPEC2006`; `1.75x` / `qos` on `SPEC2026`), `base_N` already adapts smoothly to the QoS margin. Extra borrowed bursts (`14K–21K` under `adapt`) push predicted slack down on the next `tREFI` boundary, lowering `base_N` and raising `Mode PREAs` (`full` with lending `off` leads `SPEC2006` across `1.50x`, `1.75x`, `2.15x`, and `3.0x`).
 
 ---
 
