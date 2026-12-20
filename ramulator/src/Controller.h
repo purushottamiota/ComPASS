@@ -2713,7 +2713,8 @@ public:
                         }
                     }
                     // Zero-cost open-row Host RD drain during mandatory nRAS pre-PREA wait on the target PIM rank
-                    if (!is_valid_req && enable_prea_look && pim_enabled && pim_scope_per_rank && !draining_pim && !pim_q.q.empty()) {
+                    if (!is_valid_req && enable_prea_look && !(enable_qos && qos_at_risk) &&
+                        pim_enabled && pim_scope_per_rank && !draining_pim && !pim_q.q.empty()) {
                         const Request& pf = pim_q.q.front();
                         int prk = pf.addr_vec[int(T::Level::Rank)];
                         if (prk >= 0 && prk < (int)rank_in_pim_mode.size() && !rank_in_pim_mode[prk] &&
@@ -2730,24 +2731,7 @@ public:
                     if (!is_valid_req && enable_blp && !draining_pim) {
                         unsigned int pim_mask = pim_active_rank_mask();
                         if (enable_qos && qos_at_risk) {
-                            bool overlap_ok = false;
-                            if (enable_prea_look) {
-                                long pim_cas_floor = compute_pim_cas_floor_clk();
-                                if (find_safe_no_prea_req(&readq, host_req, host_cmd, false, -1, pim_mask, true, true)) {
-                                    if (!channel->spec->is_accessing(host_cmd) ||
-                                        (clk + (long)get_interrank_cas_gap<T>(channel->spec) <= pim_cas_floor)) {
-                                        overlap_ok = true;
-                                    }
-                                }
-                                if (!overlap_ok && find_safe_no_prea_req(&readq, host_req, host_cmd, false, -1, pim_mask, true, false)) {
-                                    overlap_ok = true;
-                                }
-                            }
-                            if (overlap_ok) {
-                                queue = &readq; req = host_req; cmd = host_cmd; is_valid_req = true;
-                                is_blp_bypass_cmd = true;
-                                ++eblc_prea_overlap_reqs;
-                            } else if (find_safe_no_prea_req(&readq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask, true)) {
+                            if (find_safe_no_prea_req(&readq, host_req, host_cmd, !pim_scope_per_rank, -1, pim_mask, true)) {
                                 ++eblc_qos_blocked_blp_cycles;
                                 dbg_qos_blp_gated = true;
                             }

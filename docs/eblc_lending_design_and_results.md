@@ -105,9 +105,9 @@ To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}`
 - **Overall Scorecard (`(QoS >= 99%, Host_IPC)` across 20 mode × regime cells):** Lending `off` (`0`) wins **`9/20`** cells (`7` strict wins + `2` exact ties at `SPEC2006 1.50x`), `adaptive {0, 32, 64}` wins **`5/20`**, `static 32` wins **`3/20`**, and `static 64` wins **`3/20`**.
 - **Where Adaptive (`{0, 32, 64}`) Outperforms Static (`0`, `32`, `64`):**
   - `blp` at `SPEC2006 3.0x` (`11.6882` IPC / `27.51%` SD / `100%` QoS vs. `11.5607–11.6432` static) and `SPEC2026 2.15x` (`40.6923` IPC / `10.22%` SD / `100%` QoS vs. `40.5932–40.6768`).
-  - `full` at `SPEC2026 2.15x` (`40.6789` IPC / `10.26%` SD / `100%` QoS vs. `40.5251–40.5801`).
+  - `full` at `SPEC2026 2.15x` (`40.6812` IPC / `10.26%` SD / `100%` QoS vs. `40.5095–40.5718`).
   - `SPEC2006 1.50x` in `qos` (`7.0149` IPC vs. `6.9162`) and `blp_qos` (`7.0769` IPC, **`100.00%` QoS** vs. `7.0515`, `94.12%`).
-- **Why Lending `off` Wins Under `eblc_qos` on `SPEC2006 2.15x / 3.0x`:** When `eblc_qos` is enabled, `base_N` already adapts smoothly to the QoS margin. Extra borrowed bursts (`14.4K–16.3K` under `adapt`) push predicted slack down on the next `tREFI` boundary, driving `base_N` lower (`40.99 -> 38.52` in `full 2.15x`, `80.62 -> 75.93` in `full 3.0x`) and raising `Mode PREAs` (`54,787 -> 56,069`), so `full` with lending `off` (`10.7290` at `2.15x`, `11.8360` at `3.0x`) remains the highest-throughput configuration on `SPEC2006`.
+- **Why Lending `off` Wins Under `eblc_qos` on `SPEC2006` (`3.0x`, `2.15x`, `1.50x`):** When `eblc_qos` is enabled, `base_N` already adapts smoothly to the QoS margin. Extra borrowed bursts (`14.4K–16.4K` under `adapt`) push predicted slack down on the next `tREFI` boundary, driving `base_N` lower (`40.99 -> 38.52` in `full 2.15x`, `80.62 -> 75.93` in `full 3.0x`) and raising `Mode PREAs`, so `full` with lending `off` (`10.7551` at `2.15x`, `11.8267` at `3.0x`, `7.1596` / `100.00%` QoS at `1.50x`) remains the strongest overall `SPEC2006` configuration.
 
 ---
 
