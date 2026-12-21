@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-21T08:20:42.341041",
+  "git_commit": "595049a",
+  "pim_scope": "eblc_rank",
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2026/target1.25",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/decoupled_and_tight_qos/tight_qos_1.25x/spec2026/full_warm_p256_gb03"
+}

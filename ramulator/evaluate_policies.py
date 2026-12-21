@@ -141,7 +141,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_blp=None, eblc_qos=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_decouple_base_n=None, eblc_blp=None, eblc_qos=None, eblc_qos_warm_start=None, eblc_qos_max_p_mult=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -195,12 +195,21 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif eblc_adaptive_lending is not None and (sline.startswith('eblc_adaptive_lending =') or sline.startswith('eblc_adaptive_lending=')):
             new_lines.append(f" eblc_adaptive_lending = {eblc_adaptive_lending}")
             seen.add('eblc_adaptive_lending')
+        elif eblc_decouple_base_n is not None and (sline.startswith('eblc_decouple_base_n =') or sline.startswith('eblc_decouple_base_n=')):
+            new_lines.append(f" eblc_decouple_base_n = {eblc_decouple_base_n}")
+            seen.add('eblc_decouple_base_n')
         elif eblc_blp is not None and (sline.startswith('eblc_blp =') or sline.startswith('eblc_blp=')):
             new_lines.append(f" eblc_blp = {eblc_blp}")
             seen.add('eblc_blp')
         elif eblc_qos is not None and (sline.startswith('eblc_qos =') or sline.startswith('eblc_qos=')):
             new_lines.append(f" eblc_qos = {eblc_qos}")
             seen.add('eblc_qos')
+        elif eblc_qos_warm_start is not None and (sline.startswith('eblc_qos_warm_start =') or sline.startswith('eblc_qos_warm_start=')):
+            new_lines.append(f" eblc_qos_warm_start = {eblc_qos_warm_start}")
+            seen.add('eblc_qos_warm_start')
+        elif eblc_qos_max_p_mult is not None and (sline.startswith('eblc_qos_max_p_mult =') or sline.startswith('eblc_qos_max_p_mult=')):
+            new_lines.append(f" eblc_qos_max_p_mult = {int(eblc_qos_max_p_mult)}")
+            seen.add('eblc_qos_max_p_mult')
         elif expected_limit_insts is not None and (sline.startswith('expected_limit_insts =') or sline.startswith('expected_limit_insts=')):
             new_lines.append(f" expected_limit_insts = {int(expected_limit_insts)}")
             seen.add('expected_limit_insts')
@@ -276,10 +285,16 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" eblc_lending = {eblc_lending}")
     if eblc_adaptive_lending is not None and 'eblc_adaptive_lending' not in seen:
         new_lines.append(f" eblc_adaptive_lending = {eblc_adaptive_lending}")
+    if eblc_decouple_base_n is not None and 'eblc_decouple_base_n' not in seen:
+        new_lines.append(f" eblc_decouple_base_n = {eblc_decouple_base_n}")
     if eblc_blp is not None and 'eblc_blp' not in seen:
         new_lines.append(f" eblc_blp = {eblc_blp}")
     if eblc_qos is not None and 'eblc_qos' not in seen:
         new_lines.append(f" eblc_qos = {eblc_qos}")
+    if eblc_qos_warm_start is not None and 'eblc_qos_warm_start' not in seen:
+        new_lines.append(f" eblc_qos_warm_start = {eblc_qos_warm_start}")
+    if eblc_qos_max_p_mult is not None and 'eblc_qos_max_p_mult' not in seen:
+        new_lines.append(f" eblc_qos_max_p_mult = {int(eblc_qos_max_p_mult)}")
     if eblc_prea_look is not None and 'eblc_prea_look' not in seen:
         new_lines.append(f" eblc_prea_look = {eblc_prea_look}")
     if eblc_max_turn_lend is not None and 'eblc_max_turn_lend' not in seen:
@@ -1430,8 +1445,11 @@ def main():
     parser.add_argument('--include-eblc', action='store_true', help='Also include E-BLC in evaluation tables and CSVs')
     parser.add_argument('--eblc-lending', choices=['on', 'off'], default='on', help='Set eblc_lending when --include-eblc is passed (default: on)')
     parser.add_argument('--eblc-adaptive-lending', choices=['on', 'off'], default='off', help='Set eblc_adaptive_lending over {0,32,64} when --include-eblc is passed (default: off)')
+    parser.add_argument('--eblc-decouple-base-n', choices=['on', 'off'], default='off', help='Decouple base_N updates from lending-induced step-downs when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-blp', choices=['on', 'off'], default='off', help='Set eblc_blp when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-qos', choices=['on', 'off'], default='off', help='Set eblc_qos when --include-eblc is passed (default: off)')
+    parser.add_argument('--eblc-qos-warm-start', choices=['on', 'off'], default='off', help='Carry over qos_at_risk / P boost across back-to-back boosted PIM jobs (default: off)')
+    parser.add_argument('--eblc-qos-max-p-mult', type=int, default=None, help='Max P boost multiplier under eblc_qos (2=128 default, 4=256)')
     parser.add_argument('--eblc-prea-look', choices=['on', 'off'], default='off', help='Set eblc_prea_look when --include-eblc is passed (default: off)')
     parser.add_argument('--eblc-prea-look-max-age', type=int, default=None, help='Set eblc_prea_look_max_age DRAM cycles for E-BLC PREA lookahead')
     parser.add_argument('--eblc-prea-look-min-dwell', type=int, default=None, help='Set eblc_prea_look_min_dwell host bursts before PREA lookahead exit')
@@ -1619,11 +1637,19 @@ def main():
     if args.include_eblc:
         eblc_active_parts = []
         if args.eblc_lending == 'on':
-            eblc_active_parts.append('AdaptLend' if args.eblc_adaptive_lending == 'on' else 'Lending')
+            l_tag = 'AdaptLend' if args.eblc_adaptive_lending == 'on' else 'Lending'
+            if args.eblc_decouple_base_n == 'on':
+                l_tag += '+DecoupleN'
+            eblc_active_parts.append(l_tag)
         if args.eblc_blp == 'on':
             eblc_active_parts.append('BLP')
         if args.eblc_qos == 'on':
-            eblc_active_parts.append('QoS')
+            q_tag = 'QoS'
+            if args.eblc_qos_warm_start == 'on':
+                q_tag += '+Warm'
+            if args.eblc_qos_max_p_mult is not None and args.eblc_qos_max_p_mult != 2:
+                q_tag += f'+P{64 * args.eblc_qos_max_p_mult}'
+            eblc_active_parts.append(q_tag)
         if args.eblc_prea_look == 'on':
             eblc_active_parts.append('PREA')
         if args.protect_actq_banks is not None:
@@ -1637,8 +1663,11 @@ def main():
             'work': pim_work,
             'eblc_lending': args.eblc_lending,
             'eblc_adaptive_lending': args.eblc_adaptive_lending,
+            'eblc_decouple_base_n': args.eblc_decouple_base_n,
             'eblc_blp': args.eblc_blp,
             'eblc_qos': args.eblc_qos,
+            'eblc_qos_warm_start': args.eblc_qos_warm_start,
+            'eblc_qos_max_p_mult': args.eblc_qos_max_p_mult,
             'eblc_prea_look': args.eblc_prea_look,
             'eblc_prea_look_max_age': args.eblc_prea_look_max_age,
             'eblc_prea_look_min_dwell': args.eblc_prea_look_min_dwell,
@@ -1773,8 +1802,10 @@ def main():
                     pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
                     pim_readq_cap=exp.get('pim_readq_cap'),
                     cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
-                    eblc_lending=exp.get('eblc_lending'), eblc_adaptive_lending=exp.get('eblc_adaptive_lending'), eblc_blp=exp.get('eblc_blp'),
-                    eblc_qos=exp.get('eblc_qos'), eblc_prea_look=exp.get('eblc_prea_look'),
+                    eblc_lending=exp.get('eblc_lending'), eblc_adaptive_lending=exp.get('eblc_adaptive_lending'),
+                    eblc_decouple_base_n=exp.get('eblc_decouple_base_n'), eblc_blp=exp.get('eblc_blp'),
+                    eblc_qos=exp.get('eblc_qos'), eblc_qos_warm_start=exp.get('eblc_qos_warm_start'),
+                    eblc_qos_max_p_mult=exp.get('eblc_qos_max_p_mult'), eblc_prea_look=exp.get('eblc_prea_look'),
                     eblc_max_turn_lend=exp.get('eblc_max_turn_lend'),
                     eblc_max_epoch_lend=exp.get('eblc_max_epoch_lend'),
                     eblc_prea_look_max_age=exp.get('eblc_prea_look_max_age'),

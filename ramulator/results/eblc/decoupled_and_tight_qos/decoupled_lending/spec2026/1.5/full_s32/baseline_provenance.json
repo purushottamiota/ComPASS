@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-21T08:03:58.650400",
+  "git_commit": "595049a",
+  "pim_scope": "eblc_rank",
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2026/target1.5",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/decoupled_and_tight_qos/decoupled_lending/spec2026/1.5/full_s32"
+}

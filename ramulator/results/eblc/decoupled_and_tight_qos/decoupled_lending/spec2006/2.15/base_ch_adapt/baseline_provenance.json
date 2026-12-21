@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-21T07:20:42.660288",
+  "git_commit": "595049a",
+  "pim_scope": "channel",
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2006/target2.15",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/decoupled_and_125x_experiments/s06_2.15_base_ch_adapt_dec3"
+}

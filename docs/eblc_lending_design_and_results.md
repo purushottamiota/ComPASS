@@ -109,6 +109,14 @@ To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}`
   - Tight `1.50x` regimes in `qos` / `blp_qos`: `SPEC2006 1.50x` (`qos`: `7.0149` vs. `6.9162`; `blp_qos`: `7.0769`, **`100.00%` QoS** vs. `7.0515`, `94.12%`) and `SPEC2026 1.50x` (`blp_qos`: **`38.0045` IPC / `16.33%` SD / `100.00%` QoS** vs. `37.5243` / `17.44%`), plus `SPEC2026 3.0x` `blp_qos` (`40.8518` vs. `40.7500–40.8402`).
 - **Why Lending `off` Often Leads Under `eblc_qos`:** When `eblc_qos` is enabled with positive headroom (`1.75x`, `2.15x`, `3.0x` on `SPEC2006`; `1.75x` / `qos` on `SPEC2026`), `base_N` already adapts smoothly to the QoS margin. Extra borrowed bursts (`14K–21K` under `adapt`) push predicted slack down on the next `tREFI` boundary, lowering `base_N` and raising `Mode PREAs` (`full` with lending `off` leads `SPEC2006` across `1.50x`, `1.75x`, `2.15x`, and `3.0x`).
 
+### 3.6 Decoupled `base_N` & Adaptive Lending Fix Validation (JESD209-5C)
+
+To prevent lent host turns from depressing `base_N` and to fix `eblc_adaptive_lending && eblc_qos` missing the `last_epoch_delta > blc_lambda` gate, `Controller.h` adds `--eblc-decouple-base-n` (tracking cumulative `job_lent_ticks` and per-epoch `epoch_lent_ticks` to exclude lent-turn cycles from pullback slack/delta denominators while still requiring real headroom to raise `N_limit`) and adds `last_epoch_delta > blc_lambda` to adaptive QoS lending. All **40** regime pairs (`{SPEC2006, SPEC2026}` × `{1.50x, 1.75x, 2.15x, 3.0x}` × `{base_ch_s32, base_ch_adapt, blp_s32/s64, full_s32, full_adapt}`) plus channel/rank parity gates are archived in [`ramulator/results/eblc/decoupled_and_tight_qos/`](../ramulator/results/eblc/decoupled_and_tight_qos/README.md):
+
+- **Parity & Invariants:** Dual `channel` and `rank` parity checks pass (`0` diffs across all `16` cores and `4` channel timelines), `Addr_Overflow_Reqs = 0`, and `MaxUtil <= 1.0000` on all `BLP`/`Full` runs.
+- **Over-Lending Regression Eliminated:** Adding `last_epoch_delta > blc_lambda` + decoupling cuts `SPEC2006 2.15x` `full_adapt` lending from `16,174` to `498` bursts (`10.3588 -> 10.8008` IPC, exceeding iso-JEDEC `full_off` `10.7551` IPC and `AT-BLC` `9.5241` IPC at `100.0%` QoS), and `SPEC2006 3.0x` `full_adapt` from `16,374` to `1,426` bursts (`11.5223 -> 11.8089` IPC, `35.93%` WstCore SD).
+- **Cross-Suite Iso-JEDEC Standing:** Decoupled `full_adapt` / `full_s32` achieves **`100.0%` QoS** across every regime and matches or slightly improves upon `Full (lend=off)` across `SPEC2006` (`1.75x`: `9.0163` vs `9.0127`; `2.15x`: `10.8008` vs `10.7551`) and `SPEC2026` (`1.50x`: `37.6569` vs `37.6567`; `1.75x`: `40.0225` vs `39.8763`; `2.15x`: `40.6788` vs `40.5095`; `3.0x`: `40.7950` vs `40.7876`).
+
 ---
 
 ## 4. Key Takeaways & Next Extensions
