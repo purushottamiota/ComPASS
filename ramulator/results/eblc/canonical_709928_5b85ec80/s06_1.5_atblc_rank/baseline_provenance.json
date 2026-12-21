@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-21T10:11:29.685001",
+  "git_commit": "5b85ec8",
+  "pim_scope": "rank",
+  "rerun_keys": [
+    "atblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/eblc/canonical_709928_5b85ec80/_anchor_s06",
+  "out_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/eblc/canonical_709928_5b85ec80/s06_1.5_atblc_rank"
+}
