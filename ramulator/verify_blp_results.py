@@ -13,6 +13,7 @@ baseline directories, generating:
 
 import csv
 import glob
+import json
 import math
 import os
 import random
@@ -710,7 +711,7 @@ def main():
     ]
     all_mult_rows = []
     md.append("\n## Extended All-Multiplier BLP Summary (`1.25x–3.00x`, `SPEC2006` & `SPEC2026`)\n")
-    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`) without re-running simulations: the 4 primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while the 6 additional multipliers (`jedec_blp_and_coupled_lending_ablation/*` `eblc_rank` runs) compare directly against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
+    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`): all `20` `BLP+L32` and `BLP+L64` configurations use decoupled `base_N` (`--eblc-decouple-base-n on`; `6` reused identically from `decoupled_and_tight_qos/decoupled_lending/` and `14` freshly run on `HEAD`). The `4` primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while `BLP`-only in the `6` additional multipliers (`jedec_blp_and_coupled_lending_ablation/*`) and all extended rows compare against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
     md.append("| Regime | Source | Variant | `AT-BLC(ch) IPC (SD, QoS%)` | `Variant IPC (SD)` | `Delta vs AT(ch) (pp, IPC%, W_p)` | `QoS% (Wrst/Tgt)` | `ModePRA` | `UselessACT` | `HostBLP / PIM_BLP` | `Lent(C/G)` | `Checks` |")
     md.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for rname, frozen_dir, is_s26, src_tag in all_regimes:
@@ -720,6 +721,15 @@ def main():
             vpath = os.path.join(study_dir, f"{rname}_{vdir}")
             if not os.path.exists(vpath):
                 continue
+            row_src = src_tag
+            if vdir != "blp_only":
+                prov_path = os.path.join(vpath, "baseline_provenance.json")
+                if os.path.exists(prov_path):
+                    with open(prov_path, 'r', encoding='utf-8') as pf:
+                        prov_obj = json.load(pf)
+                    row_src = "decoupled (reused)" if "reused_from" in prov_obj else f"decoupled ({prov_obj.get('git_commit', 'fresh')})"
+                else:
+                    row_src = "decoupled"
             vr, vst, vtl = extract_row(vpath, 'eblc')
             u_v = load_paired_units(vpath, 'eblc', is_spec2026=is_s26)
             keys_m = sorted(set(u_ch.keys()) & set(u_v.keys()))
@@ -737,7 +747,7 @@ def main():
             )
             chk_str = "PASS" if chk_ok else f"CHECK(usl={int(round(vst['useless_activates']))},gt1={gt1_cnt})"
             md.append(
-                f"| `{rname}` | `{src_tag}` | `{vlabel}` | `{at_ch_r['Host_IPC']}` (`{float(at_ch_r['Host_Slowdown_Pct']):.2f}%`, `{float(at_ch_r['Jobs_Meeting_QoS_Pct']):.1f}%`) | "
+                f"| `{rname}` | `{row_src}` | `{vlabel}` | `{at_ch_r['Host_IPC']}` (`{float(at_ch_r['Host_Slowdown_Pct']):.2f}%`, `{float(at_ch_r['Jobs_Meeting_QoS_Pct']):.1f}%`) | "
                 f"`{vr['Host_IPC']}` (`{float(vr['Host_Slowdown_Pct']):.2f}%`) | "
                 f"`{agg_dsd:+.2f}` pp (`{st_m_ipc['mean']:+.2f}%`, `W_p={st_m_sd['wilcoxon_p']:.3g}`) | "
                 f"`{float(vr['Jobs_Meeting_QoS_Pct']):.2f}%` (`{float(vr['Worst_Job_Over_Target']):.3f}x`) | "
@@ -747,7 +757,7 @@ def main():
             )
             all_mult_rows.append({
                 'Regime': rname,
-                'Source': src_tag,
+                'Source': row_src,
                 'Variant': vlabel,
                 'ATBLC_ch_IPC': at_ch_r['Host_IPC'],
                 'ATBLC_ch_SD_Pct': at_ch_r['Host_Slowdown_Pct'],

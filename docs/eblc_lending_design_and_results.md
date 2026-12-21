@@ -121,6 +121,9 @@ To prevent lent host turns from depressing `base_N` and to fix `eblc_adaptive_le
 - **Parity & Invariants:** Dual `channel` and `rank` parity checks pass (`0` diffs across all `16` cores and `4` channel timelines), `Addr_Overflow_Reqs = 0`, and `MaxUtil <= 1.0000` on all `BLP`/`Full` runs.
 - **Over-Lending Regression Eliminated:** Adding `last_epoch_delta > blc_lambda` + decoupling cuts `SPEC2006 2.15x` `full_adapt` lending from `16,174` to `498` bursts (`10.3588 -> 10.8008` IPC, exceeding iso-JEDEC `full_off` `10.7551` IPC and `AT-BLC` `9.5241` IPC at `100.0%` QoS), and `SPEC2006 3.0x` `full_adapt` from `16,374` to `1,426` bursts (`11.5223 -> 11.8089` IPC, `35.93%` WstCore SD).
 - **Cross-Suite Iso-JEDEC Standing:** Decoupled `full_adapt` / `full_s32` achieves **`100.0%` QoS** across every regime and matches or slightly improves upon `Full (lend=off)` across `SPEC2006` (`1.75x`: `9.0163` vs `9.0127`; `2.15x`: `10.8008` vs `10.7551`) and `SPEC2026` (`1.50x`: `37.6569` vs `37.6567`; `1.75x`: `40.0225` vs `39.8763`; `2.15x`: `40.6788` vs `40.5095`; `3.0x`: `40.7950` vs `40.7876`).
+- **Updated BLP+Lending Study ([`ramulator/results/eblc/eblc_blp/`](../ramulator/results/eblc/eblc_blp/blp_verification_report.md)):** All `20` `*_blp_lend32` and `*_blp_lend64` configurations (`SPEC2006` and `SPEC2026`, `1.25x–3.00x`) now run with `--eblc-decouple-base-n on` (eliminating all prior coupled-lending runs from `eblc_blp/`):
+  - At `SPEC2006 2.15x`, decoupled `BLP+L32` improves over `BLP_only` (`10.3564 -> 10.4436` IPC, `-0.938 pp` paired `Delta_SD`, `Wilcoxon p = 0.0214`) while `BLP+L64` eliminates the prior coupled regression (`10.2318 -> 10.3506` IPC).
+  - At `SPEC2006 3.0x`, decoupled `BLP+L64` improves over `BLP_only` (`11.5607 -> 11.7277` IPC, `-1.371 pp` paired `Delta_SD`, `+2.10%` paired IPC, `-2.03 pp` worst-core slowdown, `Wilcoxon p = 0.00336`, pooled `Holm p = 0.02686`).
 
 ---
 

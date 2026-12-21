@@ -1,10 +1,11 @@
 {
-  "timestamp": "2026-12-20T15:09:04.409824",
-  "git_commit": "a698684",
+  "timestamp": "2026-12-21T07:20:26.948319",
+  "git_commit": "595049a",
   "pim_scope": "eblc_rank",
   "rerun_keys": [
     "eblc"
   ],
   "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2006/target3.0",
-  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/adaptive_lending/s06_3.0/blp_s64"
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/eblc_blp/spec2006_3.0_blp_lend64",
+  "reused_from": "decoupled_and_tight_qos/decoupled_lending/spec2006/3.0/blp_s64"
 }
