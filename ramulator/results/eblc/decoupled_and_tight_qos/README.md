@@ -1,5 +1,5 @@
 # Decoupled `base_N` Lending & Tight-Deadline (`1.25x`) E-BLC Study
-All **74** configurations below were generated on the verified post-fix [Controller.h](../../../src/Controller.h) build against the **same frozen JESD209-5C baselines** (`ramulator/configs/LPDDR5-PIM.cfg` untouched, `ramulator/results/spec2006/` and `ramulator/results/spec2026/` untouched). Iso-timing comparators (`AT-BLC`, `Full (lend=off)`) are taken from those same JESD209-5C baselines and [adaptive_lending](../adaptive_lending/).
+All **74** configurations below were generated on the verified post-fix [Controller.h](../../../src/Controller.h) build against the **same frozen JESD209-5C baselines** (`ramulator/configs/LPDDR5-PIM.cfg` untouched, `ramulator/results/spec2006/` and `ramulator/results/spec2026/` untouched). Iso-timing comparators (`AT-BLC`, `Full (lend=off)`) are taken from those same JESD209-5C baselines and [jedec_blp_and_coupled_lending_ablation](../jedec_blp_and_coupled_lending_ablation/).
 
 ## Directory Layout
 - [all_results_summary.csv](all_results_summary.csv) — Machine-readable summary across all 74 runs.

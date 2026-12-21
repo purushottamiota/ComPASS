@@ -156,7 +156,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | **ST-BLC (`N=64, P=64`)** | `39.2032` | `13.58%` | `0.8136x` (`0.7792x`) | `18.73` (**`15.32`**) | `0.251` | `16.71` (`24.73ns`) | `58,902` (`11,669.2`) | `1,610,092` (`1.055x`) | `1.095x` (`30.0%`) | `990,334` |
 | **AT-BLC (Adaptive)** | **`39.5019`** | **`12.87%`** | **`0.8197x`** (**`0.7847x`**) | **`18.82`** (`11.94`) | **`0.238`** | `19.44` (**`24.69ns`**) | **`56,650`** (**`11,397.6`**) | **`1,382,226`** (**`0.906x`**) | **`0.916x`** (**`100.0%`**) | **`986,333`** |
 
-*(Note: Unified `E-BLC` hooks in `Controller.h` keep all `eblc_*` flags `off` by default and can be enabled separately via `--include-eblc` or `--baseline-dir`. `E-BLC` rank BLP (`ramulator/results/eblc/eblc_blp/blp_verification_report.md`), full cross-mode adaptive/static lending (`docs/eblc_lending_design_and_results.md`, `ramulator/results/eblc/adaptive_lending/`), and decoupled-`base_N` / tight-deadline `1.25x` QoS validation (`ramulator/results/eblc/decoupled_and_tight_qos/README.md`) are verified against the current JESD209-5C baselines; earlier standalone `eblc_lending`, `qos_study`, and `prea_lookahead_study` archives remain against the pre-JESD209-5C binary until their standalone reports are regenerated.)*
+*(Note: Unified `E-BLC` hooks in `Controller.h` keep all `eblc_*` flags `off` by default and can be enabled separately via `--include-eblc` or `--baseline-dir`. `E-BLC` rank BLP (`ramulator/results/eblc/eblc_blp/blp_verification_report.md`), iso-JEDEC cross-mode `*_off` / BLP ablations (`ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/README.md`), and decoupled-`base_N` / tight-deadline `1.25x` QoS validation (`ramulator/results/eblc/decoupled_and_tight_qos/README.md`, `docs/eblc_lending_design_and_results.md`) are verified against the current JESD209-5C baselines; archived `archive_pre_jedec_coupled_lending/`, `qos_study/`, and `prea_lookahead_study/` remain on the pre-JESD209-5C binary until regenerated.)*
 
 #### (C) Target-Multiplier QoS Sweep (`SPEC CPU2006` & `SPEC CPU2026`, `2.40 GHz / 3:4`, `PIM-Only = 709,928` ticks)
 
@@ -179,7 +179,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 ### Parameter Sweeps (Figure 10–11, $N \times P$, $d \times \lambda$, & Target Tightness)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,526,345`-tick target on both `SPEC CPU2006` and `SPEC CPU2026`; `parameter_sweep.py` uses `build_trace_mixes` and `create_config` from `evaluate_policies.py`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
 - **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`9.5241` IPC, `Stdy/Tgt = 0.9001x`, `Max/Tgt = 0.9096x` in `spec2006/target2.15/`).
-- **Results Layout:** `ramulator/results/spec2006/{target3.0,target2.15,target1.75,target1.5,target1.25,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target3.0,target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, `ramulator/results/eblc/eblc_blp/` (JESD209-5C rank BLP & BLP+lending verification), `ramulator/results/eblc/adaptive_lending/` (JESD209-5C 200-run cross-mode lending ablation), `ramulator/results/eblc/decoupled_and_tight_qos/` (JESD209-5C 74-run decoupled-`base_N` matrix & `1.25x` cold/warm QoS study), `ramulator/results/eblc/eblc_lending/`, `ramulator/results/eblc/qos_study/` (`eblc_qos` study & verification), and `ramulator/results/eblc/prea_lookahead_study/` (documented in [`docs/eblc_prea_lookahead_design_and_results.md`](./docs/eblc_prea_lookahead_design_and_results.md)).
+- **Results Layout:** `ramulator/results/spec2006/{target3.0,target2.15,target1.75,target1.5,target1.25,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target3.0,target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, `ramulator/results/eblc/eblc_blp/` (JESD209-5C rank BLP & BLP+lending verification), `ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/` (JESD209-5C 200-run cross-mode `*_off` / BLP & superseded coupled-lending ablation), `ramulator/results/eblc/decoupled_and_tight_qos/` (JESD209-5C 74-run decoupled-`base_N` matrix & `1.25x` cold/warm QoS study), `ramulator/results/eblc/archive_pre_jedec_coupled_lending/` (archived pre-JESD209-5C lending sweeps), `ramulator/results/eblc/qos_study/` (`eblc_qos` study & verification), and `ramulator/results/eblc/prea_lookahead_study/` (documented in [`docs/eblc_prea_lookahead_design_and_results.md`](./docs/eblc_prea_lookahead_design_and_results.md)).
 
 ---
 
@@ -232,7 +232,7 @@ python3 evaluate_policies.py
 python3 evaluate_policies.py --target-multiplier 3.0
 python3 evaluate_policies.py --mix low   # or medium | high
 python3 evaluate_policies.py --eblc-parity-check
-python3 evaluate_policies.py --include-eblc --baseline-dir results/spec2006/target2.15 --out-dir results/eblc/eblc_lending/spec2006_target2.15
+python3 evaluate_policies.py --include-eblc --eblc-lending on --eblc-decouple-base-n on --baseline-dir results/spec2006/target2.15 --out-dir results/eblc/decoupled_and_tight_qos/decoupled_lending/spec2006/2.15/base_ch_s32
 python3 evaluate_policies.py --include-eblc --eblc-qos on --eblc-blp on --eblc-lending on --eblc-adaptive-lending on --eblc-decouple-base-n on --eblc-prea-look on --pim-scope eblc_rank --baseline-dir results/spec2006/target2.15 --out-dir results/eblc/decoupled_and_tight_qos/decoupled_lending/spec2006/2.15/full_adapt
 python3 evaluate_policies.py --target-multiplier 1.25 --include-eblc --eblc-lending off --eblc-blp on --eblc-qos on --eblc-prea-look on --eblc-qos-max-p-mult 4 --pim-scope eblc_rank --baseline-dir results/spec2006/target1.25 --out-dir results/eblc/decoupled_and_tight_qos/tight_qos_1.25x/spec2006/full_cold_p256
 python3 evaluate_policies.py --reparse --out-dir results/spec2006/target2.15
@@ -327,9 +327,9 @@ ComPASS/
     └── results/                            # Categorized outputs by benchmark suite & QoS target
         └── eblc/
             ├── eblc_blp/                   # JESD209-5C E-BLC rank BLP, protect_actq ablation, parity & BLP+lending report
-            ├── adaptive_lending/           # JESD209-5C 200-run E-BLC cross-mode static vs. adaptive lending ablation
+            ├── jedec_blp_and_coupled_lending_ablation/ # JESD209-5C *_off & BLP references; coupled lending rows superseded (README.md)
             ├── decoupled_and_tight_qos/    # JESD209-5C 74-run decoupled base_N matrix & 1.25x cold/warm QoS study (README.md)
-            ├── eblc_lending/               # Archived pre-JESD209-5C E-BLC lending sweeps
+            ├── archive_pre_jedec_coupled_lending/ # ARCHIVED pre-JESD209-5C E-BLC lending sweeps (do not mix with JESD209-5C)
             ├── qos_study/                  # Archived pre-JESD209-5C eblc_qos study CSVs & plots
             └── prea_lookahead_study/       # Archived pre-JESD209-5C eblc_prea_look summary (docs/eblc_prea_lookahead_design_and_results.md)
         ├── spec2006/

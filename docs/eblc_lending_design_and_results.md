@@ -1,6 +1,11 @@
 # `E-BLC` Row-Hit Lending: Design Decisions, Verification & Results Summary
 
-This document records the architecture, design decisions, invariant verification, and experimental results of the **`E-BLC` (`eblc_lending`)** row-hit lending extension implemented in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) and evaluated via [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py) under [`ramulator/results/eblc/eblc_lending/`](../ramulator/results/eblc/eblc_lending/).
+This document records the architecture, design decisions, invariant verification, and experimental evaluation of **`E-BLC` (`eblc_lending`)** row-hit lending in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h).
+
+> **Which Results Folder to Use (Staleness Guide):**
+> - **Current JESD209-5C + Decoupled `base_N` (`§3.6` — USE THESE):** [`ramulator/results/eblc/decoupled_and_tight_qos/`](../ramulator/results/eblc/decoupled_and_tight_qos/README.md) contains the current post-fix decoupled-`base_N` and fixed `eblc_adaptive_lending` (`last_epoch_delta > blc_lambda`) matrix (`AT-BLC = 9.5241 / 39.5019`).
+> - **JESD209-5C `*_off` / Coupled Ablation (`§3.5`):** [`ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/`](../ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/README.md) is on JESD209-5C (`*_off` / BLP rows valid), but its coupled lending rows (`s32`/`s64`/`adapt`) are pre-decoupling & pre-fix (superseded by `decoupled_and_tight_qos/`).
+> - **Archived Pre-JESD209-5C Sweeps (`§3.1–3.4` — LEGACY ONLY):** [`ramulator/results/eblc/archive_pre_jedec_coupled_lending/`](../ramulator/results/eblc/archive_pre_jedec_coupled_lending/README.md) used pre-JESD209-5C timings (`nCL=58`, `AT-BLC = 10.2275`). **Do NOT mix §3.1–3.4 numbers into JESD209-5C tables.**
 
 > **Isolation Scope:** In [`ramulator/src/Controller.h`](../ramulator/src/Controller.h), the `E-BLC` lending logic is gated behind `policy_type == PolicyType::E_BLC && eblc_lending`. The five baseline configurations (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`) and `E-BLC` with all flags `off` were not modified or re-run; all `E-BLC` evaluations reuse the existing baseline `.stats` and job logs read-only via `--baseline-dir` (`baseline_provenance.json` recorded against commit `6c076cc`).
 
@@ -100,7 +105,7 @@ Reference `AT-BLC`: `10.2275` IPC, `38.85%` slowdown, `53.25%` worst-core slowdo
 
 ### 3.5 Cross-Mode Static (`0`, `32`, `64`) vs. Adaptive (`{0, 32, 64}`) Lending Summary (JESD209-5C)
 
-To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}` (`--eblc-adaptive-lending on`) outperforms static caps across all `E-BLC` feature combinations (`base_ch`, `blp`, `qos`, `blp_qos`, and `full`), all `200` configurations (`5` modes × `4` lending settings × `5` multipliers `{1.25x, 1.50x, 1.75x, 2.15x, 3.0x}` × `2` suites `SPEC2006` and `SPEC2026`) were evaluated on the JESD209-5C build (`ramulator/results/eblc/adaptive_lending/ablation_summary.csv`, `0` address overflows, `Cons <= Grnt` across all `200` runs):
+To evaluate whether dynamically adapting the epoch lend cap across `{0, 32, 64}` (`--eblc-adaptive-lending on`) outperforms static caps across all `E-BLC` feature combinations (`base_ch`, `blp`, `qos`, `blp_qos`, and `full`), all `200` configurations (`5` modes × `4` lending settings × `5` multipliers `{1.25x, 1.50x, 1.75x, 2.15x, 3.0x}` × `2` suites `SPEC2006` and `SPEC2026`) were evaluated on the JESD209-5C build ([`jedec_blp_and_coupled_lending_ablation/ablation_summary.csv`](../ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/ablation_summary.csv), `0` address overflows, `Cons <= Grnt` across all `200` runs; *note: its coupled `adapt` + `qos` rows predate the decoupling & `blc_lambda` fixes in §3.6*):
 
 - **Overall Scorecard (`(QoS >= 99%, Host_IPC)` across all `50` mode × regime cells):** Lending `off` (`0`) strictly wins **`14/50`** cells (`+ 16` exact 4-way ties at `1.25x` and `1.50x` where tight slack gates lending off), `adaptive {0, 32, 64}` strictly wins **`9/50`**, `static 32` strictly wins **`6/50`**, and `static 64` strictly wins **`5/50`**.
 - **Where Adaptive (`{0, 32, 64}`) Outperforms Static (`0`, `32`, `64`):**

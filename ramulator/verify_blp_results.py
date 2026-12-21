@@ -697,20 +697,20 @@ def main():
 
     # Extended all-multiplier coverage (1.25x-3.00x, SPEC2006 & SPEC2026)
     all_regimes = [
-        ("spec2006_1.25", os.path.join(base_dir, "results", "spec2006", "target1.25"), False, "adaptive_lending/s06_1.25"),
-        ("spec2006_1.5",  os.path.join(base_dir, "results", "spec2006", "target1.5"),  False, "adaptive_lending/s06_1.5"),
-        ("spec2006_1.75", os.path.join(base_dir, "results", "spec2006", "target1.75"), False, "adaptive_lending/s06_1.75"),
+        ("spec2006_1.25", os.path.join(base_dir, "results", "spec2006", "target1.25"), False, "jedec_blp_and_coupled_lending_ablation/s06_1.25"),
+        ("spec2006_1.5",  os.path.join(base_dir, "results", "spec2006", "target1.5"),  False, "jedec_blp_and_coupled_lending_ablation/s06_1.5"),
+        ("spec2006_1.75", os.path.join(base_dir, "results", "spec2006", "target1.75"), False, "jedec_blp_and_coupled_lending_ablation/s06_1.75"),
         ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False, "rank_anchor"),
         ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False, "rank_anchor"),
-        ("spec2026_1.25", os.path.join(base_dir, "results", "spec2026", "target1.25"), True,  "adaptive_lending/s26_1.25"),
-        ("spec2026_1.5",  os.path.join(base_dir, "results", "spec2026", "target1.5"),  True,  "adaptive_lending/s26_1.5"),
+        ("spec2026_1.25", os.path.join(base_dir, "results", "spec2026", "target1.25"), True,  "jedec_blp_and_coupled_lending_ablation/s26_1.25"),
+        ("spec2026_1.5",  os.path.join(base_dir, "results", "spec2026", "target1.5"),  True,  "jedec_blp_and_coupled_lending_ablation/s26_1.5"),
         ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True,  "rank_anchor"),
         ("spec2026_2.15", os.path.join(base_dir, "results", "spec2026", "target2.15"), True,  "rank_anchor"),
-        ("spec2026_3.0",  os.path.join(base_dir, "results", "spec2026", "target3.0"),  True,  "adaptive_lending/s26_3.0"),
+        ("spec2026_3.0",  os.path.join(base_dir, "results", "spec2026", "target3.0"),  True,  "jedec_blp_and_coupled_lending_ablation/s26_3.0"),
     ]
     all_mult_rows = []
     md.append("\n## Extended All-Multiplier BLP Summary (`1.25x–3.00x`, `SPEC2006` & `SPEC2026`)\n")
-    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`) without re-running simulations: the 4 primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while the 6 additional multipliers (`adaptive_lending/*` `eblc_rank` runs) compare directly against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
+    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`) without re-running simulations: the 4 primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while the 6 additional multipliers (`jedec_blp_and_coupled_lending_ablation/*` `eblc_rank` runs) compare directly against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
     md.append("| Regime | Source | Variant | `AT-BLC(ch) IPC (SD, QoS%)` | `Variant IPC (SD)` | `Delta vs AT(ch) (pp, IPC%, W_p)` | `QoS% (Wrst/Tgt)` | `ModePRA` | `UselessACT` | `HostBLP / PIM_BLP` | `Lent(C/G)` | `Checks` |")
     md.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for rname, frozen_dir, is_s26, src_tag in all_regimes:
