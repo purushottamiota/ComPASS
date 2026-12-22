@@ -1,4 +1,4 @@
-# E-BLC Hardware Implementation Cost, Assumptions, and Derivation (`§4.6` / `§6.6` / Table 2)
+# E-BLC Hardware Implementation Cost, Assumptions, and Derivation
 
 > **Purpose:** Complete, reviewer-auditable hardware storage and logic cost derivation for **E-BLC** incremental over ComPASS **AT-BLC**, derived directly from [ramulator/src/Controller.h](../ramulator/src/Controller.h), [ramulator/src/Request.h](../ramulator/src/Request.h), and [ramulator/src/LPDDR5.h](../ramulator/src/LPDDR5.h).
 > **Methodology Note:** Because no RTL synthesis (e.g., Yosys/OpenROAD or Synopsys DC) was performed, this document reports **exact state-bit / flip-flop counts** and **combinational / iterative arithmetic primitives** without fabricated `mm²` or `mW` estimates.
@@ -36,7 +36,7 @@ All queue depths, timing bounds, and controller parameters below come directly f
 2. **`is_blp_bypass` queue scope:**
    - Only `readq` (`64`), `pim_q` (`2`), and promoted `actq` (`32`) entries ever perform BLP bypasses (`98b/ch`). If `writeq` (`64`) uses a uniform queue-entry tag layout in RTL, it adds `+64b` (`162b/ch`), shown in the **Literal** column.
 3. **Job & epoch counters / reused vs. incremental fields:**
-   - Across `468` **deduplicated** timeline CSVs (`347,853` QoS epoch rows across `decoupled_and_tight_qos/` [`335,343` deduped QoS rows, skipping the non-`_mix` SPEC2026 duplicate aliases] + `sensitivity_6_5/`), `max_elapsed = 2,084,160` WCK ticks (`2^22 = 4.19M` covers the `2.13M`-tick `3.0×` target; **`24b`** covers up to `16.77M` WCK).
+   - Across `468` **deduplicated** timeline CSVs (`347,853` QoS epoch rows across `decoupled_and_tight_qos/` [`335,343` deduped QoS rows, skipping the non-`_mix` SPEC2026 duplicate aliases] + `intensity_and_clock_sensitivity/`), `max_elapsed = 2,084,160` WCK ticks (`2^22 = 4.19M` covers the `2.13M`-tick `3.0×` target; **`24b`** covers up to `16.77M` WCK).
    - `job_sched_elapsed` (`24b`) tracks `clk - pim_job_sched_start_clk` (`L2242–2243`) and is conservatively counted as incremental even though it replaces `AT-BLC`'s `pim_job_start_clk` timer; `prev_epoch_clk` (`L377`) and `pim_job_work_issued` (`L373`) are reused from `AT-BLC`; `fallback_rate = W / (0.90 × T)` is a static per-`T` constant (no runtime divide).
    - Optional `2b/ch` optimization: since `eblc_elastic_quota` and `turn_lent_consumed` step in `64 B` cache-line units (`lend_step = 2` bursts, `0..16`), storing them in line units (`0..8`) takes `4b` each instead of `5b`.
 4. **Fixed-point arithmetic (zero FPU):**
@@ -106,7 +106,7 @@ All floating-point code in [Controller.h L2205–2405](../ramulator/src/Controll
 
 ---
 
-## 5. Timing-Path Separation (Paper Table 2)
+## 5. Timing-Path Separation
 
 A key architectural property of `E-BLC` is isolating DRAM command arbitration from multi-cycle arithmetic:
 
@@ -118,9 +118,9 @@ A key architectural property of `E-BLC` is isolating DRAM command arbitration fr
 
 ---
 
-## 6. Paper-Ready Summary Table (`Table 2`)
+## 6. Incremental Hardware Overhead Summary
 
-> **Suggested Table 2 Caption:** *Incremental hardware overhead of E-BLC over baseline AT-BLC per memory channel and across the 4-channel LPDDR5-6400 controller (`64 readq`, `64 writeq`, `32 actq`, `2 pim_q`, `2` ranks, `16` banks/rank). No DRAM-die or pin modifications are required beyond ComPASS.*
+> **Summary Caption:** *Incremental hardware overhead of E-BLC over baseline AT-BLC per memory channel and across the 4-channel LPDDR5-6400 controller (`64 readq`, `64 writeq`, `32 actq`, `2 pim_q`, `2` ranks, `16` banks/rank). No DRAM-die or pin modifications are required beyond ComPASS.*
 
 | E-BLC Component | Key Incremental State (per Channel) | Compact RTL (bits / B) | Literal C++ (bits / B) | Logic & Timing Path |
 |---|---|---:|---:|---|

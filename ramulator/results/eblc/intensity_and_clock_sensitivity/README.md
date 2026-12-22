@@ -1,6 +1,6 @@
-# §6.5 Sensitivity Studies with Headline E-BLC (`SPEC CPU2006`, JESD209-5C)
+# Host Memory-Intensity & Clock-Ratio Sensitivity Studies with E-BLC (`SPEC CPU2006`, JESD209-5C)
 
-Machine-readable summary: [sensitivity_6_5_summary.csv](sensitivity_6_5_summary.csv)
+Machine-readable summary: [intensity_and_clock_sensitivity_summary.csv](intensity_and_clock_sensitivity_summary.csv)
 
 All 4 folders reuse the frozen 5-policy baselines from `ramulator/results/spec2006/{intensity_low,intensity_medium,intensity_high,sensitivity_3.2ghz}` via `--baseline-dir` (leaving `ramulator/results/spec2006/` untouched) and add the headline **E-BLC** configuration (`--pim-scope eblc_rank --eblc-blp on --eblc-qos on --eblc-prea-look on --eblc-lending on --eblc-adaptive-lending on --eblc-decouple-base-n on`, `P <= 128`, `warm_start=off`, `Target = 2.15x`).
 

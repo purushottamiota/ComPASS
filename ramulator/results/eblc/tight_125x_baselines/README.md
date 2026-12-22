@@ -4,7 +4,7 @@ Machine-readable summary: [tight_125x_baselines_summary.csv](tight_125x_baseline
 
 All 8 runs reuse the frozen JESD209-5C `Baseline`, `FR-FCFS`, `Batch`, and default `N`/`P` rows via `--baseline-dir` (`ramulator/results/spec2006/target1.25` and `ramulator/results/spec2026/target1.25`, left untouched) and re-run only the target `ST-BLC` or `AT-BLC` policy under `--pim-scope channel` (`PIM-Only = 709,928` ticks, `Target = 887,410` ticks, `Addr_Overflow_Reqs = 0`).
 
-- **`P = 128` baselines (`ST-BLC N=16, P=128` and `AT-BLC N in [16,128], P=128`)**: Explicitly requested by `docs/Paper_Skeleton_E-BLC.docx` for `1.25x`. Neither meets `100%` QoS on either suite (`96.15%` on `SPEC2006`, `93.94%` on `SPEC2026`).
+- **`P = 128` baselines (`ST-BLC N=16, P=128` and `AT-BLC N in [16,128], P=128`)**: Target-matched `P = 128` baselines at `1.25x`. Neither meets `100%` QoS on either suite (`96.15%` on `SPEC2006`, `93.94%` on `SPEC2026`).
 - **`P = 256` baselines (`ST-BLC N=16, P=256` and `AT-BLC N in [16,128], P=256`)**: Apples-to-apples quota-ceiling comparison alongside `E-BLC` (`P <= 256` escalation). Static `P=256` reaches `100.00%` QoS (`0.908x–0.910x`) by paying `256`-request PIM turns every turn, which costs **-1.87 IPC (-4.11 pp higher slowdown)** vs. `E-BLC Full (warm P<=256 gb02)` on `SPEC2026` (`31.2208` IPC, `31.46%` SD, `100.00%` QoS in [`../decoupled_and_tight_qos/`](../decoupled_and_tight_qos/)).
 
 ## SPEC CPU2006 (`1.25x`, `Target = 887,410`)

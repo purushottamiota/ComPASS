@@ -5,8 +5,8 @@
   "rerun_keys": [
     "atblc"
   ],
-  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2006/target1.25",
-  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/tight_125x_baselines/spec2006/atblc_p256",
+  "baseline_dir": "ramulator/results/spec2006/target1.25",
+  "out_dir": "ramulator/results/eblc/tight_125x_baselines/spec2006/atblc_p256",
   "n_limit": 64,
   "p_limit": 256
 }
