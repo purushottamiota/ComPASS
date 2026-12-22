@@ -707,11 +707,11 @@ def main():
         ("spec2026_1.5",  os.path.join(base_dir, "results", "spec2026", "target1.5"),  True,  "jedec_blp_and_coupled_lending_ablation/s26_1.5"),
         ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True,  "rank_anchor"),
         ("spec2026_2.15", os.path.join(base_dir, "results", "spec2026", "target2.15"), True,  "rank_anchor"),
-        ("spec2026_3.0",  os.path.join(base_dir, "results", "spec2026", "target3.0"),  True,  "jedec_blp_and_coupled_lending_ablation/s26_3.0"),
+        ("spec2026_3.0",  os.path.join(base_dir, "results", "spec2026", "target3.0"),  True,  "eblc_blp/spec2026_3.0_blp_only (6M)"),
     ]
     all_mult_rows = []
     md.append("\n## Extended All-Multiplier BLP Summary (`1.25x–3.00x`, `SPEC2006` & `SPEC2026`)\n")
-    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`): all `20` `BLP+L32` and `BLP+L64` configurations use decoupled `base_N` (`--eblc-decouple-base-n on`; `6` reused identically from `decoupled_and_tight_qos/decoupled_lending/` and `14` freshly run on `HEAD`). The `4` primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while `BLP`-only in the `6` additional multipliers (`jedec_blp_and_coupled_lending_ablation/*`) and all extended rows compare against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
+    md.append("Covers all 5 multipliers across both suites (`blp_only`, `blp_lend32`, `blp_lend64`): all `20` `BLP+L32` and `BLP+L64` configurations use decoupled `base_N` (`--eblc-decouple-base-n on`; `6` reused identically from `decoupled_and_tight_qos/decoupled_lending/` and `14` freshly run on `HEAD`). The `4` primary regimes include dedicated `AT-BLC (rank)` and `protect_actq` anchors, while `BLP`-only in the `5` remaining `2M` multipliers (`jedec_blp_and_coupled_lending_ablation/*`, plus `6M` `eblc_blp/spec2026_3.0_blp_only`) and all extended rows compare against frozen `AT-BLC (ch)`. Unthrottled `eblc_blp` without `eblc_qos` misses tight `1.25x`/`1.50x` deadlines as expected.\n")
     md.append("| Regime | Source | Variant | `AT-BLC(ch) IPC (SD, QoS%)` | `Variant IPC (SD)` | `Delta vs AT(ch) (pp, IPC%, W_p)` | `QoS% (Wrst/Tgt)` | `ModePRA` | `UselessACT` | `HostBLP / PIM_BLP` | `Lent(C/G)` | `Checks` |")
     md.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for rname, frozen_dir, is_s26, src_tag in all_regimes:

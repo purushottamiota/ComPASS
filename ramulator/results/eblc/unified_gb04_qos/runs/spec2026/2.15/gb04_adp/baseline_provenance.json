@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-22T16:33:38.228115",
+  "git_commit": "6c48f51",
+  "pim_scope": "eblc_rank",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2026/target2.15",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/unified_gb04_qos/runs/spec2026/2.15/gb04_adp"
+}

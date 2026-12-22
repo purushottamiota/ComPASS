@@ -1,10 +1,12 @@
 {
-  "timestamp": "2026-12-21T10:47:52.300938",
-  "git_commit": "5b85ec8",
+  "timestamp": "2026-12-22T15:30:55.239071",
+  "git_commit": "6c48f51",
   "pim_scope": "rank",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
   "rerun_keys": [
     "atblc"
   ],
-  "baseline_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/eblc/canonical_709928_5b85ec80/_anchor_s26",
-  "out_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/eblc/canonical_709928_5b85ec80/s26_3.0_atblc_rank"
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2026/target3.0",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/canonical_709928_5b85ec80/s26_3.0_atblc_rank"
 }

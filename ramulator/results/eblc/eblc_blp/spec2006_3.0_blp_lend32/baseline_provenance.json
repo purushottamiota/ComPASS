@@ -1,7 +1,9 @@
 {
-  "timestamp": "2026-12-21T09:25:08.600108",
-  "git_commit": "8d3c28d",
+  "timestamp": "2026-12-22T16:31:23.438922",
+  "git_commit": "6c48f51",
   "pim_scope": "eblc_rank",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
   "rerun_keys": [
     "eblc"
   ],
