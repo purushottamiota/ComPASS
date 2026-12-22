@@ -67,6 +67,7 @@ def read_cfg_clock(cfg_path):
     pim_duty_cycle = 0.83
     pim_streaming = True
     random_seed = 0
+    expected_limit_insts = 2000000
     if os.path.exists(cfg_path):
         with open(cfg_path, 'r') as f:
             for line in f:
@@ -95,6 +96,8 @@ def read_cfg_clock(cfg_path):
                     pim_streaming = (v.lower() in ('on', 'true', '1'))
                 elif k == 'random_seed':
                     random_seed = int(v)
+                elif k == 'expected_limit_insts':
+                    expected_limit_insts = int(v)
     sp = SPEED_SPECS.get(speed, SPEED_SPECS['LPDDR5_6400'])
     og = ORG_SPECS.get(org, ORG_SPECS['LPDDR5_8Gb_x16'])
     tck_ns = sp['tck_ns']
@@ -119,6 +122,7 @@ def read_cfg_clock(cfg_path):
         'pim_duty_cycle': pim_duty_cycle,
         'pim_streaming': pim_streaming,
         'random_seed': random_seed,
+        'expected_limit_insts': expected_limit_insts,
     }
 
 
@@ -1498,8 +1502,25 @@ def main():
     if args.baseline_dir:
         baseline_src_dir = args.baseline_dir if os.path.isabs(args.baseline_dir) else os.path.join(os.path.dirname(os.path.abspath(__file__)), args.baseline_dir)
     rerun_keys_set = set(args.rerun_keys) if args.rerun_keys else {'eblc'}
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    configs_dir = os.path.join(base_dir, 'configs')
+    base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
+    default_clk = read_cfg_clock(base_cfg)
+    base_expected_insts = default_clk.get('expected_limit_insts', 2000000)
+    eff_expected_insts = args.expected_insts
+    if eff_expected_insts is None:
+        if args.suite == 'spec2006' and args.mix == 'low':
+            eff_expected_insts = 8000000
+            print("[MIX-LOW] Setting expected_limit_insts=8,000,000 so low-intensity co-run executes >= 3 PIM jobs.")
+        elif args.target_time is None and args.target_multiplier >= 2.0:
+            eff_expected_insts = 6000000
+            print(f"[LOOSE-TARGET] Setting expected_limit_insts=6,000,000 at {args.target_multiplier:g}x so run executes >= 10 PIM jobs.")
+    expected_insts_in_force = eff_expected_insts if eff_expected_insts is not None else base_expected_insts
+
     if baseline_src_dir is not None:
         base_seed_mismatches = []
+        base_inst_mismatches = []
         checked_seed_evidence = False
         bprov_path = os.path.join(baseline_src_dir, 'baseline_provenance.json')
         if os.path.exists(bprov_path):
@@ -1510,6 +1531,10 @@ def main():
                 prov_seed = int(bprov.get('random_seed', 0))
                 if prov_seed != args.random_seed:
                     base_seed_mismatches.append(f"baseline_provenance.json random_seed={prov_seed}")
+                if 'expected_limit_insts' in bprov:
+                    prov_insts = int(bprov['expected_limit_insts'])
+                    if prov_insts != expected_insts_in_force:
+                        base_inst_mismatches.append(f"baseline_provenance.json expected_limit_insts={prov_insts:,}")
             except Exception as exc:
                 print(f"[WARNING] Could not read baseline_provenance.json in '{baseline_src_dir}': {exc}")
         for bcfg_path in sorted(glob.glob(os.path.join(baseline_src_dir, '_cfgs', '*.cfg'))):
@@ -1520,9 +1545,13 @@ def main():
             if key_part in rerun_keys_set:
                 continue
             checked_seed_evidence = True
-            bcfg_seed = read_cfg_clock(bcfg_path).get('random_seed', 0)
+            bcfg_info = read_cfg_clock(bcfg_path)
+            bcfg_seed = bcfg_info.get('random_seed', 0)
             if bcfg_seed != args.random_seed:
                 base_seed_mismatches.append(f"{bcfg_name}={bcfg_seed}")
+            bcfg_insts = bcfg_info.get('expected_limit_insts', base_expected_insts)
+            if bcfg_insts != expected_insts_in_force:
+                base_inst_mismatches.append(f"{bcfg_name}={bcfg_insts:,}")
         if not checked_seed_evidence and args.random_seed != 0:
             base_seed_mismatches.append("no baseline_provenance.json or _cfgs/*.cfg found (assumed seed=0)")
         if base_seed_mismatches:
@@ -1536,11 +1565,16 @@ def main():
             else:
                 print(f"[ERROR] {msg}")
                 sys.exit(1)
-
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    configs_dir = os.path.join(base_dir, 'configs')
-    base_cfg = os.path.join(configs_dir, 'LPDDR5-PIM.cfg')
-    default_clk = read_cfg_clock(base_cfg)
+        if base_inst_mismatches:
+            msg = (
+                f"Instruction-limit mismatch between current run ({expected_insts_in_force:,}) and --baseline-dir "
+                f"'{baseline_src_dir}' ({', '.join(base_inst_mismatches[:4])}). Re-run baselines at matching expected_limit_insts."
+            )
+            if args.reparse:
+                print(f"[WARNING] {msg}")
+            else:
+                print(f"[ERROR] {msg}")
+                sys.exit(1)
     eff_cpu_tick = args.cpu_tick if args.cpu_tick is not None else default_clk['cpu_tick']
     eff_mem_tick = args.mem_tick if args.mem_tick is not None else default_clk['mem_tick']
     clk_tag = ""
@@ -1770,11 +1804,6 @@ def main():
             'work': pim_work,
             'pim_readq_cap': 1.0,
         })
-
-    eff_expected_insts = args.expected_insts
-    if eff_expected_insts is None and args.suite == 'spec2006' and args.mix == 'low':
-        eff_expected_insts = 8000000
-        print("[MIX-LOW] Setting expected_limit_insts=8,000,000 so low-intensity co-run executes >= 3 PIM jobs.")
 
     # PIM-only reference run with near-idle host trace (or load existing stats under --reparse / --baseline-dir / --reuse-existing)
     pim_only_src_dir = baseline_src_dir if baseline_src_dir else results_dir
@@ -2216,6 +2245,7 @@ def main():
                 "git_commit": git_commit,
                 "pim_scope": args.pim_scope,
                 "random_seed": args.random_seed,
+                "expected_limit_insts": expected_insts_in_force,
                 "rerun_keys": sorted(rerun_keys_set),
                 "baseline_dir": os.path.abspath(baseline_src_dir),
                 "out_dir": os.path.abspath(results_dir),
@@ -2256,7 +2286,7 @@ def main():
     )
     report_lines.append(
         f"  Addr/Balance:  Max addr_overflow_requests={max_overflow} | "
-        f"Host Rank CV={base_rank_cv:.2f}% | Host BG CV={base_bg_cv:.2f}% | Scope={args.pim_scope} | Seed={args.random_seed} | Commit={git_commit}"
+        f"Host Rank CV={base_rank_cv:.2f}% | Host BG CV={base_bg_cv:.2f}% | Scope={args.pim_scope} | Seed={args.random_seed} | InstLim={expected_insts_in_force:,} | Commit={git_commit}"
         + (f" | ReusedBaselines={os.path.relpath(baseline_src_dir, base_dir)} (rerun={','.join(sorted(rerun_keys_set))})" if baseline_src_dir else "")
     )
     report_lines.append("=" * 340)
