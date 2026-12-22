@@ -66,6 +66,7 @@ def read_cfg_clock(cfg_path):
     host_line_bursts = 2
     pim_duty_cycle = 0.83
     pim_streaming = True
+    random_seed = 0
     if os.path.exists(cfg_path):
         with open(cfg_path, 'r') as f:
             for line in f:
@@ -92,6 +93,8 @@ def read_cfg_clock(cfg_path):
                     pim_duty_cycle = max(0.01, min(1.0, float(v)))
                 elif k == 'pim_streaming':
                     pim_streaming = (v.lower() in ('on', 'true', '1'))
+                elif k == 'random_seed':
+                    random_seed = int(v)
     sp = SPEED_SPECS.get(speed, SPEED_SPECS['LPDDR5_6400'])
     og = ORG_SPECS.get(org, ORG_SPECS['LPDDR5_8Gb_x16'])
     tck_ns = sp['tck_ns']
@@ -115,6 +118,7 @@ def read_cfg_clock(cfg_path):
         'host_line_bursts': host_line_bursts,
         'pim_duty_cycle': pim_duty_cycle,
         'pim_streaming': pim_streaming,
+        'random_seed': random_seed,
     }
 
 
@@ -141,7 +145,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_decouple_base_n=None, eblc_blp=None, eblc_qos=None, eblc_qos_warm_start=None, eblc_qos_max_p_mult=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_decouple_base_n=None, eblc_blp=None, eblc_qos=None, eblc_qos_warm_start=None, eblc_qos_max_p_mult=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None, random_seed=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -252,6 +256,10 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         elif protect_actq_banks is not None and (sline.startswith('protect_actq_banks =') or sline.startswith('protect_actq_banks=')):
             new_lines.append(f" protect_actq_banks = {protect_actq_banks}")
             seen.add('protect_actq_banks')
+        elif random_seed is not None and (sline.startswith('random_seed =') or sline.startswith('random_seed=')):
+            if int(random_seed) != 0:
+                new_lines.append(f" random_seed = {int(random_seed)}")
+            seen.add('random_seed')
         else:
             new_lines.append(line)
 
@@ -323,6 +331,8 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" protect_actq_banks = {protect_actq_banks}")
     if expected_limit_insts is not None and 'expected_limit_insts' not in seen:
         new_lines.append(f" expected_limit_insts = {int(expected_limit_insts)}")
+    if random_seed is not None and int(random_seed) != 0 and 'random_seed' not in seen:
+        new_lines.append(f" random_seed = {int(random_seed)}")
 
     with open(out_cfg_path, 'w') as f:
         f.write('\n'.join(new_lines) + '\n')
@@ -1479,6 +1489,7 @@ def main():
     parser.add_argument('--eblc-parity-check', action='store_true', help='Run E-BLC (all flags off) on Mix 0 and verify byte-level parity with AT-BLC')
     parser.add_argument('--mix', choices=['all', 'high', 'medium', 'low'], default='all', help='SPEC2006 host-intensity mix subset (default: all)')
     parser.add_argument('--expected-insts', type=int, default=None, help='Override expected_limit_insts per core (default: 8,000,000 for --mix low, 2,000,000 otherwise)')
+    parser.add_argument('--random-seed', type=int, default=0, help='Random seed for Memory physical page translation (default: 0)')
     parser.add_argument('--workers', type=int, default=1, help='Number of parallel Ramulator worker processes across policies/mixes (default: 1)')
     parser.add_argument('--reparse', action='store_true', help='Regenerate tables/CSVs from existing .stats files in results_dir without running simulations')
     args = parser.parse_args()
@@ -1487,6 +1498,44 @@ def main():
     if args.baseline_dir:
         baseline_src_dir = args.baseline_dir if os.path.isabs(args.baseline_dir) else os.path.join(os.path.dirname(os.path.abspath(__file__)), args.baseline_dir)
     rerun_keys_set = set(args.rerun_keys) if args.rerun_keys else {'eblc'}
+    if baseline_src_dir is not None:
+        base_seed_mismatches = []
+        checked_seed_evidence = False
+        bprov_path = os.path.join(baseline_src_dir, 'baseline_provenance.json')
+        if os.path.exists(bprov_path):
+            try:
+                with open(bprov_path, 'r') as bpf:
+                    bprov = json.load(bpf)
+                checked_seed_evidence = True
+                prov_seed = int(bprov.get('random_seed', 0))
+                if prov_seed != args.random_seed:
+                    base_seed_mismatches.append(f"baseline_provenance.json random_seed={prov_seed}")
+            except Exception as exc:
+                print(f"[WARNING] Could not read baseline_provenance.json in '{baseline_src_dir}': {exc}")
+        for bcfg_path in sorted(glob.glob(os.path.join(baseline_src_dir, '_cfgs', '*.cfg'))):
+            bcfg_name = os.path.basename(bcfg_path)
+            if 'exp_pim_only' in bcfg_name or 'exp_eblc_parity_' in bcfg_name:
+                continue
+            key_part = bcfg_name.split('exp_', 1)[-1][:-4] if 'exp_' in bcfg_name and bcfg_name.endswith('.cfg') else bcfg_name
+            if key_part in rerun_keys_set:
+                continue
+            checked_seed_evidence = True
+            bcfg_seed = read_cfg_clock(bcfg_path).get('random_seed', 0)
+            if bcfg_seed != args.random_seed:
+                base_seed_mismatches.append(f"{bcfg_name}={bcfg_seed}")
+        if not checked_seed_evidence and args.random_seed != 0:
+            base_seed_mismatches.append("no baseline_provenance.json or _cfgs/*.cfg found (assumed seed=0)")
+        if base_seed_mismatches:
+            msg = (
+                f"Seed mismatch between --random-seed={args.random_seed} and --baseline-dir '{baseline_src_dir}' "
+                f"({', '.join(base_seed_mismatches[:4])}). Each seed needs its own Baseline-to-AT-BLC run "
+                f"(only PIM-Only is seed-invariant)."
+            )
+            if args.reparse:
+                print(f"[WARNING] {msg}")
+            else:
+                print(f"[ERROR] {msg}")
+                sys.exit(1)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     configs_dir = os.path.join(base_dir, 'configs')
@@ -1497,15 +1546,16 @@ def main():
     clk_tag = ""
     if (eff_cpu_tick, eff_mem_tick) != (default_clk['cpu_tick'], default_clk['mem_tick']):
         clk_tag = f"_clk{eff_cpu_tick}to{eff_mem_tick}"
+    seed_tag = f"_seed{args.random_seed}" if args.random_seed != 0 else ""
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
     elif args.mix != 'all' and args.suite == 'spec2006':
-        results_dir = os.path.join(base_dir, 'results', args.suite, f'intensity_{args.mix}{clk_tag}')
+        results_dir = os.path.join(base_dir, 'results', args.suite, f'intensity_{args.mix}{clk_tag}{seed_tag}')
     else:
         target_tag = f"target{args.target_time}" if args.target_time is not None else f"target{args.target_multiplier:g}"
         if target_tag == "target3":
             target_tag = "target3.0"
-        results_dir = os.path.join(base_dir, 'results', args.suite, f"{target_tag}{clk_tag}")
+        results_dir = os.path.join(base_dir, 'results', args.suite, f"{target_tag}{clk_tag}{seed_tag}")
     os.makedirs(results_dir, exist_ok=True)
     run_cfgs_dir = os.path.join(results_dir, '_cfgs')
     os.makedirs(run_cfgs_dir, exist_ok=True)
@@ -1758,6 +1808,7 @@ def main():
             cpu_tick=args.cpu_tick,
             mem_tick=args.mem_tick,
             pim_scope=args.pim_scope,
+            random_seed=args.random_seed,
         )
         pim_only_clk = read_cfg_clock(pim_only_cfg)
         print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
@@ -1841,6 +1892,7 @@ def main():
                     eblc_qos_ema_alpha=exp.get('eblc_qos_ema_alpha'),
                     protect_actq_banks=exp.get('protect_actq_banks'),
                     expected_limit_insts=eff_expected_insts,
+                    random_seed=args.random_seed,
                 )
                 written_cfgs.add(cfg_file)
             pending_jobs.append((m_idx, mix_tag, mix_traces, exp, cfg_file, stats_file))
@@ -2077,6 +2129,7 @@ def main():
                         cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=parity_scope,
                         protect_actq_banks=parity_protect,
                         expected_limit_insts=eff_expected_insts,
+                        random_seed=args.random_seed,
                         **p_kwargs,
                     )
                     p_ret = subprocess.run([exec_bin, p_cfg, "--mode=cpu", "--stats", p_stats] + mix_traces,
@@ -2162,6 +2215,7 @@ def main():
                 "timestamp": datetime.now().isoformat(),
                 "git_commit": git_commit,
                 "pim_scope": args.pim_scope,
+                "random_seed": args.random_seed,
                 "rerun_keys": sorted(rerun_keys_set),
                 "baseline_dir": os.path.abspath(baseline_src_dir),
                 "out_dir": os.path.abspath(results_dir),
@@ -2202,7 +2256,7 @@ def main():
     )
     report_lines.append(
         f"  Addr/Balance:  Max addr_overflow_requests={max_overflow} | "
-        f"Host Rank CV={base_rank_cv:.2f}% | Host BG CV={base_bg_cv:.2f}% | Scope={args.pim_scope} | Commit={git_commit}"
+        f"Host Rank CV={base_rank_cv:.2f}% | Host BG CV={base_bg_cv:.2f}% | Scope={args.pim_scope} | Seed={args.random_seed} | Commit={git_commit}"
         + (f" | ReusedBaselines={os.path.relpath(baseline_src_dir, base_dir)} (rerun={','.join(sorted(rerun_keys_set))})" if baseline_src_dir else "")
     )
     report_lines.append("=" * 340)

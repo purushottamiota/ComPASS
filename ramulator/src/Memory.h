@@ -151,7 +151,7 @@ public:
         max_address = spec->channel_width / 8;
 
         for (unsigned int lev = 0; lev < addr_bits.size(); lev++) {
-          addr_bits[lev] = calc_log2(sz[lev]);
+          addr_bits[lev] = (sz[lev] > 0 && (sz[lev] & (sz[lev] - 1))) ? (calc_log2(sz[lev]) + 1) : calc_log2(sz[lev]);
             max_address *= sz[lev];
         }
 
@@ -184,7 +184,10 @@ public:
         }
         if (translation != Translation::None) {
           // Deterministic seed so page assignment is identical across policies and runs
-          srand(0);
+          unsigned int seed = configs.contains("random_seed") ? (unsigned int)stoul(configs["random_seed"]) : 0u;
+          // glibc aliases srand(0) == srand(1); offset non-zero seeds by +1 so --random-seed 1 differs from default seed 0.
+          unsigned int libc_seed = (seed == 0u) ? 0u : ((seed == ~0u) ? 2u : (seed + 1u));
+          srand(libc_seed);
           // construct a list of available pages
           // TODO: this should not assume a 4KB page!
           free_physical_pages_remaining = max_address >> 12;
@@ -401,7 +404,7 @@ public:
             default:
                 assert(false);
         }
-        return (addr == 0);
+        return (addr == 0) && (req.addr_vec[int(T::Level::Row)] < spec->org_entry.count[int(T::Level::Row)]);
     }
 
     // Enqueue one already-formed burst and update the per-core / per-channel stats.

@@ -399,7 +399,7 @@ int main(int argc, const char *argv[])
 
     int trace_start = 3;
     string stats_out;
-    if (strcmp(argv[trace_start], "--stats") == 0) {
+    if (trace_start + 1 < argc && strcmp(argv[trace_start], "--stats") == 0) {
       Stats::statlist.output(argv[trace_start+1]);
       stats_out = argv[trace_start+1];
       trace_start += 2;
@@ -436,12 +436,24 @@ int main(int argc, const char *argv[])
         configs.set("cpu_tick", val);
       } else if (strcmp(flag, "--mem-tick") == 0) {
         configs.set("mem_tick", val);
+      } else if (strcmp(flag, "--pim-scope") == 0) {
+        configs.set("pim_scope", val);
+      } else if (strcmp(flag, "--random-seed") == 0) {
+        configs.set("random_seed", val);
       } else if (strcmp(flag, "--eblc-lending") == 0) {
         configs.set("eblc_lending", val);
+      } else if (strcmp(flag, "--eblc-adaptive-lending") == 0) {
+        configs.set("eblc_adaptive_lending", val);
+      } else if (strcmp(flag, "--eblc-decouple-base-n") == 0) {
+        configs.set("eblc_decouple_base_n", val);
       } else if (strcmp(flag, "--eblc-blp") == 0) {
         configs.set("eblc_blp", val);
       } else if (strcmp(flag, "--eblc-qos") == 0) {
         configs.set("eblc_qos", val);
+      } else if (strcmp(flag, "--eblc-qos-warm-start") == 0) {
+        configs.set("eblc_qos_warm_start", val);
+      } else if (strcmp(flag, "--eblc-qos-max-p-mult") == 0) {
+        configs.set("eblc_qos_max_p_mult", val);
       } else if (strcmp(flag, "--eblc-prea-look") == 0) {
         configs.set("eblc_prea_look", val);
       } else {
@@ -449,6 +461,10 @@ int main(int argc, const char *argv[])
         return -1;
       }
       trace_start += 2;
+    }
+    if (trace_start >= argc) {
+      fprintf(stderr, "Error: No trace files specified.\n");
+      return -1;
     }
     if (!has_mapping) {
       configs.add("mapping", "defaultmapping");

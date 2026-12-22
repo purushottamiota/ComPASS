@@ -55,9 +55,9 @@ void Config::parse(const string& fname)
         } else if (tokens[0] == "mem_tick") {
           mem_tick = atoi(tokens[1].c_str());
         } else if (tokens[0] == "expected_limit_insts") {
-          expected_limit_insts = atoi(tokens[1].c_str());
+          expected_limit_insts = atol(tokens[1].c_str());
         } else if (tokens[0] == "warmup_insts") {
-          warmup_insts = atoi(tokens[1].c_str());
+          warmup_insts = atol(tokens[1].c_str());
         }
     }
     file.close();
