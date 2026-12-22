@@ -1415,6 +1415,13 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
             'ch_rds': m['ch_rds'],
             'ch_wrs': m['ch_wrs'],
             'ch_prea_stalls': m['ch_prea_stalls'],
+            'ch_stall_refresh': m['ch_stall_refresh'],
+            'ch_stall_prea_rpab': m['ch_stall_prea_rpab'],
+            'ch_stall_tras_drain': m['ch_stall_tras_drain'],
+            'ch_stall_qos_blp_gated': m['ch_stall_qos_blp_gated'],
+            'ch_stall_turn_drain': m['ch_stall_turn_drain'],
+            'ch_stall_bank_timing': m['ch_stall_bank_timing'],
+            'ch_stall_idle': m['ch_stall_idle'],
             'ch_bws': m['ch_bws'],
             'ch_host_bws': m['ch_host_bws'],
             'ch_win_host_bws': m['ch_win_host_bws'],
@@ -1986,6 +1993,7 @@ def main():
                 'PIM_Hit_Rate_Pct': f"{r['pim_hit_rate']:.2f}" if k != 'baseline' else "0.00",
                 'PIM_Speedup': f"{r['pim_speedup']:.2f}",
                 'ACT_Commands': r['acts'],
+                'Useless_ACTs': r['useless_acts'],
                 'PIM_ACT_Commands': r['pim_acts'],
                 'PRE_Commands': r['pres'],
                 'PREA_Commands': r['preas'],
@@ -2058,10 +2066,14 @@ def main():
                             except OSError:
                                 pass
                     parity_scope = 'channel' if args.pim_scope == 'eblc_rank' else args.pim_scope
-                    parity_protect = args.protect_actq_banks if (baseline_src_dir is None or 'atblc' in rerun_keys_set) else None
+                    atblc_overridden = (baseline_src_dir is None or 'atblc' in rerun_keys_set)
+                    parity_protect = args.protect_actq_banks if atblc_overridden else None
+                    parity_n_limit = args.n_limit if atblc_overridden else None
+                    parity_p_limit = args.p_limit if atblc_overridden else None
                     create_config(
                         base_cfg, p_cfg, pim=True, policy='E_BLC',
                         pim_work=pim_work, target_time=target_time, blc_lambda=0.01,
+                        n_limit=parity_n_limit, p_limit=parity_p_limit,
                         cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=parity_scope,
                         protect_actq_banks=parity_protect,
                         expected_limit_insts=eff_expected_insts,
