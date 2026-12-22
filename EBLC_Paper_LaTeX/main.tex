@@ -1,0 +1,803 @@
+% ==============================================================================
+% E-BLC: Slack-Aware Adaptive Bandwidth Balancing for Deadline-Guaranteed
+%        Host and PIM Memory Sharing in LPDDR5-PIM
+% Ready for Overleaf (uses standard IEEEtran.cls + TikZ + pgfplots + booktabs)
+% All numerical results are strictly on JESD209-5C LPDDR5-6400 (PIM-Only = 709,928 ticks).
+% ==============================================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{placeins}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcommand{\eblc}{\textsc{E-BLC}}
+\newcommand{\atblc}{\textsc{AT-BLC}}
+\newcommand{\stblc}{\textsc{ST-BLC}}
+\newcommand{\frfcfs}{\textsc{FR-FCFS}}
+\newcommand{\parbs}{\textsc{PAR-BS}}
+
+\begin{document}
+
+\title{E-BLC: Slack-Aware Adaptive Bandwidth Balancing for Deadline-Guaranteed Host and PIM Memory Sharing in LPDDR5-PIM}
+% Alternative titles:
+% - Meeting PIM Deadlines at Minimum Host Cost: Adaptive Turn Control for LPDDR5-PIM Memory Controllers
+% - Slack-Aware Host/PIM Scheduling for Periodic PIM Workloads on LPDDR5-PIM
+
+\author{%
+\IEEEauthorblockN{Purushottam Jha}\IEEEauthorblockA{\footnotesize\textit{IIT Guwahati}\\240101120\\j.purushottam@iitg.ac.in}
+\and
+\IEEEauthorblockN{Ruchir Sharma}\IEEEauthorblockA{\footnotesize\textit{IIT Guwahati}\\240101080\\s.ruchir@iitg.ac.in}
+\and
+\IEEEauthorblockN{Ruchir Sharma}\IEEEauthorblockA{\footnotesize\textit{IIT Guwahati}\\240101081\\ruchir.sharma@iitg.ac.in}
+\and
+\IEEEauthorblockN{Aryan Gupta}\IEEEauthorblockA{\footnotesize\textit{IIT Guwahati}\\240101018\\aryang1018@iitg.ac.in}
+}
+
+\maketitle
+
+% ==============================================================================
+\begin{abstract}
+Processing-in-Memory (PIM) accelerators integrated into mobile and edge LPDDR5 DRAM share memory channels, ranks, and command buses with latency-sensitive host CPU cores. Although the ComPASS protocol eliminates costly host/PIM software mode-switch sequences via multi-bank \texttt{PIM-ACT}, existing turn-based schedulers such as \stblc{} and \atblc{} still incur significant host slowdown and fail tight periodic PIM deadlines. In particular, \atblc{} adapts only the host turn quota $N$ against a rigid $0.90T$ progress rule while fixing the PIM turn quota at $P=64$, causing it to miss $100\%$ of jobs at $1.25\times$ PIM-only target latency on both SPEC~CPU2006 and SPEC~CPU2026 while sacrificing unnecessary host throughput at looser targets.
+
+We present \textbf{\eblc{}} (\emph{Elastic Balancer}), a unified memory controller architecture extending ComPASS along four orthogonal, hardware-light axes: (i)~\emph{slack-aware QoS and adaptive $P$ pacing} (\texttt{eblc\_qos}) driven by a lightweight EMA+cumulative service-rate predictor with hysteresis, warm-start carry-over, and row-aligned escalation up to $P\le 256$; (ii)~\emph{cross-rank bank-level parallelism (BLP) bypass} (\texttt{eblc\_blp}) with \texttt{actq} bank protection; (iii)~\emph{PREA lookahead} (\texttt{eblc\_prea\_look}) combining $O(1)$ pending-work bitmaps, bounded host open-hit vetoes, and pre-PREA $t_{\mathrm{RAS}}$ draining guarded by \texttt{qos\_at\_risk}; and (iv)~\emph{demand-driven row-hit lending with decoupled $\mathrm{base\_N}$ accounting} (\texttt{eblc\_lending}, \texttt{eblc\_decouple\_base\_n}, \texttt{eblc\_adaptive\_lending}). Evaluated in a JESD209-5C LPDDR5-6400 cycle-accurate simulator ($\mathrm{PIM\text{-}Only}=709{,}928$ ticks) against channel-scope baselines and a rank-scope \atblc{} control, a single unified \eblc{} configuration (\texttt{gb04}, \texttt{warm=on}, $P\le 256$) achieves \textbf{100.00\% job and channel QoS (595/595 jobs)} across \emph{all 40} combinations of two benchmark suites (SPEC~CPU2006, SPEC~CPU2026), five SLA multipliers ($1.25\times$--$3.00\times$), and four lending modes (\texttt{off}, \texttt{s32}, \texttt{s64}, \texttt{adaptive}), with zero useless activates, zero address overflows, and \textbf{693\,bits (86.6\,B) per channel} of incremental state ($<0.35$\,KB across 4 channels; 983\,bits/ch including shared rank mode/row timers).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Processing-in-Memory, LPDDR5-PIM, Memory Scheduling, Quality of Service, Bandwidth Balancing, Bank-Level Parallelism, PREA Overhead
+\end{IEEEkeywords}
+
+% ==============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Processing-in-Memory (PIM) mitigates off-chip data movement bottlenecks for memory-bound AI and analytics kernels by executing arithmetic near DRAM banks~\cite{devaux2019upmem,he2020newton,lee2021hbm2pim,compass2025}. In mobile and client platforms equipped with LPDDR5-PIM, periodic PIM tasks (e.g., GEMV and elementwise layers) must co-execute alongside multi-core host CPU workloads over the same LPDDR5 channels, ranks, and shared command/data buses. Every transition between host and PIM execution requires a rank-wide or channel-wide all-bank precharge (\texttt{PREA}) followed by multi-bank \texttt{PIM-ACT} or normal host activation, turning scheduling policy into a first-order determinant of both PIM deadline compliance and host CPU slowdown.
+
+ComPASS~\cite{compass2025} recently introduced a compatible PIM protocol using \texttt{PIM-ACT} alongside two turn-based memory controllers: a static balancer (\stblc{}) with fixed $(N,P)$ turn quotas and an adaptive balancer (\atblc{}) that updates the host quota $N$ once per refresh interval ($t_{\mathrm{REFI}}$) to track $0.90T$ of the target completion time $T$. While \atblc{} substantially improves PIM QoS compliance over \frfcfs{}, \parbs{}, and \stblc{} at nominal targets ($2.15\times$ PIM-only), our rigorous fixed-schedule evaluation on JESD209-5C LPDDR5-6400 timings uncovers four fundamental limitations:
+\begin{enumerate}
+    \item \textbf{Slipping vs.\ fixed release schedules:} Measuring per-job duration from a delayed start hides cascading lateness across periodic jobs. Under the true fixed arrival schedule $s_j = s_0 + j\cdot \text{period}$, baselines accumulate massive deadline misses and unfinished expired jobs.
+    \item \textbf{Fixed PIM turn quota ($P=64$) hits a QoS wall at $1.25\times$:} Even when \atblc{} pins host quota at $N_{\min}=16$, holding $P=64$ incurs $276{,}866$--$389{,}258$ mode-switch \texttt{PREA}s and misses \textbf{100\%} of jobs at $1.25\times$ ($1.197\times$--$1.268\times$ worst-job ratio).
+    \item \textbf{Unaware slack margin and blocked parallelism:} Tracking a fixed $0.90T$ target leaves unused headroom on the table at $1.50\times$--$3.00\times$, while strict channel-wide turn isolation idles non-PIM ranks and discards zero-cost open-row hits during $t_{\mathrm{RAS}}$ pre-\texttt{PREA} windows.
+    \item \textbf{Closed-loop cancellation of row-hit lending:} Naively extending host turns with extra row-hit bursts depresses effective PIM progress rate, causing \atblc{}'s next $t_{\mathrm{REFI}}$ epoch to reduce $\mathrm{base\_N}$ and cancel the throughput gain (or regress QoS when coupled with unthrottled BLP).
+\end{enumerate}
+
+\textbf{Contributions.} This paper presents \eblc{} (\emph{Elastic Balancer}), a modular, hardware-light controller built strictly atop ComPASS's turn-based core with bit-for-bit fallback parity when disabled. Specifically:
+\begin{itemize}
+    \item We formulate deadline-anchored, hardware-simple \textbf{slack estimation} combining an EMA service-rate filter with cumulative progress against the fixed release schedule, plus hysteresis-latched, row-aligned \textbf{adaptive $P$ pacing} ($P \in \{64, 128, 256\}$) and cross-job warm-start carry-over (\S\ref{sec:design_deadline}--\ref{sec:design_p}).
+    \item We integrate \textbf{cross-rank BLP bypass} with \texttt{actq} bank protection (eliminating $100\%$ of useless activates), \textbf{$O(1)$ bitmap-driven PREA lookahead} strictly overridden by \texttt{qos\_at\_risk}, and \textbf{demand-driven row-hit lending with decoupled $\mathrm{base\_N}$ and adaptive epoch caps} $\{0,32,64\}$ (\S\ref{sec:design_blp}--\ref{sec:design_lending}).
+    \item We evaluate \eblc{} under JESD209-5C LPDDR5-6400 timings ($\mathrm{PIM\text{-}Only}=709{,}928$ ticks) across SPEC~CPU2006 (16 traces) and SPEC~CPU2026 (26 rate benchmarks, 2 mixes), separating \textbf{channel-scope baselines} from a \textbf{rank-scope \atblc{} control} to prove policy gains independently of scope changes (\S\ref{sec:method}--\ref{sec:results}).
+    \item We demonstrate that a \textbf{single unified configuration (\texttt{gb04}, \texttt{warm=on}, $P\le 256$)} achieves \textbf{100.00\% job and channel QoS (595/595 jobs)} across all 40 suite$\times$target$\times$lending cells ($1.25\times$--$3.00\times$) with \textbf{693\,bits/ch} of incremental state (\textbf{983\,bits/ch} including shared rank mode/row timers) (\S\ref{sec:results}).
+\end{itemize}
+
+% ==============================================================================
+\section{Background}
+\label{sec:background}
+
+\subsection{LPDDR5-PIM and Host/PIM Mode Switching}
+Modern LPDDR5-6400 DRAM operates at $6400$\,Mb/s/pin with dual-clock WCK:CK ($3200$\,MHz WCK, $t_{\mathrm{CK,sim}}=0.3125$\,ns, $800$\,MHz CK), 16-bit channels ($12.8$\,GB/s/ch, $51.2$\,GB/s across 4 channels), BL16 ($32$\,B per burst), and $2$\,KB rows ($64$ bursts/row). Unlike standard DRAM accesses, PIM operations broadcast across multiple banks simultaneously. Switching a rank or channel between host mode and PIM mode requires: (i)~draining in-flight requests, (ii)~issuing an all-bank precharge (\texttt{PREA}, $n_{\mathrm{RPab}}=68$ WCK ticks $=21.25$\,ns), and (iii)~activating the target PIM row via \texttt{PIM-ACT} ($n_{\mathrm{RCD}}+4=64$ WCK ticks $=20.0$\,ns) or normal host \texttt{ACT} ($60$ ticks). Furthermore, sequential PIM streams trigger a row-boundary \texttt{PREA} (\texttt{RowPRA}) whenever advancing beyond a 64-column row.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.85cm and 0.7cm,
+    box/.style={draw, rounded corners=2pt, minimum height=0.8cm, align=center, font=\footnotesize, fill=blue!5},
+    ctrl/.style={draw, rounded corners=2pt, minimum height=1.05cm, align=center, font=\footnotesize, fill=orange!10},
+    dram/.style={draw, rounded corners=2pt, minimum height=0.85cm, align=center, font=\footnotesize, fill=green!8},
+    arr/.style={-{Stealth[length=4pt]}, thick}
+]
+\node[box, minimum width=2.7cm] (cpu) {16 OOO CPU Cores\\(SPEC 2006 / 2026)};
+\node[box, right=0.85cm of cpu, minimum width=2.5cm] (pimgen) {PIM Request Gen.\\(32-entry Macro, 4\,KB)};
+\node[ctrl, below=0.75cm of $(cpu.south)!0.5!(pimgen.south)$, minimum width=6.4cm] (mc) {Memory Controller (per Channel)\\Host \texttt{readq}/\texttt{writeq} (64) $\;\vert\;$ Dedicated \texttt{pim\_q} (2)\\Scheduler: \frfcfs{} / \parbs{} / \stblc{} / \atblc{} / \textbf{\eblc{}}};
+\node[dram, below=0.85cm of mc, minimum width=2.7cm, xshift=-1.65cm] (r0) {Rank 0 (16 Banks)\\Host / PIM Mode};
+\node[dram, below=0.85cm of mc, minimum width=2.7cm, xshift=1.65cm] (r1) {Rank 1 (16 Banks)\\Host / PIM Mode};
+
+\draw[arr, <->] (cpu.south) -- (cpu.south |- mc.north);
+\draw[arr, ->] (pimgen.south) -- (pimgen.south |- mc.north);
+\draw[arr, <->] (mc.south -| r0.north) -- (r0.north) node[midway, left=4pt, font=\scriptsize] {\texttt{PREA}/\texttt{PIM-ACT}};
+\draw[arr, <->] (mc.south -| r1.north) -- (r1.north) node[midway, right=4pt, font=\scriptsize] {CS1 / Rank BLP};
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 1
+\caption{System diagram showing 16 host CPU cores, periodic PIM request generator, per-channel memory controller queues, and dual-rank LPDDR5-6400 channels with host/PIM mode switching.}
+\label{fig:system}
+\end{figure}
+
+\subsection{ComPASS, ST-BLC, and AT-BLC}
+ComPASS~\cite{compass2025} replaces software-visible mode-switch sequences with a compatible \texttt{PIM-ACT} command and separates PIM requests into a dedicated 2-entry queue (\texttt{pim\_q}) alongside 64-entry host \texttt{readq}/\texttt{writeq}.
+\begin{itemize}
+    \item \textbf{\stblc{}} alternates turns between host and PIM using fixed symmetric $32$\,B burst quotas ($N=64, P=64$), keeping 64\,B cache-line pairs intact across \texttt{draining\_host}.
+    \item \textbf{\atblc{}} fixes $P=64$ and adjusts $N \in [N_{\min}, N_{\max}] = [16, 128]$ once per $t_{\mathrm{REFI}}$ refresh epoch ($12{,}480$ ticks $=3.9\,\mu$s) by comparing issued PIM rate against an expected rate targeting $T_{\mathrm{eff}} = 0.90T$:
+    \begin{equation}
+        \delta = \frac{W_{\mathrm{issued}} / \Delta t_{\mathrm{job}} - W_{\mathrm{total}} / (0.90T)}{W_{\mathrm{total}} / (0.90T)}.
+        \label{eq:atblc_delta}
+    \end{equation}
+    If $\delta > \lambda$ ($\lambda=0.01$) and $\mathrm{host\_util}>0.50$, $N$ increases by $d=8$; if $\delta < -\lambda$, $N$ decreases by $d=8$.
+\end{itemize}
+ComPASS specifies channel-wide mode transitions (\texttt{pim\_scope=channel}), so baseline policies operate strictly at channel scope in our evaluation.
+
+% ==============================================================================
+\section{Motivation}
+\label{sec:motivation}
+
+\subsection{Fixed Release Schedule vs.\ Slipping Release}
+In periodic PIM serving (duty cycle $0.83$, period $= T/0.83$), evaluating job $j$'s deadline relative to its \emph{actual} start time $s_j^{\mathrm{actual}} = \max(s_{j-1}^{\mathrm{sched}} + \text{period},\; e_{j-1})$ masks cascading tardiness: once one job runs late, every subsequent release slips and the accumulated queueing delay goes uncounted. Measuring strictly against the \textbf{fixed periodic schedule} $s_j^{\mathrm{sched}} = s_0 + j\cdot \text{period}$ and counting unfinished expired jobs as misses exposes severe QoS failures under non-adaptive schedulers (e.g., at $1.25\times$ on SPEC~CPU2006, \frfcfs{} worst-job ratio reaches $8.178\times$, \parbs{} reaches $9.405\times$, and \stblc{} reaches $7.959\times$, with $0.00\%$ QoS compliance).
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+% Fixed axis
+\draw[->, thick] (0,2.05) -- (8.3,2.05) node[right] {$t$};
+\node[left, font=\footnotesize\bfseries] at (0,2.05) {Fixed};
+\foreach \x/\lbl in {0.4/$s_0$, 2.8/$s_1$, 5.2/$s_2$, 7.6/$s_3$} {
+    \draw[thick] (\x,1.93) -- (\x,2.17);
+    \node[above=2pt] at (\x,2.17) {\lbl};
+}
+\fill[blue!35, draw=blue!70] (0.4,1.35) rectangle (3.5,1.72);
+\node at (1.95,1.535) {Job 0 (overrun)};
+\draw[dashed, red, thick] (2.4,1.25) -- (2.4,2.62) node[above, text=red] {$s_0{+}T$};
+\fill[red!30, draw=red!70] (3.5,1.35) rectangle (5.9,1.72);
+\node at (4.7,1.535) {Job 1 (late)};
+\draw[dashed, red, thick] (4.8,1.25) -- (4.8,2.62) node[above, text=red] {$s_1{+}T$};
+
+% Hidden slip callout cleanly between the two rows
+\draw[dotted, orange!80!black, semithick] (2.8,1.93) -- (2.8,0.88);
+\draw[dotted, orange!80!black, semithick] (3.5,1.35) -- (3.5,0.88);
+\draw[<->, thick, orange!80!black] (2.8,0.96) -- (3.5,0.96) node[midway, below=1pt, fill=white, inner sep=1pt] {hidden slip};
+
+% Slipping measurement
+\draw[->, thick] (0,0.05) -- (8.3,0.05) node[right] {$t$};
+\node[left, font=\footnotesize\bfseries] at (0,0.05) {Slipped};
+\fill[gray!30, draw=gray!70] (3.5,-0.52) rectangle (5.9,-0.15);
+\node at (4.7,-0.335) {Measured dur (hides slip)};
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 2
+\caption{Fixed periodic release schedule vs.\ slipping release accounting. \eblc{} anchors elapsed time in its slack predictor directly to $s_j^{\mathrm{sched}}$ so prior overruns tighten remaining slack immediately.}
+\label{fig:release_timeline}
+\end{figure}
+
+\subsection{AT-BLC Limit with Fixed \texorpdfstring{$P = 64$}{P = 64}}
+Under JESD209-5C LPDDR5-6400 timings, standalone \texttt{PIM-Only} completes in $709{,}928$ ticks ($0.2219$\,ms). At the tight $1.25\times$ SLA ($T=887{,}410$ ticks, $66.4\%$ effective PIM duty), \atblc{} pins host quota at $N_{\min}=16$, yet its rigid $P=64$ cap forces a mode-switch \texttt{PREA} after every single 64-column PIM row. This generates $389{,}258$ mode \texttt{PREA}s on SPEC~CPU2006 ($276{,}866$ on SPEC~CPU2026) and stalls PIM at $1.182\times$--$1.165\times$ steady ($1.197\times$--$1.268\times$ worst), missing \textbf{100.00\%} of jobs on both suites. By contrast, spanning two rows per turn (\stblc{} $N{=}16, P{=}128$ in the 2D sweep, Fig.~\ref{fig:np_pareto}) reaches $885{,}079$ ticks on SPEC~CPU2006 ($0.997\times$ of $1.25\times$) and $896{,}726$ ticks on SPEC~CPU2026 ($1.010\times$), proving that dynamic $P$ escalation is required to meet $1.25\times$ without sacrificing looser-target host throughput.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=4.5cm,
+    xlabel={Worst PIM Job / $T$ (S06 $2.15\times$)},
+    ylabel={Host Slowdown (\%)},
+    xmin=0.45, xmax=1.50, ymin=25, ymax=56,
+    legend style={at={(0.5,1.06)}, anchor=south, legend columns=3, font=\tiny},
+    ymajorgrids=true, xmajorgrids=true, grid style=dashed
+]
+\addplot[only marks, mark=*, mark size=2pt, color=orange!85!black] coordinates {
+    (1.019,53.20)(0.695,44.86)(0.828,39.35)(1.173,38.31)(0.653,48.31)(0.749,44.93)
+    (0.977,41.30)(1.192,40.64)(0.580,45.93)(0.649,42.16)(0.810,40.39)(0.974,37.75)(1.137,37.67)
+};
+\addplot[only marks, mark=square*, mark size=2.3pt, color=blue!70] coordinates {
+    (1.023,52.52)(0.910,40.93)(0.912,43.14)(0.913,39.49)
+};
+\addplot[only marks, mark=triangle*, mark size=2.8pt, color=gray!70!black] coordinates {
+    (1.355,39.65)(1.250,50.31)
+};
+\addplot[only marks, mark=star, mark size=3.4pt, thick, color=green!60!black] coordinates {
+    (0.932,34.49)
+};
+\draw[dashed, red, semithick] (axis cs:1.0,25) -- (axis cs:1.0,56) node[pos=0.92, left, font=\tiny, text=red] {QoS=$T$};
+\node[font=\tiny, anchor=north west] at (axis cs:0.57,49.5) {\stblc{} 16:128};
+\legend{\stblc{} {$(N{,}P)$},\atblc{} ($P{\le}128$),\frfcfs{}/\parbs{},\eblc{} \texttt{gb04\_adp}}
+\end{axis}
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 3
+\caption{Host slowdown (\%) vs.\ worst PIM job/$T$ on SPEC~CPU2006 ($2.15\times$, JESD209-5C 2D sweep; points with $\mathrm{Wrst}/T > 1.5$ omitted for clarity). \eblc{} \texttt{gb04\_adp} achieves the Pareto-dominant frontier inside $\mathrm{Wrst}/T \le 1.0$.}
+\label{fig:np_pareto}
+\end{figure}
+
+\subsection{Effect of Slack on Mode-Switch Overhead (ST-BLC vs.\ AT-BLC at \texorpdfstring{$3.0\times$}{3.0x})}
+At looser targets such as $3.0\times$ ($T=2{,}129{,}784$ ticks), \stblc{} ($N=64,P=64$) already achieves $100.00\%$ QoS with lower host slowdown than \atblc{} on SPEC~CPU2006 ($31.37\%$ vs.\ $32.10\%$, $56{,}169$ vs.\ $58{,}175$ mode \texttt{PREA}s). Because \atblc{} artificially enforces $0.90T$ rather than tracking true deadline slack, it finishes early at $0.906\times$--$0.914\times$ and leaves recoverable host throughput unused.
+
+\subsection{Row-Hit Lending Cancelled by the AT-BLC Control Loop}
+Naively granting extra host bursts for ready open-row hits at the end of a host turn works locally, but under \atblc{}'s closed loop, those lent bursts slow PIM progress during the $t_{\mathrm{REFI}}$ epoch. At the next epoch boundary, $\delta$ drops, causing \atblc{} to lower $\mathrm{base\_N}$ proportionally (Fig.~\ref{fig:base_n_timeline}: on S06 $2.15\times$ \texttt{ch0}, mean $\mathrm{base\_N}$ falls from $46.52$ under \atblc{} to $39.14$ under coupled \texttt{s32}, recovering to $39.59$ with decoupled $\mathrm{base\_N}$). Furthermore, combining unthrottled lending or BLP bypasses with tight $1.50\times$ targets degrades QoS dramatically (e.g., decoupled \texttt{BLP+Lend32} without \texttt{eblc\_qos} drops to $0.00\%$ QoS / $1.033\times$ worst on SPEC~CPU2006 $1.50\times$, and $45.00\%$ / $1.022\times$ on SPEC~CPU2026 $1.50\times$).
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=4.1cm,
+    xlabel={Cycle ($\times 10^6$, S06 $2.15\times$ \texttt{ch0})},
+    ylabel={\texttt{base\_N} (bursts)},
+    ymin=10, ymax=82,
+    legend style={at={(0.5,1.06)}, anchor=south, legend columns=3, font=\tiny},
+    ymajorgrids=true, grid style=dashed
+]
+\addplot[thick, color=blue!70] coordinates {
+    (0.58,56)(1.18,64)(1.78,40)(2.86,32)(3.46,72)(4.53,32)(5.13,40)(6.22,40)(6.82,32)
+    (7.42,32)(8.50,72)(9.10,72)(10.16,16)(10.76,16)(11.84,32)(12.44,40)(13.53,48)(14.13,64)(14.73,56)
+};
+\addplot[thick, dashed, color=red!75!black] coordinates {
+    (0.58,56)(1.18,32)(1.78,24)(2.86,48)(3.46,40)(4.52,48)(5.12,40)(6.17,32)(6.77,32)
+    (7.37,40)(8.44,40)(9.03,40)(10.10,40)(10.70,56)(11.78,32)(12.38,40)(12.97,40)(14.04,40)(14.64,32)
+};
+\addplot[thick, densely dotted, color=green!55!black] coordinates {
+    (0.58,56)(1.18,40)(1.78,40)(2.83,48)(3.43,40)(4.50,48)(5.09,40)(6.16,40)(6.76,40)
+    (7.36,40)(8.41,40)(9.01,32)(10.09,48)(10.69,40)(11.75,32)(12.35,40)(12.95,40)(14.01,48)(14.61,48)
+};
+\legend{\atblc{} ($\mu{=}46.5$),Coupled \texttt{s32} ($\mu{=}39.1$),Decoupled \texttt{s32} ($\mu{=}39.6$)}
+\end{axis}
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 4
+\caption{Sampled \texttt{base\_N}$(t)$ trajectory on SPEC~CPU2006 ($2.15\times$, \texttt{ch0}), illustrating closed-loop pullback under naive coupled lending vs.\ decoupled $\mathrm{base\_N}$ tracking.}
+\label{fig:base_n_timeline}
+\end{figure}
+
+% ==============================================================================
+\section{Proposed Design (\eblc{})}
+\label{sec:design}
+
+\subsection{Overview}
+\label{sec:design_overview}
+\eblc{} preserves ComPASS's separated 2-entry \texttt{pim\_q} and 64-entry host queues inside a unified BLC controller core. All extensions are gated by independent configuration flags (\texttt{eblc\_qos}, \texttt{eblc\_blp}, \texttt{eblc\_prea\_look}, \texttt{eblc\_lending}, \texttt{eblc\_decouple\_base\_n}, \texttt{eblc\_adaptive\_lending}); when all flags are \texttt{off}, \eblc{} matches \atblc{} \emph{bit-for-bit} across all 16 core cycle counts and 4-channel timelines.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.4cm and 0.45cm,
+    blk/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=0.85cm, fill=blue!6},
+    hi/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=0.85cm, fill=orange!12},
+    arr/.style={-{Stealth[length=3.5pt]}, thick}
+]
+\node[hi, minimum width=2.4cm] (slack) {Slack Estimator\\EMA ($\alpha{=}0.25$) + Cum.\\$s_j^{\mathrm{sched}}$-anchored};
+\node[blk, right=0.55cm of slack, minimum width=2.2cm] (pctrl) {Adaptive $P$ Selector\\$64 \to 128 \to 256$\\Hysteresis + Warm};
+\node[blk, below=0.5cm of slack, minimum width=2.4cm] (nctrl) {Host $N$ Controller\\Hysteresis Tiers +\\Hold Deadband};
+\node[blk, below=0.5cm of pctrl, minimum width=2.2cm] (lend) {Row-Hit Lending\\Decoupled $\mathrm{base\_N}$\\Cap $\{0,32,64\}$};
+\node[hi, right=0.55cm of pctrl, minimum width=1.95cm] (blp) {Rank BLP\\Bypass +\\\texttt{actq} Guard};
+\node[hi, below=0.5cm of blp, minimum width=1.95cm] (prea) {PREA Lookahead\\$O(1)$ Bitmaps +\\Veto / $t_{\mathrm{RAS}}$ Drain};
+
+\draw[arr] (slack) -- (pctrl);
+\draw[arr] (slack) -- (nctrl);
+\draw[arr] (slack.south east) -- (lend.north west);
+\draw[arr] (nctrl) -- (lend);
+\draw[arr] (pctrl) -- (blp);
+\draw[arr] (slack.north) -- ++(0,0.38) -| node[pos=0.25, above=1pt, font=\tiny, fill=white, inner sep=1pt] {\texttt{qos\_at\_risk}} (blp.north);
+\draw[arr] (blp) -- (prea);
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 5
+\caption{\eblc{} block diagram integrating slack estimation, adaptive $P$ pacing, host $N$ control, decoupled lending, cross-rank BLP bypass, and PREA lookahead.}
+\label{fig:eblc_block}
+\end{figure}
+
+\subsection{Deadline Model and Slack Estimation}
+\label{sec:design_deadline}
+At every $t_{\mathrm{REFI}}$ epoch ($12{,}480$ ticks), \eblc{} computes remaining PIM work $W_{\mathrm{rem}} = W_{\mathrm{total}} - W_{\mathrm{issued}}$ and epoch delta $\Delta W = W_{\mathrm{issued}} - W_{\mathrm{issued}}^{\mathrm{prev}}$ over $\Delta t_{\mathrm{epoch}}$. Elapsed time is anchored to the \textbf{fixed periodic schedule} $s_j^{\mathrm{sched}}$:
+\begin{equation}
+    t_{\mathrm{elap}} = \max\!\left(1,\; \mathrm{clk} - s_j^{\mathrm{sched}}\right).
+\end{equation}
+A hardware-friendly exponential moving average (EMA, default $\alpha = 0.25 = 2^{-2}$ shift-add) tracks the recent service rate $r_{\mathrm{ema}}$ from $r_{\mathrm{inst}} = \Delta W / \Delta t_{\mathrm{epoch}}$, blended $50/50$ with the cumulative rate $r_{\mathrm{cum}} = W_{\mathrm{issued}} / t_{\mathrm{elap}}$:
+\begin{align}
+    r_{\mathrm{eff}} &= 0.5\,r_{\mathrm{ema}} + 0.5\,r_{\mathrm{cum}}, \\
+    \hat{t}_{\mathrm{comp}} &= t_{\mathrm{elap}} + \frac{W_{\mathrm{rem}}}{r_{\mathrm{eff}}}, \qquad
+    \mathrm{sr} = \frac{T - \hat{t}_{\mathrm{comp}}}{T}.
+    \label{eq:slack}
+\end{align}
+\eblc{} also records the single-epoch trend $\Delta \mathrm{sr} = \mathrm{sr}_k - \mathrm{sr}_{k-1}$ to damp quota oscillation without multi-epoch history buffers.
+
+\subsection{Slack-Based PIM Pacing Control}
+\label{sec:design_p}
+Instead of \atblc{}'s fixed $0.90T$ comparison, \eblc{} classifies $\mathrm{sr}$ into three hysteresis tiers parameterized by $(\tau_{\mathrm{low}}, \tau_{\mathrm{rec}}, \tau_{\mathrm{exit}}, \tau_{\mathrm{high}})$ with enforced monotonic ordering $\tau_{\mathrm{low}} < \tau_{\mathrm{rec}} \le \tau_{\mathrm{exit}} \le \tau_{\mathrm{high}}$:
+\begin{itemize}
+    \item \textbf{Tier $+1$ (Large slack, $\mathrm{sr} \ge \tau_{\mathrm{high}}$, exits below $\tau_{\mathrm{exit}}$):} Raises $N_{\mathrm{limit}}$ by $+d$ when $\mathrm{host\_util} > 0.50$ and $\Delta\mathrm{sr} \ge -0.004$; trims by $-d$ if $\Delta\mathrm{sr} < -0.020$.
+    \item \textbf{Tier $0$ (Hold deadband, $[\tau_{\mathrm{rec}}, \tau_{\mathrm{high}})$):} Holds $N_{\mathrm{limit}}$ steady, decrementing by $-d$ only when $\mathrm{sr} < \tau_{\mathrm{rec}}$ or $\Delta\mathrm{sr} < -0.015$.
+    \item \textbf{Tier $-1$ (\texttt{qos\_at\_risk}, enters at $\mathrm{sr} \le \tau_{\mathrm{low}}$, exits at $\mathrm{sr} \ge \tau_{\mathrm{rec}}$):} Immediately halves $N_{\mathrm{limit}}$ ($\max(N_{\min}, \min(\lfloor N/2 \rfloor, N-2d))$), steps down by $2d$ per epoch, clamps effective host turn quota to $N_{\min}$, blocks opportunistic lending, and suppresses host BLP bypasses during PIM turns.
+\end{itemize}
+Shifting Profile~B ($\tau = (0.00, 0.03, 0.04, 0.06)$) by a guard band $m=+0.04$ yields our unified \textbf{\texttt{gb04}} thresholds: $\mathbf{(0.04,\; 0.07,\; 0.08,\; 0.10)}$. To prevent mid-turn \texttt{qos\_at\_risk} transitions from inflating $\mathrm{host\_util} > 1.0$, turn-end budget updates preserve $\max(\mathrm{base\_budget}, \max(0, \mathrm{consecutive\_host} - \mathrm{turn\_lent\_consumed}))$.
+
+\subsection{Adaptive \texorpdfstring{$P$}{P} Selection}
+To overcome the $P=64$ mode-switch ceiling at $1.25\times$ without incurring row-slicing penalties, \eblc{} latches a row-aligned \texttt{turn\_P\_limit} at the start of each PIM turn (multiples of $P=64$, capped at $256$). Under \texttt{qos\_at\_risk} with $N_{\mathrm{limit}} \le N_{\min}$ and $\mathrm{sr} < \tau_P$ ($\tau_P = -0.005$ when $P_{\max}=256$, $-0.02$ when $P_{\max}=128$):
+\begin{itemize}
+    \item \textbf{Hysteresis latch (\texttt{qos\_p\_boost\_active}):} Escalates $64 \to 128$ (or $4\times \to 256$ when $\mathrm{sr} < -0.02$) and \emph{holds} the boosted quota until \texttt{!qos\_at\_risk} ($\mathrm{sr} \ge \tau_{\mathrm{rec}}$), eliminating $64\leftrightarrow 128$ chattering.
+    \item \textbf{Cross-job warm-start (\texttt{eblc\_qos\_warm\_start}):} Records \texttt{prev\_job\_p\_boosted} and \texttt{prev\_job\_boost\_mult}; when the next periodic job arrives, it initializes \texttt{qos\_at\_risk=true} and the prior boost multiplier immediately, allowing Epoch-1 reaction ($\mathrm{min\_epochs}=1$).
+\end{itemize}
+
+\subsection{Cross-Rank BLP Bypass and \texttt{actq} Protection (\texttt{eblc\_blp})}
+\label{sec:design_blp}
+Under rank-scoped mode tracking (\texttt{pim\_scope=eblc\_rank}, independent \texttt{CS0}/\texttt{CS1} \texttt{PREA} domains), \eblc{} allows ready same-mode commands on \emph{non-PIM} ranks to execute during idle PIM-turn stalls without issuing a mode-switch \texttt{PREA} or breaking the active turn, and reciprocally permits safe PIM row hits on non-conflicting ranks during host-turn stalls (strictly gated off during \texttt{qos\_at\_risk} for host bypasses). Crucially, \texttt{protect\_actq\_banks} skips row-miss candidates targeting any bank with an in-flight request in \texttt{actq}, reducing \texttt{Useless\_ACTs} to \textbf{exactly zero} on every BLP-enabled \eblc{} run. To separate scope effects from policy gains, our evaluation always reports a rank-scoped \atblc{} control (\S\ref{sec:method}).
+
+\subsection{PREA Lookahead (\texttt{eblc\_prea\_look})}
+\label{sec:design_prea}
+\eblc{} maintains $O(1)$ per-rank/per-bank pending-work bitmaps and reference counts updated on enqueue, \texttt{actq} promotion, and dequeue: \texttt{prea\_host\_bank\_bmp[R]} ($32$\,b), \texttt{prea\_host\_bg\_bmp[R]} ($8$\,b), \texttt{prea\_host\_\{rd,wr,actq\}\_cnt[R]} ($42$\,b), \texttt{prea\_host\_bank\_cnt[R][B]} ($256$\,b), and \texttt{prea\_rank\_last\_host\_act\_clk[R]} ($16$\,b). Two lightweight mechanisms are active by default (with sibling-deferral, cooling, and early-yield hooks exposed as ablation knobs, defaulted off):
+\begin{enumerate}
+    \item \textbf{Bounded Host$\to$PIM Open-Hit Veto:} When \texttt{!qos\_at\_risk}, up to \texttt{prea\_look\_max\_pim\_veto=2} ready open-row host read hits on the target PIM rank drain before issuing mode-switch \texttt{PREA}.
+    \item \textbf{Zero-Cost Pre-\texttt{PREA} $t_{\mathrm{RAS}}$ Drain:} While a prior host \texttt{ACT} holds \texttt{PREA} back until $\mathrm{last\_act}+n_{\mathrm{RAS}}$ ($136$ ticks under JESD209-5C), ready host read hits satisfying $\mathrm{clk}+n_{\mathrm{RTP}}\le \mathrm{ras\_done}$ drain inside the mandatory window. Guarded strictly by \texttt{!(enable\_qos \&\& qos\_at\_risk)} so deadline recovery always takes precedence over overlap.
+\end{enumerate}
+
+\subsection{Row-Hit Lending with Decoupled \texorpdfstring{$\mathrm{base\_N}$}{base\_N} (\texttt{eblc\_lending})}
+\label{sec:design_lending}
+When a host turn reaches quota $N$, \eblc{} performs \textbf{demand-driven mid-turn extension} in 2-burst ($64$\,B cache-line) increments up to \texttt{eblc\_max\_turn\_lend=16} whenever a queued same-mode open-row hit exists in \texttt{hostq} (or \texttt{altq} if empty) and slack permits ($\mathrm{tier}\ge 1$, \texttt{!qos\_at\_risk}, $\delta > \lambda$). We evaluate four epoch lending caps: \texttt{off} ($0$), static \texttt{s32} ($32$), static \texttt{s64} ($64$), and \textbf{adaptive lending} (\texttt{adp} $\in \{0, 32, 64\}$ with a 2-epoch cooldown on rollback). To eliminate closed-loop cancellation, \textbf{\texttt{eblc\_decouple\_base\_n}} tracks \texttt{job\_lent\_ticks} and \texttt{epoch\_lent\_ticks} alongside a decoupled EMA rate, excluding lent-turn cycles from pullback slack/delta denominators while still requiring true non-lent headroom to grow $N_{\mathrm{limit}}$.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.45cm,
+    dec/.style={diamond, aspect=2.4, draw, align=center, font=\scriptsize, inner sep=1.5pt, fill=yellow!10},
+    act/.style={rectangle, rounded corners=2pt, draw, align=center, font=\scriptsize, minimum height=0.6cm, fill=blue!6},
+    arr/.style={-{Stealth[length=3.5pt]}, semithick}
+]
+\node[act, minimum width=4.6cm] (start) {Cycle Start: Check \texttt{otherq} (Refresh)};
+\node[dec, below=0.45cm of start] (turn) {\texttt{tb\_pim\_turn}?};
+\node[act, anchor=north, text width=3.55cm] (pim) at ([xshift=-2.1cm, yshift=-0.5cm]turn.south) {PIM Turn ($P{=}\text{turn\_P\_limit}$)\\Veto ${\le}2$, $t_{\mathrm{RAS}}$ drain if \texttt{!at\_risk}\\Else PIM cmd; BLP if \texttt{!at\_risk}};
+\node[act, anchor=north, text width=3.55cm] (host) at ([xshift=2.1cm, yshift=-0.5cm]turn.south) {Host Turn ($N{=}\text{base\_N}{+}\text{lent}$)\\If $N$ hit \& row-hit \& $\mathrm{sr}$ OK:\\extend $+2$ bursts (cap $0/32/64$)};
+\node[act, below=0.55cm of $(pim.south)!0.5!(host.south)$, text width=7.75cm, fill=green!8] (epoch) {On $t_{\mathrm{REFI}}$: Update EMA+Cum Slack $\mathrm{sr}$, Tier, $N_{\mathrm{limit}}$,\\$P$ Boost Latch, Adaptive Cap $\{0,32,64\}$};
+
+\draw[arr] (start) -- (turn);
+\draw[arr] (turn.west) -| node[above left, pos=0.25, font=\scriptsize] {Yes} (pim.north);
+\draw[arr] (turn.east) -| node[above right, pos=0.25, font=\scriptsize] {No} (host.north);
+\draw[arr] (pim.south) -- (pim.south |- epoch.north);
+\draw[arr] (host.south) -- (host.south |- epoch.north);
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 6
+\caption{Turn-switching and command-selection flowchart of \eblc{} combining slack-gated lending, $P$-boost latching, BLP bypass, and PREA lookahead.}
+\label{fig:flowchart}
+\end{figure}
+
+\subsection{Hardware Implementation and Cost}
+\label{sec:design_hw}
+All prediction, tier, boost-latch, and adaptive-cap updates run \textbf{once per $t_{\mathrm{REFI}}$ epoch ($12{,}480$ ticks $=3.9\,\mu$s)}, completely off the per-cycle command selection critical path. Per-cycle logic consists only of fixed-width bitmask checks, integer comparisons, and \texttt{actq} bank-conflict filtering. Table~\ref{tab:hwcost} summarizes the exact per-channel state sizing for $R=2$ ranks, $B=16$ banks, and 64-entry host queues (excluding read-only simulation statistics and trace logs).
+
+% Skeleton mapping: Table 2
+\begin{table}[t]
+\centering
+\caption{Per-Channel Hardware Storage Overhead ($R{=}2, B{=}16$, \texttt{readq}=\texttt{writeq}=64)}
+\label{tab:hwcost}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Controller Module} & \textbf{Bits/Ch} & \textbf{Bytes/Ch} & \textbf{4-Ch Total} \\
+\midrule
+\atblc{} baseline \emph{(ref., $\Delta$ vs.\ \stblc{})} & 236\,b & 29.5\,B & 118.0\,B \\
+\midrule
+\texttt{eblc\_lending} + \texttt{decouple\_base\_n} + \texttt{adapt} & 126\,b & 15.8\,B & 63.0\,B \\
+\texttt{eblc\_blp} \emph{(rank mode/row + \texttt{cas\_ready[R][B]})} & 290\,b & 36.2\,B & 145.0\,B \\
+\texttt{eblc\_qos} + \texttt{warm\_start} + $P{\le}256$ \emph{(incl.\ 60\,b cfg)} & 194\,b & 24.2\,B & 97.0\,B \\
+\texttt{eblc\_prea\_look} \emph{(per-rank bitmaps/timers)} & 373\,b & 46.6\,B & 186.5\,B \\
+\midrule
+\textbf{Total \eblc{} $\Delta$} \emph{(excl.\ shared rank regs)} & \textbf{693\,b} & \textbf{86.6\,B} & \textbf{346.5\,B} \\
+\textbf{Total \eblc{} Full} \emph{(incl.\ rank mode/row/cas)} & \textbf{983\,b} & \textbf{122.9\,B} & \textbf{491.5\,B} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Hardwiring $\alpha = 0.25$ ($2$-bit shift) and the \texttt{gb04} thresholds eliminates another $60$\,bits/ch. Even the full \eblc{} controller requires under \textbf{0.5\,KB across all four channels}.
+
+% ==============================================================================
+\section{Experimental Methodology}
+\label{sec:method}
+
+\subsection{System Configuration}
+We evaluate all policies using our extended cycle-accurate Ramulator~\cite{kim2016ramulator} simulator configured with JESD209-5C Table~339/377 LPDDR5-6400 WCK-equivalent timings~\cite{jedec_lpddr5c,luo2023ramulator2}, calibrated against Micron~Y4BM~\cite{micron_y4bm} and Rayson~\cite{rayson_lpddr5} datasheets (Table~\ref{tab:syscfg}). Remaining Ramulator~1.0 simplifications relative to full Ramulator~2.1 include flattened bank-group timing, unified \texttt{ACT} (non-split \texttt{ACT1}/\texttt{ACT2}), omitted \texttt{CAS} $n_{\mathrm{WCKPST}}$, and omitted power-down/self-refresh timing entries (\texttt{PDE}/\texttt{PDX}/\texttt{SREF}/\texttt{SREFX}).
+
+\begin{table}[t]
+\centering
+% Skeleton mapping: Table 1
+\caption{System and JESD209-5C LPDDR5-6400 Simulation Configuration}
+\label{tab:syscfg}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}l p{5.9cm}@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Host CPU & 16 OOO cores, width 4, ROB 128, $2.40$\,GHz (3:4 ratio) \\
+Memory Org. & \texttt{LPDDR5\_8Gb\_x16}, 4\,ch $\times$ 2\,ranks $\times$ 16\,banks (8\,GiB) \\
+Channel / Row & 16-bit, BL16 (32\,B), 2\,KB row (64 bursts), 51.2\,GB/s peak \\
+Clock Domain & $t_{\mathrm{CK,sim}}{=}0.3125$\,ns (3.2\,GHz WCK / 800\,MHz CK) \\
+Core Timings & $n_{\mathrm{CL}}{=}68$, $n_{\mathrm{RCD}}{=}60$, $n_{\mathrm{RPpb}}{=}60$, $n_{\mathrm{RPab}}{=}68$, $n_{\mathrm{CWL}}{=}36$ \\
+Array / Refresh & $n_{\mathrm{RAS}}{=}136$, $n_{\mathrm{RC}}{=}196$, $n_{\mathrm{WR}}{=}112$, $n_{\mathrm{RFCab}}{=}672$, $n_{\mathrm{REFI}}{=}12480$ \\
+Queues & Host \texttt{readq}/\texttt{writeq}=64 (50\% PIM cap); \texttt{pim\_q}=2 \\
+Addr.\ Map / V2P & \texttt{RoBaRaCoCh}, \texttt{addr\_map\_fix=on}, Random (\texttt{srand(0)}) \\
+Warmup / Limit & 200K warmup (\frfcfs{}), 2M insts/core (\texttt{early\_exit=on}) \\
+PIM Workload & 65{,}536 reqs/ch/job, duty $0.83$, \texttt{PIM-Only}=709{,}928 ticks \\
+SLA Targets $T$ & $1.25\times$: 887{,}410; $1.50\times$: 1{,}064{,}892; $1.75\times$: 1{,}242{,}374;\newline $2.15\times$: 1{,}526{,}345; $3.00\times$: 2{,}129{,}784 ticks \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Workloads and Mixes}
+We evaluate two suites: (i)~\textbf{SPEC~CPU2006}~\cite{henning2006spec} (16-core mix, standalone IPC $= 16.1233$), and (ii)~\textbf{SPEC~CPU2026} (all 26 rate benchmarks averaged across two balanced 16-core mixes, standalone IPC $= 45.3503$). \todo{Note: Current results use 1 deterministic seed (\texttt{srand(0)}), 1 mix for SPEC~CPU2006, and 2 mixes for SPEC~CPU2026; re-run low/medium/high intensity mixes and 3 seeds if required for camera-ready.}
+
+\subsection{Baseline Policies and Scope Discipline}
+To prevent unfair scope confounding, we maintain a strict distinction:
+\begin{itemize}
+    \item \textbf{Channel-scope baselines} (ComPASS standard): \frfcfs{} (50\% shared \texttt{readq} cap)~\cite{rixner2000frfcfs}, \parbs{} (batch$=64$, 50\% cap)~\cite{mutlu2008parbs}, \stblc{} ($N{=}64, P{=}64$), and \atblc{} (ch) ($N{\in}[16,128], P{=}64, d{=}8, \lambda{=}0.01, 0.90T$).
+    \item \textbf{Rank-scope control:} \atblc{} (rank) uses the exact \atblc{} policy on \texttt{pim\_scope=rank}, isolating \eblc{}'s \emph{policy} gains from rank-scope mode tracking.
+\end{itemize}
+Both \stblc{} ($N{=}16, P{=}128$) and \atblc{} ($P{=}128$) are evaluated inside our JESD209-5C 2D $(N,P)$ sweep at $2.15\times$ (Fig.~\ref{fig:np_pareto}: \stblc{} reaches $885{,}079$ / $896{,}726$ ticks worst on S06/S26; \atblc{} $64{:}128$ finishes at $1{,}393{,}582$ / $1{,}378{,}832$ ticks). \todo{Run dedicated \texttt{target=1.25x} baseline configs for \stblc{} $N16/P128$ and \atblc{} $P=128$ to match the $1.25\times$ column of Table~\ref{tab:main_matrix} directly.}
+
+\subsection{Metrics and Statistical Protocol}
+Every PIM deadline is checked against the fixed periodic arrival schedule across all 4 channels (unfinished expired jobs count as misses). We report: \texttt{Jobs\_Meeting\_QoS\_Pct} (system-level all-channel pass rate), \texttt{Ch\_Jobs\_Meeting\_QoS\_Pct}, worst-job ratio ($\mathrm{Wrst}/T$), steady-state ratio ($\mathrm{Stdy}/T$, $j\ge 1$), aggregate \texttt{Host\_IPC}, \texttt{Host\_Slowdown\_Pct}, \texttt{Worst\_Core\_Slowdown\_Pct}, \texttt{Harmonic\_Speedup}, \texttt{Mode\_PREAs}, and \texttt{Useless\_ACTs}. Paired comparisons use exact two-sided \textbf{Wilcoxon signed-rank tests} (\texttt{method='exact'}, dropping ties $|x|\le 10^{-12}$), 10{,}000-resample bootstrap $95\%$ CIs (seed $42$), and \textbf{Holm-Bonferroni} correction across $n=16$ cores (SPEC~CPU2006) or $n=26$ unique benchmarks (SPEC~CPU2026).
+
+% ==============================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{PIM QoS Compliance Across Targets (\texorpdfstring{$1.25\times$ to $3.00\times$}{1.25x to 3.00x})}
+Table~\ref{tab:main_matrix} presents the unified JESD209-5C comparison across all five SLA targets. All \eblc{} \texttt{gb04} rows and all \atblc{} (rank) rows were freshly generated on commit \texttt{5ce5602} (\texttt{PIM-Only}=709{,}928 ticks) with zero stale data.
+
+\begin{table*}[t]
+\centering
+\caption{Complete JESD209-5C Comparison: Channel-Scope Baselines, Fresh \atblc{} (Rank), and Unified \eblc{} \texttt{gb04} (\texttt{warm=on}, $P{\le}256$)}
+\label{tab:main_matrix}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{ll l rrrr rrr r}
+\toprule
+\textbf{Suite} & \textbf{Tgt} & \textbf{Policy / Scope} & \textbf{IPC} & \textbf{SD\%} & \textbf{WstCore} & \textbf{HrmSpd} & \textbf{QoS\%} & \textbf{Wrst/$T$} & \textbf{ModePRA} & \textbf{UslACT} \\
+\midrule
+\multirow{6}{*}{S06} & \multirow{6}{*}{$1.25\times$}
+  & \frfcfs{} (ch) & 9.5680 & 40.66\% & 58.83\% & --- & 0.00\% & 8.178$\times$ & 120{,}058 & --- \\
+ & & \parbs{} (ch) & 7.5617 & 53.10\% & 69.26\% & --- & 0.00\% & 9.405$\times$ & 192{,}193 & --- \\
+ & & \stblc{} (ch) & 9.6547 & 40.12\% & 57.80\% & --- & 0.00\% & 7.959$\times$ & 105{,}001 & --- \\
+ & & \atblc{} (ch) & 5.2643 & 67.35\% & 80.45\% & --- & 0.00\% & 1.198$\times$ & 389{,}258 & --- \\
+ & & \atblc{} (rank) & 5.2572 & 67.39\% & 81.33\% & 0.2333 & 0.00\% & 1.197$\times$ & 233{,}596 & 2{,}728 \\
+ & & \textbf{\eblc{} \texttt{gb04} (all 4 lend)} & \textbf{5.2092} & 67.69\% & \textbf{74.29\%} & \textbf{0.2850} & \textbf{100.00\%} & \textbf{0.996$\times$} & \textbf{90{,}408} & \textbf{0} \\
+\midrule
+\multirow{3}{*}{S06} & \multirow{3}{*}{$1.50\times$}
+  & \atblc{} (ch) & 6.9854 & 56.68\% & 67.95\% & --- & 100.00\% & 0.994$\times$ & 197{,}966 & --- \\
+ & & \atblc{} (rank) & 6.8958 & 57.23\% & 68.31\% & 0.3602 & 94.12\% & 1.000$\times$ & 118{,}236 & 18{,}502 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} (\texttt{s32}: 7.0385) & \textbf{7.0072} & \textbf{56.54\%} & 68.19\% & \textbf{0.3660} & \textbf{100.00\%} & \textbf{0.991$\times$} & \textbf{113{,}297} & \textbf{0} \\
+\midrule
+\multirow{3}{*}{S06} & \multirow{3}{*}{$1.75\times$}
+  & \atblc{} (ch) & 8.0995 & 49.77\% & 61.58\% & --- & 100.00\% & 0.910$\times$ & 134{,}494 & --- \\
+ & & \atblc{} (rank) & 8.0183 & 50.27\% & 61.93\% & 0.4370 & 100.00\% & 0.908$\times$ & 82{,}572 & 22{,}020 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} & \textbf{8.7761} & \textbf{45.57\%} & \textbf{57.23\%} & \textbf{0.4855} & \textbf{100.00\%} & 0.934$\times$ & \textbf{81{,}402} & \textbf{0} \\
+\midrule
+\multirow{6}{*}{S06} & \multirow{6}{*}{$2.15\times$}
+  & \frfcfs{} (ch) & 9.7309 & 39.65\% & 56.89\% & --- & 0.00\% & 1.355$\times$ & 113{,}974 & --- \\
+ & & \parbs{} (ch) & 8.0118 & 50.31\% & 65.50\% & --- & 0.00\% & 1.250$\times$ & 155{,}653 & --- \\
+ & & \stblc{} (ch) & 9.9466 & 38.31\% & 55.36\% & --- & 0.00\% & 1.173$\times$ & 93{,}983 & --- \\
+ & & \atblc{} (ch) & 9.5241 & 40.93\% & 56.57\% & --- & 100.00\% & 0.910$\times$ & 89{,}745 & --- \\
+ & & \atblc{} (rank) & 9.3803 & 41.82\% & 53.04\% & 0.5199 & 100.00\% & 0.911$\times$ & 58{,}856 & 21{,}429 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} (\texttt{off}: 10.5947) & \textbf{10.5630} & \textbf{34.49\%} & \textbf{46.87\%} & \textbf{0.5919} & \textbf{100.00\%} & 0.932$\times$ & \textbf{54{,}969} & \textbf{0} \\
+\midrule
+\multirow{4}{*}{S06} & \multirow{4}{*}{$3.00\times$}
+  & \stblc{} (ch) & 11.0660 & 31.37\% & 40.33\% & --- & 100.00\% & 0.824$\times$ & 56{,}169 & --- \\
+ & & \atblc{} (ch) & 10.9481 & 32.10\% & 45.08\% & --- & 100.00\% & 0.914$\times$ & 58{,}175 & --- \\
+ & & \atblc{} (rank) & 10.9606 & 32.02\% & 44.63\% & 0.6273 & 100.00\% & 0.908$\times$ & 38{,}665 & 24{,}377 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} (\texttt{s32}: 11.7505) & \textbf{11.6754} & \textbf{27.59\%} & \textbf{36.18\%} & \textbf{0.6825} & \textbf{100.00\%} & 0.939$\times$ & \textbf{32{,}906} & \textbf{0} \\
+\midrule
+\midrule
+\multirow{6}{*}{S26} & \multirow{6}{*}{$1.25\times$}
+  & \frfcfs{} (ch) & 36.8578 & 18.74\% & 76.29\% & --- & 0.00\% & 6.738$\times$ & 196{,}879 & --- \\
+ & & \parbs{} (ch) & 34.8380 & 23.29\% & 77.39\% & --- & 0.00\% & 6.644$\times$ & 201{,}839 & --- \\
+ & & \stblc{} (ch) & 38.0800 & 16.04\% & 65.87\% & --- & 0.00\% & 6.122$\times$ & 98{,}022 & --- \\
+ & & \atblc{} (ch) & 34.9432 & 23.21\% & 83.80\% & --- & 0.00\% & 1.268$\times$ & 276{,}866 & --- \\
+ & & \atblc{} (rank) & 33.7677 & 25.54\% & 83.00\% & 0.5293 & 0.00\% & 1.205$\times$ & 171{,}628 & 920 \\
+ & & \textbf{\eblc{} \texttt{gb04} (all 4 lend)} & \textbf{30.7730} & 32.14\% & \textbf{75.76\%} & 0.5150 & \textbf{100.00\%} & \textbf{0.998$\times$} & \textbf{63{,}111} & \textbf{0} \\
+\midrule
+\multirow{3}{*}{S26} & \multirow{3}{*}{$1.50\times$}
+  & \atblc{} (ch) & 35.8480 & 21.22\% & 70.02\% & --- & 95.45\% & 1.013$\times$ & 125{,}282 & --- \\
+ & & \atblc{} (rank) & 34.9699 & 22.89\% & 69.91\% & 0.6314 & 100.00\% & 0.987$\times$ & 81{,}352 & 2{,}056 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} (\texttt{s64}: 37.1650) & \textbf{37.0382} & \textbf{18.33\%} & \textbf{69.59\%} & \textbf{0.6780} & \textbf{100.00\%} & 0.994$\times$ & \textbf{80{,}194} & \textbf{0} \\
+\midrule
+\multirow{3}{*}{S26} & \multirow{3}{*}{$1.75\times$}
+  & \atblc{} (ch) & 38.1562 & 15.95\% & 63.64\% & --- & 100.00\% & 0.919$\times$ & 88{,}708 & --- \\
+ & & \atblc{} (rank) & 38.7112 & 14.64\% & 61.91\% & 0.7420 & 100.00\% & 0.910$\times$ & 54{,}304 & 2{,}220 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} (\texttt{off}: 39.7647) & \textbf{39.7445} & \textbf{12.36\%} & \textbf{60.72\%} & \textbf{0.7737} & \textbf{100.00\%} & 0.932$\times$ & 54{,}824 & \textbf{0} \\
+\midrule
+\multirow{6}{*}{S26} & \multirow{6}{*}{$2.15\times$}
+  & \frfcfs{} (ch) & 38.0702 & 16.08\% & 60.07\% & --- & 75.00\% & 1.048$\times$ & 87{,}728 & --- \\
+ & & \parbs{} (ch) & 36.3752 & 19.93\% & 62.19\% & --- & 83.33\% & 1.062$\times$ & 91{,}877 & --- \\
+ & & \stblc{} (ch) & 39.2032 & 13.58\% & 53.74\% & --- & 30.00\% & 1.095$\times$ & 58{,}902 & --- \\
+ & & \atblc{} (ch) & 39.5019 & 12.87\% & 53.55\% & --- & 100.00\% & 0.916$\times$ & 56{,}650 & --- \\
+ & & \atblc{} (rank) & 39.9113 & 11.99\% & 52.69\% & 0.7969 & 100.00\% & 0.913$\times$ & 36{,}924 & 2{,}396 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} & \textbf{40.6383} & \textbf{10.39\%} & \textbf{50.52\%} & \textbf{0.8216} & \textbf{100.00\%} & 0.930$\times$ & 37{,}290 & \textbf{0} \\
+\midrule
+\multirow{4}{*}{S26} & \multirow{4}{*}{$3.00\times$}
+  & \stblc{} (ch) & 39.4004 & 13.12\% & 43.19\% & --- & 100.00\% & 0.779$\times$ & 38{,}106 & --- \\
+ & & \atblc{} (ch) & 39.6922 & 12.43\% & 43.86\% & --- & 100.00\% & 0.910$\times$ & 38{,}364 & --- \\
+ & & \atblc{} (rank) & 40.1064 & 11.56\% & 40.71\% & 0.8264 & 100.00\% & 0.905$\times$ & 23{,}088 & 2{,}500 \\
+ & & \textbf{\eblc{} \texttt{gb04\_adp}} & \textbf{40.7986} & \textbf{10.04\%} & \textbf{36.66\%} & \textbf{0.8499} & \textbf{100.00\%} & 0.927$\times$ & \textbf{20{,}840} & \textbf{0} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+Across all \textbf{40/40} \eblc{} \texttt{gb04} runs (all 4 lending modes across 5 targets and 2 suites), \eblc{} achieves \textbf{100.00\% system and channel QoS (595/595 jobs)}, global worst-job ratio $0.9977\times$, zero missed jobs, zero address overflows, and $\max\mathrm{host\_util}=1.00000$. By contrast, \frfcfs{}, \parbs{}, \stblc{}, \atblc{} (ch), and \atblc{} (rank) all score \textbf{0.00\%} at $1.25\times$.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=4.5cm,
+    ybar, bar width=4.2pt,
+    xlabel={Target Multiplier ($\times$ PIM-Only)},
+    ylabel={Job QoS (\%)},
+    ymin=0, ymax=112,
+    enlarge x limits=0.14,
+    symbolic x coords={1.25x,1.50x,1.75x,2.15x,3.00x},
+    xtick=data,
+    legend style={at={(0.5,1.06)}, anchor=south, legend columns=3, font=\tiny},
+    ymajorgrids=true, grid style=dashed
+]
+\addplot[fill=gray!60] coordinates {(1.25x,0)(1.50x,0)(1.75x,0)(2.15x,0)(3.00x,60)};
+\addplot[fill=orange!70] coordinates {(1.25x,0)(1.50x,0)(1.75x,0)(2.15x,0)(3.00x,100)};
+\addplot[fill=blue!55] coordinates {(1.25x,0)(1.50x,100)(1.75x,100)(2.15x,100)(3.00x,100)};
+\addplot[fill=teal!65] coordinates {(1.25x,0)(1.50x,94.12)(1.75x,100)(2.15x,100)(3.00x,100)};
+\addplot[fill=green!60!black] coordinates {(1.25x,100)(1.50x,100)(1.75x,100)(2.15x,100)(3.00x,100)};
+\legend{\frfcfs{},\stblc{},\atblc{} (ch),\atblc{} (rk),\eblc{} \texttt{gb04}}
+\end{axis}
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 7
+\caption{Job QoS compliance (\%) on SPEC~CPU2006 across $1.25\times$--$3.00\times$. Only unified \eblc{} \texttt{gb04} sustains $100\%$ across all targets.}
+\label{fig:qos_targets}
+\end{figure}
+
+\subsection{Host Slowdown and Statistical Fairness at Equal QoS}
+Table~\ref{tab:wilcoxon} summarizes paired exact Wilcoxon tests of \texttt{gb04\_adp} versus fresh \atblc{} (rank) across all 10 suite$\times$target cells. On \textbf{9/10 cells}, \texttt{gb04\_adp} achieves a statistically significant slowdown reduction ($\mathrm{Holm}\;p_{\mathrm{adj}} \le 0.0131$): up to \textbf{$-7.202$\,pp} ($+13.82\%$ paired IPC, $16/16$ cores improved) on SPEC~CPU2006 $2.15\times$ and \textbf{$-4.920$\,pp} ($+7.83\%$ paired IPC, $23/26$ benchmarks improved) on SPEC~CPU2026 $1.50\times$. On the tenth cell (SPEC~CPU2026 $1.25\times$), \atblc{} (rank) fails QoS entirely ($0.00\%, 1.205\times$), whereas \texttt{gb04\_adp} guarantees $100.00\%$ QoS ($0.998\times$) and cuts worst-core slowdown by \textbf{$-7.24$\,pp} ($83.00\% \to 75.76\%$).
+
+\begin{table}[t]
+\centering
+\caption{Paired Exact Wilcoxon Tests: \eblc{} \texttt{gb04\_adp} vs.\ \atblc{} (Rank)}
+\label{tab:wilcoxon}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l r r c r r r}
+\toprule
+\textbf{Regime} & \textbf{$n$} & \textbf{$\Delta$SD (pp)} & \textbf{95\% Boot CI} & \textbf{Wilcox $p$} & \textbf{Holm $p$} & \textbf{Imp.} \\
+\midrule
+S06 $1.25\times$ & 16 & $-3.542$ & $[-5.71, -0.72]$ & $0.0131$ & $0.0131$ & 13/16 \\
+S06 $1.50\times$ & 16 & $-0.599$ & $[-0.87, -0.34]$ & $4.27\text{e-}4$ & $1.28\text{e-}3$ & 14/16 \\
+S06 $1.75\times$ & 16 & $-4.883$ & $[-6.29, -3.81]$ & $3.05\text{e-}5$ & $1.83\text{e-}4$ & 16/16 \\
+S06 $2.15\times$ & 16 & $-7.202$ & $[-8.10, -6.44]$ & $3.05\text{e-}5$ & $1.83\text{e-}4$ & 16/16 \\
+S06 $3.00\times$ & 16 & $-5.300$ & $[-6.28, -4.36]$ & $3.05\text{e-}5$ & $1.83\text{e-}4$ & 16/16 \\
+\midrule
+S26 $1.25\times^*$ & 26 & $+5.366$ & $[+2.89, +7.82]$ & $4.89\text{e-}4$ & $1.28\text{e-}3$ & 4/26 \\
+S26 $1.50\times$ & 26 & $-4.920$ & $[-6.36, -3.48]$ & $8.34\text{e-}7$ & $7.51\text{e-}6$ & 23/26 \\
+S26 $1.75\times$ & 26 & $-2.809$ & $[-3.66, -1.98]$ & $2.98\text{e-}7$ & $2.98\text{e-}6$ & 24/26 \\
+S26 $2.15\times$ & 26 & $-2.165$ & $[-2.93, -1.47]$ & $5.25\text{e-}6$ & $3.67\text{e-}5$ & 22/26 \\
+S26 $3.00\times$ & 26 & $-2.080$ & $[-2.68, -1.48]$ & $2.56\text{e-}6$ & $2.05\text{e-}5$ & 22/26 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\columnwidth}{\tiny\raggedright $^*$At S26 $1.25\times$, \atblc{}(rank) misses 100\% of jobs ($1.205\times$); \texttt{gb04\_adp} achieves 100.00\% QoS ($0.998\times$).}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=4.3cm,
+    ybar, bar width=6pt,
+    xlabel={Target Multiplier (SPEC~CPU2006)},
+    ylabel={Host Slowdown (\%)},
+    ymin=0, ymax=78,
+    enlarge x limits=0.14,
+    symbolic x coords={1.25x,1.50x,1.75x,2.15x,3.00x},
+    xtick=data,
+    legend style={at={(0.5,1.06)}, anchor=south, legend columns=3, font=\tiny},
+    ymajorgrids=true, grid style=dashed
+]
+\addplot[fill=blue!55] coordinates {(1.25x,67.35)(1.50x,56.68)(1.75x,49.77)(2.15x,40.93)(3.00x,32.10)};
+\addplot[fill=teal!65] coordinates {(1.25x,67.39)(1.50x,57.23)(1.75x,50.27)(2.15x,41.82)(3.00x,32.02)};
+\addplot[fill=green!60!black] coordinates {(1.25x,67.69)(1.50x,56.54)(1.75x,45.57)(2.15x,34.49)(3.00x,27.59)};
+\legend{\atblc{} (ch),\atblc{} (rk),\eblc{} \texttt{gb04\_adp}}
+\end{axis}
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 8
+\caption{Host slowdown (\%) comparison on SPEC~CPU2006 across $1.25\times$--$3.00\times$. At $1.25\times$, \eblc{} meets $100\%$ QoS while both \atblc{} baselines miss $100\%$.}
+\label{fig:slowdown_eq}
+\end{figure}
+
+\subsection{Component Ablation and Lending-Mode Evaluation}
+\label{sec:results_ablation}
+\textbf{Pure BLP vs.\ Scope Attribution:} Controlling for \texttt{protect\_actq\_banks} alone eliminates \texttt{Useless\_ACTs} ($21{,}429 \to 0$ on S06 $2.15\times$), and adding cross-rank BLP bypasses produces the dominant pure-policy speedup (Table~\ref{tab:blp_attr}, exact Wilcoxon $p \le 3.05\text{e-}5$ on S06, $p \le 8.34\text{e-}7$ on S26).
+
+\begin{table}[t]
+\centering
+\caption{BLP \& \texttt{protect\_actq\_banks} Attribution Waterfall (IPC / Slowdown\%$^*$)}
+\label{tab:blp_attr}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l c c c c r}
+\toprule
+\textbf{Regime} & \textbf{\atblc{}(ch)} & \textbf{\atblc{}(rk)} & \textbf{rk+\texttt{prot}} & \textbf{\eblc{}(BLP)} & \textbf{$\Delta_{\mathrm{PureBLP}}$} \\
+\midrule
+S06 $2.15\times$ & 9.52 (40.9\%) & 9.38 (41.8\%) & 9.58 (40.6\%) & 10.36 (35.8\%) & $-4.83$\,pp \\
+S06 $3.00\times$ & 10.95 (32.1\%) & 10.96 (32.0\%) & 10.98 (31.9\%) & 11.56 (28.3\%) & $-3.61$\,pp \\
+S26 $2.15\times$ & 39.50 (12.9\%) & 39.91 (12.0\%) & 39.94 (11.9\%) & 40.68 (10.3\%) & $-1.65$\,pp \\
+S26 $1.75\times$ & 38.16 (16.0\%) & 38.71 (14.8\%) & 38.64 (14.9\%) & 39.62 (12.7\%) & $-2.21$\,pp \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\columnwidth}{\tiny\raggedright $^*$S26 uses per-mix standalone normalization matching the BLP attribution audit (vs.\ aggregate $1-\mathrm{IPC}/45.3503$ in Table~\ref{tab:main_matrix}).}
+\end{table}
+
+\textbf{Incremental Ablation at $2.15\times$ (default \texttt{gb00}):} On SPEC~CPU2006 $2.15\times$, IPC progresses monotonically from \atblc{}(rk) ($9.3803$) $\to$ \texttt{QoS} ($9.6600$, $+2.98\%$) $\to$ \texttt{BLP} ($10.3564$, $+10.41\%$) $\to$ \texttt{BLP+L32} ($10.4436$, $+11.34\%$) $\to$ \texttt{BLP+QoS} ($10.7181$, $+14.26\%$) $\to$ \texttt{Full(off)} ($10.7551$, $+14.66\%$) $\to$ \texttt{Full(adp)} ($10.8008$, $+15.14\%$). Under \texttt{gb04}, \texttt{Full(adp)} retains $10.5630$ ($+12.61\%$ vs.\ \atblc{}(rk)) while guaranteeing $100.00\%$ QoS across all targets down to $1.25\times$.
+
+\textbf{Four Lending Modes under Unified \texttt{gb04} (Table~\ref{tab:lending}):} All four modes tie identically at $1.25\times$ (\texttt{LentCons}$=0$). Across the 8 non-tied cells ($1.50\times$--$3.00\times$), \textbf{\texttt{gb04\_adp}} strictly wins \textbf{3/8} cells (S06 $1.75\times$, S26 $2.15\times$, S26 $3.00\times$), \texttt{off} wins 2/8 (S06 $2.15\times$, S26 $1.75\times$), \texttt{s32} wins 2/8 (S06 $1.50\times$, S06 $3.00\times$), and \texttt{s64} wins 1/8 (S26 $1.50\times$)---making \textbf{\texttt{gb04\_adp}} the best overall unified choice while borrowing far fewer bursts than static caps.
+
+\begin{table}[t]
+\centering
+\caption{Unified \eblc{} \texttt{gb04} Across All Four Lending Modes (All 100.00\% QoS, 0 Missed)}
+\label{tab:lending}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{ll r r r r}
+\toprule
+\textbf{Suite} & \textbf{Tgt} & \textbf{\texttt{off} IPC} & \textbf{\texttt{s32} IPC (Lent)} & \textbf{\texttt{s64} IPC (Lent)} & \textbf{\texttt{adp} IPC (Lent)} \\
+\midrule
+S06 & $1.25\times$ & 5.2092 & 5.2092 (0) & 5.2092 (0) & 5.2092 (0) \\
+S06 & $1.50\times$ & 6.9699 & \textbf{7.0385} (1855) & 7.0150 (3118) & 7.0072 (54) \\
+S06 & $1.75\times$ & 8.7009 & 8.6166 (2897) & 8.6150 (3332) & \textbf{8.7761} (2986) \\
+S06 & $2.15\times$ & \textbf{10.5947} & 10.5433 (2706) & 10.4638 (3711) & 10.5630 (1660) \\
+S06 & $3.00\times$ & 11.7137 & \textbf{11.7505} (4982) & 11.6830 (7740) & 11.6754 (4331) \\
+\midrule
+S26 & $1.25\times$ & 30.7730 & 30.7730 (0) & 30.7730 (0) & 30.7730 (0) \\
+S26 & $1.50\times$ & 36.8701 & 36.9515 (1406) & \textbf{37.1650} (2609) & 37.0382 (478) \\
+S26 & $1.75\times$ & \textbf{39.7647} & 39.7620 (2905) & 39.7561 (2276) & 39.7445 (1470) \\
+S26 & $2.15\times$ & 40.5087 & 40.5983 (2454) & 40.6070 (4284) & \textbf{40.6383} (1380) \\
+S26 & $3.00\times$ & 40.7925 & 40.7867 (4206) & 40.7896 (7986) & \textbf{40.7986} (2742) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=4.2cm,
+    ybar, bar width=9pt,
+    ylabel={Host IPC (S06 $2.15\times$)},
+    ymin=8.8, ymax=11.1,
+    symbolic x coords={AT(ch),AT(rk),QoS,BLP,BLP+QoS,Full(adp),gb04(adp)},
+    xtick=data,
+    x tick label style={rotate=25, anchor=east, font=\scriptsize},
+    ymajorgrids=true, grid style=dashed
+]
+\addplot[fill=blue!55] coordinates {(AT(ch),9.5241)(AT(rk),9.3803)(QoS,9.6600)(BLP,10.3564)(BLP+QoS,10.7181)(Full(adp),10.8008)(gb04(adp),10.5630)};
+\end{axis}
+\end{tikzpicture}%
+}
+% Skeleton mapping: Fig. 9
+\caption{Component ablation on SPEC~CPU2006 $2.15\times$. Every configuration shown maintains $100.00\%$ QoS.}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{Command Overhead (\texttt{ModePRA}, \texttt{StallCyc}, \texttt{Useless\_ACTs}, PREA Lookahead)}
+\eblc{} \texttt{gb04} cuts mode-switch \texttt{PREA}s dramatically at $1.25\times$ by boosting row-aligned PIM turns: \textbf{$-76.8\%$} vs.\ \atblc{} (ch) on SPEC~CPU2006 ($389{,}258 \to 90{,}408$; $-61.3\%$ vs.\ \atblc{} rank's $233{,}596$) and \textbf{$-77.2\%$} on SPEC~CPU2026 ($276{,}866 \to 63{,}111$; $-63.2\%$ vs.\ rank's $171{,}628$). Correspondingly, \texttt{PREA\_Stall\_Cycles} drops by \textbf{$-58.1\%$} vs.\ \atblc{} (ch) ($36.55\text{M} \to 15.32\text{M}$; $-45.2\%$ vs.\ rank's $27.96\text{M}$) at $1.25\times$ and by $-16.9\%$ vs.\ rank ($4.74\text{M} \to 3.94\text{M}$) at $3.00\times$ (Fig.~\ref{fig:mode_prea}b). Across all 40 \texttt{gb04} runs, \texttt{Useless\_ACTs} is \textbf{0} (vs.\ $920$--$24{,}377$ for \atblc{} rank).
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[b]{0.485\textwidth}
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\linewidth, height=4.0cm,
+    ybar, bar width=6pt,
+    xlabel={(a) Target Multiplier (SPEC~CPU2006)},
+    ylabel={Mode PREAs ($\times 10^3$)},
+    ymin=0, ymax=420,
+    enlarge x limits=0.14,
+    symbolic x coords={1.25x,1.50x,1.75x,2.15x,3.00x},
+    xtick=data,
+    legend style={at={(0.5,1.06)}, anchor=south, legend columns=3, font=\tiny},
+    ymajorgrids=true, grid style=dashed
+]
+\addplot[fill=blue!55] coordinates {(1.25x,389.3)(1.50x,198.0)(1.75x,134.5)(2.15x,89.7)(3.00x,58.2)};
+\addplot[fill=teal!65] coordinates {(1.25x,233.6)(1.50x,118.2)(1.75x,82.6)(2.15x,58.9)(3.00x,38.7)};
+\addplot[fill=green!60!black] coordinates {(1.25x,90.4)(1.50x,113.3)(1.75x,81.4)(2.15x,55.0)(3.00x,32.9)};
+\legend{\atblc{} (ch),\atblc{} (rk),\eblc{} \texttt{gb04\_adp}}
+\end{axis}
+\end{tikzpicture}%
+}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.485\textwidth}
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=\linewidth, height=4.0cm,
+    ybar, bar width=6pt,
+    xlabel={(b) Target Multiplier (SPEC~CPU2006)},
+    ylabel={PREA Stall Cycles ($\times 10^6$)},
+    ymin=0, ymax=40,
+    enlarge x limits=0.14,
+    symbolic x coords={1.25x,1.50x,1.75x,2.15x,3.00x},
+    xtick=data,
+    legend style={at={(0.5,1.06)}, anchor=south, legend columns=3, font=\tiny},
+    ymajorgrids=true, grid style=dashed
+]
+\addplot[fill=blue!55] coordinates {(1.25x,36.55)(1.50x,18.54)(1.75x,13.29)(2.15x,9.23)(3.00x,6.23)};
+\addplot[fill=teal!65] coordinates {(1.25x,27.96)(1.50x,14.10)(1.75x,9.94)(2.15x,7.09)(3.00x,4.74)};
+\addplot[fill=green!60!black] coordinates {(1.25x,15.32)(1.50x,13.71)(1.75x,9.64)(2.15x,6.35)(3.00x,3.94)};
+\legend{\atblc{} (ch),\atblc{} (rk),\eblc{} \texttt{gb04\_adp}}
+\end{axis}
+\end{tikzpicture}%
+}
+\end{minipage}
+% Skeleton mapping: Fig. 10
+\caption{Command overhead across targets on SPEC~CPU2006: (a)~mode-switch \texttt{PREA} count ($\times 10^3$) and (b)~\texttt{PREA\_Stall\_Cycles} ($\times 10^6$).}
+\label{fig:mode_prea}
+\end{figure*}
+
+\subsection{Sensitivity Analysis}
+\textbf{Guard-Band Margin (\texttt{gb00} vs.\ \texttt{gb04}):} Under default \texttt{gb00} (\texttt{cold P128}), \texttt{Full} achieves peak IPC on loose targets ($10.8008$ on S06 $2.15\times$, $40.6788$ on S26 $2.15\times$), but misses $1.25\times$ ($73.08\%$ / $65.71\%$ QoS). Raising to \texttt{gb04} with \texttt{warm=on} and $P\le 256$ unlocks \textbf{100.00\% QoS on all 40/40 cells} (global max $\mathrm{Wrst}/T=0.9977\times$) while trading only $0.15$--$0.24$ IPC on S06 $1.50\times$--$2.15\times$ and $0.04$ IPC on S26 $2.15\times$ (even slightly \emph{improving} S26 $3.00\times$: $40.7986$ vs.\ $40.7950$).
+
+\textbf{Baseline Sensitivity Regimes (SPEC~CPU2006, $2.15\times$, JESD209-5C):} Channel-scope baselines confirm consistent behavior across host intensity, clock ratio, and queue cap: \atblc{} maintains $100.00\%$ QoS across \emph{low} ($24.55\%$ SD), \emph{medium} ($48.83\%$ SD), \emph{high} ($50.81\%$ SD), and $1{:}1$ clock ratio ($3.20$\,GHz, $41.53\%$ SD, vs.\ \frfcfs{} $0.00\%$), while \frfcfs{} with a $100\%$ queue cap reaches $100.00\%$ QoS at $45.71\%$ SD ($+4.78$\,pp worse than \atblc{}'s $40.93\%$). \todo{Fig.~11: Re-run \eblc{} \texttt{gb04} on those 5 sensitivity configs (\emph{low/med/high}, $1{:}1$ clock, $100\%$ queue cap) to complete the comparison.}
+
+\subsection{Hardware Overhead and Parity Verification}
+As shown in Table~\ref{tab:hwcost}, incremental \eblc{} state totals \textbf{693\,bits/ch} ($346.5$\,B across 4 channels, or $983$\,bits/ch including shared rank mode/row/\texttt{cas\_ready} regs). Both \textbf{channel-scope} and \textbf{rank-scope dual parity gates} (\texttt{all\_flags\_off} and \texttt{lending=on, max\_epoch\_lend=0} vs.\ \atblc{}) pass with \textbf{0 differences} across all 16 core cycle counts and all 4 channel timelines on commit \texttt{5ce5602}.
+
+% Keep all Results figures/tables before Related Work & References
+\FloatBarrier
+
+% ==============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\textbf{ComPASS~\cite{compass2025}} eliminates software mode-switch sequences via \texttt{PIM-ACT} and introduces turn-based \stblc{}/\atblc{} balancing; \eblc{} extends \atblc{} with deadline-anchored slack pacing, adaptive $P\le 256$, cross-rank BLP, PREA lookahead, and decoupled lending while retaining exact fallback parity. \textbf{Gupta et al.~\cite{gupta2025concurrent}} separate PIM and load/store traffic into virtual channels with fairness arbitration, whereas \eblc{} operates directly atop ComPASS's 2-entry \texttt{pim\_q} and symmetric burst quotas with opportunistic non-PREA rank bypasses. \textbf{Gather \& Issue~\cite{lee2021gather}} triggers PIM execution batches after static request accumulation thresholds, ignoring DRAM row geometry and real-time deadline slack. Traditional memory schedulers (\frfcfs{}~\cite{rixner2000frfcfs} and \parbs{}~\cite{mutlu2008parbs}) lack PIM-mode awareness and fail tight periodic deadlines under fixed arrival schedules.
+
+% ==============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented \eblc{}, a unified, hardware-light memory controller for LPDDR5-PIM that combines deadline-anchored EMA+cumulative slack pacing, hysteresis-latched adaptive PIM turn escalation ($P\le 256$) with warm-start carry-over, cross-rank BLP bypass with \texttt{actq} protection, $O(1)$ PREA lookahead strictly overridden by \texttt{qos\_at\_risk}, and demand-driven row-hit lending with decoupled $\mathrm{base\_N}$. Evaluated under JESD209-5C LPDDR5-6400 timings ($\mathrm{PIM\text{-}Only}=709{,}928$ ticks) against channel-scope baselines and a rank-scope \atblc{} control, a single unified configuration (\texttt{gb04\_adp}) achieves \textbf{100.00\% job and channel QoS (595/595 jobs)} across all $40$ suite$\times$target$\times$lending combinations ($1.25\times$--$3.00\times$), cuts $1.25\times$ mode \texttt{PREA}s by up to \textbf{77.2\%}, eliminates useless activates completely, reduces host slowdown significantly on $9/10$ cells vs.\ \atblc{} (rank), and requires only \textbf{693\,bits/channel} ($<0.35$\,KB across 4 channels) of incremental controller state.
+
+% Inline bibliography (matches references.bib; self-contained for Overleaf without BibTeX cache issues)
+% To switch back to BibTeX, replace this block with:
+%   \bibliographystyle{IEEEtran}
+%   \bibliography{references}
+\begin{thebibliography}{99}
+\bibitem{compass2025} S.~Yu, H.~Kim, K.~Jeun, S.~Hwang, S.~Cho, and E.~Lee, ``{ComPASS}: A Compatible {PIM} Protocol Architecture and Scheduling Solution for Processor-{PIM} Collaboration,'' in \emph{Proc.\ 58th Annu.\ IEEE/ACM Int.\ Symp.\ Microarchitecture (MICRO)}, Seoul, Republic of Korea, 2025, doi:10.1145/3725843.3756017.
+\bibitem{lee2021hbm2pim} S.~Lee \emph{et al.}, ``Hardware Architecture and Software Stack for {PIM} Based on Commercial {DRAM} Technology,'' in \emph{Proc.\ 48th Annu.\ Int.\ Symp.\ Computer Architecture (ISCA)}, pp.~43--56, 2021.
+\bibitem{he2020newton} M.~He \emph{et al.}, ``Newton: A {DRAM}-maker's Accelerator-in-Memory ({AiM}) Architecture for Machine Learning,'' in \emph{Proc.\ 53rd Annu.\ IEEE/ACM Int.\ Symp.\ Microarchitecture (MICRO)}, 2020.
+\bibitem{devaux2019upmem} F.~Devaux, ``The True Processing In Memory Accelerator,'' in \emph{IEEE Hot Chips 31 Symp.\ (HCS)}, 2019.
+\bibitem{gupta2025concurrent} S.~Gupta, N.~Madan, S.~Puthoor, N.~Jayasena, and S.~Dwarkadas, ``Concurrent {PIM} and Load/Store Servicing in {PIM}-Enabled Memory,'' in \emph{IEEE Int.\ Symp.\ Performance Analysis of Systems and Software (ISPASS)}, 2025.
+\bibitem{lee2021gather} S.~Lee \emph{et al.}, ``A High-Performance Scheduling Algorithm for Mode Transition in {PIM},'' in \emph{IEEE Int.\ Conf.\ Consumer Electronics-Asia (ICCE-Asia)}, 2021.
+\bibitem{rixner2000frfcfs} S.~Rixner, W.~J.~Dally, U.~J.~Kapasi, P.~Mattson, and J.~D.~Owens, ``Memory Access Scheduling,'' \emph{ACM SIGARCH Computer Architecture News (ISCA)}, vol.~28, no.~2, pp.~128--138, 2000.
+\bibitem{mutlu2008parbs} O.~Mutlu and T.~Moscibroda, ``Parallelism-Aware Batch Scheduling: Enhancing Both Performance and Fairness of Shared {DRAM} Systems,'' in \emph{Proc.\ 35th Annu.\ Int.\ Symp.\ Computer Architecture (ISCA)}, pp.~63--74, 2008.
+\bibitem{kim2016ramulator} Y.~Kim, W.~Yang, and O.~Mutlu, ``Ramulator: A Fast and Extensible {DRAM} Simulator,'' \emph{IEEE Computer Architecture Letters}, vol.~15, no.~1, pp.~45--49, 2016.
+\bibitem{luo2023ramulator2} H.~Luo, Y.~C.~Tu\u{g}rul, F.~N.~Bostanc\i, A.~Olgun, A.~G.~Ya\u{g}l\i k\c{c}\i, and O.~Mutlu, ``Ramulator 2.0: A Modern, Modular, and Extensible {DRAM} Simulator,'' \emph{IEEE Computer Architecture Letters}, 2023.
+\bibitem{jedec_lpddr5c} JEDEC Solid State Technology Association, \emph{Low Power Double Data Rate 5/5X ({LPDDR5/5X}) Standard ({JESD209-5C})}, 2023.
+\bibitem{micron_y4bm} Micron Technology, Inc., \emph{{Y4BM} {LPDDR5/LPDDR5X} Addendum, Rev.~D}, 2022.
+\bibitem{rayson_lpddr5} Rayson Technology, \emph{{LPDDR5} Datasheet ({RS768M32LG5D2FDB-31BT} / {RS1536M32LG5D4FDB-31BT}), Rev.~1.1}, 2024.
+\bibitem{henning2006spec} J.~L.~Henning, ``{SPEC CPU2006} Benchmark Descriptions,'' \emph{ACM SIGARCH Computer Architecture News}, vol.~34, no.~4, pp.~1--17, 2006.
+\end{thebibliography}
+
+\end{document}
