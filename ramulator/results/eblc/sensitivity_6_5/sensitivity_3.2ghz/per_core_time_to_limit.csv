@@ -1,0 +1,97 @@
+Mix,Core,Policy,Key,Time_To_Limit_CPU_Cycles,Baseline_CPU_Cycles,Core_IPC,Core_Slowdown_Pct
+0,0,Baseline (Host Standalone),baseline,6732923,6732923,0.2970,0.00
+0,1,Baseline (Host Standalone),baseline,4392131,4392131,0.4554,0.00
+0,2,Baseline (Host Standalone),baseline,7064633,7064633,0.2831,0.00
+0,3,Baseline (Host Standalone),baseline,4966611,4966611,0.4027,0.00
+0,4,Baseline (Host Standalone),baseline,6543902,6543902,0.3056,0.00
+0,5,Baseline (Host Standalone),baseline,3352514,3352514,0.5966,0.00
+0,6,Baseline (Host Standalone),baseline,6346323,6346323,0.3151,0.00
+0,7,Baseline (Host Standalone),baseline,4703225,4703225,0.4252,0.00
+0,8,Baseline (Host Standalone),baseline,1460139,1460139,1.3697,0.00
+0,9,Baseline (Host Standalone),baseline,7414869,7414869,0.2697,0.00
+0,10,Baseline (Host Standalone),baseline,1226522,1226522,1.6306,0.00
+0,11,Baseline (Host Standalone),baseline,4714191,4714191,0.4243,0.00
+0,12,Baseline (Host Standalone),baseline,1451917,1451917,1.3775,0.00
+0,13,Baseline (Host Standalone),baseline,685057,685057,2.9195,0.00
+0,14,Baseline (Host Standalone),baseline,1246859,1246859,1.6040,0.00
+0,15,Baseline (Host Standalone),baseline,4200160,4200160,0.4762,0.00
+0,0,FR-FCFS (Shared Queue 50%),frfcfs,13666380,6732923,0.1463,50.73
+0,1,FR-FCFS (Shared Queue 50%),frfcfs,9503694,4392131,0.2104,53.79
+0,2,FR-FCFS (Shared Queue 50%),frfcfs,16040258,7064633,0.1247,55.96
+0,3,FR-FCFS (Shared Queue 50%),frfcfs,11018044,4966611,0.1815,54.92
+0,4,FR-FCFS (Shared Queue 50%),frfcfs,14135492,6543902,0.1415,53.71
+0,5,FR-FCFS (Shared Queue 50%),frfcfs,6277280,3352514,0.3186,46.59
+0,6,FR-FCFS (Shared Queue 50%),frfcfs,15012765,6346323,0.1332,57.73
+0,7,FR-FCFS (Shared Queue 50%),frfcfs,10020064,4703225,0.1996,53.06
+0,8,FR-FCFS (Shared Queue 50%),frfcfs,2584202,1460139,0.7739,43.50
+0,9,FR-FCFS (Shared Queue 50%),frfcfs,15750539,7414869,0.1270,52.92
+0,10,FR-FCFS (Shared Queue 50%),frfcfs,1896828,1226522,1.0544,35.34
+0,11,FR-FCFS (Shared Queue 50%),frfcfs,8921011,4714191,0.2242,47.16
+0,12,FR-FCFS (Shared Queue 50%),frfcfs,2403609,1451917,0.8321,39.59
+0,13,FR-FCFS (Shared Queue 50%),frfcfs,914940,685057,2.1859,25.13
+0,14,FR-FCFS (Shared Queue 50%),frfcfs,2153321,1246859,0.9288,42.10
+0,15,FR-FCFS (Shared Queue 50%),frfcfs,9224723,4200160,0.2168,54.47
+0,0,"Batch (PAR-BS, 50% Cap)",batch,16335830,6732923,0.1224,58.78
+0,1,"Batch (PAR-BS, 50% Cap)",batch,10924067,4392131,0.1831,59.79
+0,2,"Batch (PAR-BS, 50% Cap)",batch,18908437,7064633,0.1058,62.64
+0,3,"Batch (PAR-BS, 50% Cap)",batch,13077213,4966611,0.1529,62.02
+0,4,"Batch (PAR-BS, 50% Cap)",batch,17346638,6543902,0.1153,62.28
+0,5,"Batch (PAR-BS, 50% Cap)",batch,7993899,3352514,0.2502,58.06
+0,6,"Batch (PAR-BS, 50% Cap)",batch,18364778,6346323,0.1089,65.44
+0,7,"Batch (PAR-BS, 50% Cap)",batch,11896433,4703225,0.1681,60.47
+0,8,"Batch (PAR-BS, 50% Cap)",batch,3144499,1460139,0.6360,53.57
+0,9,"Batch (PAR-BS, 50% Cap)",batch,19926261,7414869,0.1004,62.79
+0,10,"Batch (PAR-BS, 50% Cap)",batch,2457228,1226522,0.8139,50.09
+0,11,"Batch (PAR-BS, 50% Cap)",batch,11456318,4714191,0.1746,58.85
+0,12,"Batch (PAR-BS, 50% Cap)",batch,3186285,1451917,0.6277,54.43
+0,13,"Batch (PAR-BS, 50% Cap)",batch,1054654,685057,1.8964,35.04
+0,14,"Batch (PAR-BS, 50% Cap)",batch,2620712,1246859,0.7632,52.42
+0,15,"Batch (PAR-BS, 50% Cap)",batch,11613994,4200160,0.1722,63.84
+0,0,Throughput Balancer (ST-BLC),stblc,13455894,6732923,0.1486,49.96
+0,1,Throughput Balancer (ST-BLC),stblc,9148848,4392131,0.2186,51.99
+0,2,Throughput Balancer (ST-BLC),stblc,15005216,7064633,0.1333,52.92
+0,3,Throughput Balancer (ST-BLC),stblc,10145746,4966611,0.1971,51.05
+0,4,Throughput Balancer (ST-BLC),stblc,13246678,6543902,0.1510,50.60
+0,5,Throughput Balancer (ST-BLC),stblc,6228836,3352514,0.3211,46.18
+0,6,Throughput Balancer (ST-BLC),stblc,14227394,6346323,0.1406,55.39
+0,7,Throughput Balancer (ST-BLC),stblc,9377763,4703225,0.2133,49.85
+0,8,Throughput Balancer (ST-BLC),stblc,2533145,1460139,0.7895,42.36
+0,9,Throughput Balancer (ST-BLC),stblc,14700696,7414869,0.1360,49.56
+0,10,Throughput Balancer (ST-BLC),stblc,1951346,1226522,1.0249,37.14
+0,11,Throughput Balancer (ST-BLC),stblc,8538978,4714191,0.2342,44.79
+0,12,Throughput Balancer (ST-BLC),stblc,2447160,1451917,0.8173,40.67
+0,13,Throughput Balancer (ST-BLC),stblc,920256,685057,2.1733,25.56
+0,14,Throughput Balancer (ST-BLC),stblc,2017329,1246859,0.9914,38.19
+0,15,Throughput Balancer (ST-BLC),stblc,8554186,4200160,0.2338,50.90
+0,0,Throughput Balancer (AT-BLC),atblc,13941298,6732923,0.1435,51.71
+0,1,Throughput Balancer (AT-BLC),atblc,9192092,4392131,0.2176,52.22
+0,2,Throughput Balancer (AT-BLC),atblc,14687864,7064633,0.1362,51.90
+0,3,Throughput Balancer (AT-BLC),atblc,10330769,4966611,0.1936,51.92
+0,4,Throughput Balancer (AT-BLC),atblc,13368816,6543902,0.1496,51.05
+0,5,Throughput Balancer (AT-BLC),atblc,6428886,3352514,0.3111,47.85
+0,6,Throughput Balancer (AT-BLC),atblc,14353062,6346323,0.1393,55.78
+0,7,Throughput Balancer (AT-BLC),atblc,9876067,4703225,0.2025,52.38
+0,8,Throughput Balancer (AT-BLC),atblc,2500765,1460139,0.7998,41.61
+0,9,Throughput Balancer (AT-BLC),atblc,14800617,7414869,0.1351,49.90
+0,10,Throughput Balancer (AT-BLC),atblc,2046864,1226522,0.9771,40.08
+0,11,Throughput Balancer (AT-BLC),atblc,8954113,4714191,0.2234,47.35
+0,12,Throughput Balancer (AT-BLC),atblc,2490595,1451917,0.8030,41.70
+0,13,Throughput Balancer (AT-BLC),atblc,1030744,685057,1.9403,33.54
+0,14,Throughput Balancer (AT-BLC),atblc,1832162,1246859,1.0916,31.95
+0,15,Throughput Balancer (AT-BLC),atblc,8828178,4200160,0.2265,52.42
+0,0,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,12374491,6732923,0.1616,45.59
+0,1,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,8322884,4392131,0.2403,47.23
+0,2,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,12753430,7064633,0.1568,44.61
+0,3,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,8837707,4966611,0.2263,43.80
+0,4,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,11791229,6543902,0.1696,44.50
+0,5,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,5756521,3352514,0.3474,41.76
+0,6,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,10839823,6346323,0.1845,41.45
+0,7,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,8857844,4703225,0.2258,46.90
+0,8,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,2224416,1460139,0.8991,34.36
+0,9,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,13090057,7414869,0.1528,43.35
+0,10,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,1829514,1226522,1.0932,32.96
+0,11,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,8132240,4714191,0.2459,42.03
+0,12,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,2300905,1451917,0.8692,36.90
+0,13,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,920552,685057,2.1726,25.58
+0,14,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,1772842,1246859,1.1281,29.67
+0,15,E-BLC (AdaptLend+DecoupleN+BLP+QoS+PREA),eblc,7652734,4200160,0.2613,45.12

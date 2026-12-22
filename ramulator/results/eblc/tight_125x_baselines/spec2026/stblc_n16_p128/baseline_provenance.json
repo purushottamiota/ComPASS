@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-22T05:32:11.185013",
+  "git_commit": "5ce5602",
+  "pim_scope": "channel",
+  "rerun_keys": [
+    "stblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2026/target1.25",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/tight_125x_baselines/spec2026/stblc_n16_p128",
+  "n_limit": 16,
+  "p_limit": 128
+}

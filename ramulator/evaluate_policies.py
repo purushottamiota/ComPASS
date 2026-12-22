@@ -1463,6 +1463,8 @@ def main():
     parser.add_argument('--eblc-max-turn-lend', type=int, default=None, help='Set eblc_max_turn_lend per host turn for E-BLC (default: controller default 16)')
     parser.add_argument('--eblc-max-epoch-lend', type=int, default=None, help='Set eblc_max_epoch_lend per tREFI epoch for E-BLC (default: controller default 32)')
     parser.add_argument('--baseline-dir', default=None, help='Reuse already-run PIM-Only and baseline policies (.stats / _pim_jobs) from this read-only directory; only run E-BLC into --out-dir')
+    parser.add_argument('--n-limit', type=int, default=None, help='Override initial/static host turn quota n_limit on BLC schedulers (ST-BLC, AT-BLC, E-BLC)')
+    parser.add_argument('--p-limit', type=int, default=None, help='Override PIM turn quota p_limit on BLC schedulers (ST-BLC, AT-BLC, E-BLC)')
     parser.add_argument('--pim-scope', choices=['channel', 'rank', 'eblc_rank'], default='channel', help='PIM mode tracking scope for generated configs (default: channel)')
     parser.add_argument('--protect-actq-banks', choices=['on', 'off'], default=None, help='Explicitly set protect_actq_banks on BLC schedulers (for rank control ablations; omitted by default)')
     parser.add_argument('--rerun-keys', nargs='+', default=None, help='When --baseline-dir is set, force re-running these policy keys into --out-dir (e.g. --rerun-keys atblc eblc)')
@@ -1618,19 +1620,29 @@ def main():
             'pim_readq_cap': args.pim_readq_cap if args.pim_readq_cap is not None else 0.50,
         },
         {
-            'name': 'Throughput Balancer (ST-BLC)' + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'stblc' in rerun_keys_set)) else ''),
+            'name': 'Throughput Balancer (ST-BLC)'
+                    + (f" [N={args.n_limit}]" if (args.n_limit is not None and (baseline_src_dir is None or 'stblc' in rerun_keys_set)) else '')
+                    + (f" [P={args.p_limit}]" if (args.p_limit is not None and (baseline_src_dir is None or 'stblc' in rerun_keys_set)) else '')
+                    + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'stblc' in rerun_keys_set)) else ''),
             'key': 'stblc',
             'pim': True,
             'policy': 'ST_BLC',
             'work': pim_work,
+            'n_limit': args.n_limit,
+            'p_limit': args.p_limit,
             'protect_actq_banks': args.protect_actq_banks,
         },
         {
-            'name': 'Throughput Balancer (AT-BLC)' + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else ''),
+            'name': 'Throughput Balancer (AT-BLC)'
+                    + (f" [N={args.n_limit}]" if (args.n_limit is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else '')
+                    + (f" [P={args.p_limit}]" if (args.p_limit is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else '')
+                    + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else ''),
             'key': 'atblc',
             'pim': True,
             'policy': 'AT_BLC',
             'work': pim_work,
+            'n_limit': args.n_limit,
+            'p_limit': args.p_limit,
             'protect_actq_banks': args.protect_actq_banks,
         },
     ]
@@ -1661,6 +1673,8 @@ def main():
             'pim': True,
             'policy': 'E_BLC',
             'work': pim_work,
+            'n_limit': args.n_limit,
+            'p_limit': args.p_limit,
             'eblc_lending': args.eblc_lending,
             'eblc_adaptive_lending': args.eblc_adaptive_lending,
             'eblc_decouple_base_n': args.eblc_decouple_base_n,
@@ -1800,6 +1814,7 @@ def main():
                 create_config(
                     base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'],
                     pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
+                    n_limit=exp.get('n_limit'), p_limit=exp.get('p_limit'),
                     pim_readq_cap=exp.get('pim_readq_cap'),
                     cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,
                     eblc_lending=exp.get('eblc_lending'), eblc_adaptive_lending=exp.get('eblc_adaptive_lending'),
@@ -2131,14 +2146,19 @@ def main():
     if baseline_src_dir is not None:
         prov_path = os.path.join(results_dir, "baseline_provenance.json")
         with open(prov_path, 'w') as pf:
-            json.dump({
+            prov_obj = {
                 "timestamp": datetime.now().isoformat(),
                 "git_commit": git_commit,
                 "pim_scope": args.pim_scope,
                 "rerun_keys": sorted(rerun_keys_set),
                 "baseline_dir": os.path.abspath(baseline_src_dir),
                 "out_dir": os.path.abspath(results_dir),
-            }, pf, indent=2)
+            }
+            if args.n_limit is not None:
+                prov_obj["n_limit"] = args.n_limit
+            if args.p_limit is not None:
+                prov_obj["p_limit"] = args.p_limit
+            json.dump(prov_obj, pf, indent=2)
 
     shutil.rmtree(stage_cwd, ignore_errors=True)
 
