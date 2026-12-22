@@ -111,34 +111,5 @@
 ## 5. Ramulator 2.1, LPDDR5 & Staleness Notes
 
 - **LPDDR5-6400 Model:** Repository uses **Ramulator 1.0** (`Makefile`, C++11) with JESD209-5C Table 339/377 & Ramulator 2.1 timing rules backported in commit `b7e6fda` (`nCL=68, nRCD=60, nRPpb=60, nRPab=68, nCWL=36, nRAS=136, nRC=196, nWR=112`, sibling-rank turnarounds, `+4 WCK` on `WR->PRE/PREA/WRA->ACT`, `Level::Rank` refresh constraints, `12Gb_x16`, `nPBR2PBR=288`, `nPBR2ACT=24`). Remaining v1.0 simplifications: separate `BankGroup` tree level (`tCCDS/L`, `tRRDS/L`, `tWTRS/L`), split `ACT1`/`ACT2`, `CAS` `nWCKPST`, and `PDE`/`PDX`/`SREF`/`SREFX` timing entries.
-- **No Stale Data:** All 50 rows in [`unified_gb04_summary.csv`](unified_gb04_summary.csv) ran on rebuilt **`5ce5602`** (`PIM-Only = 709,928`); channel-scope baselines in [`baseline_comparison_table.csv`](baseline_comparison_table.csv) come from JESD209-5C `results/{spec2006,spec2026}/target*/` (verified bit-exact at `1.25x` on `5ce5602`). Legacy pre-JESD209-5C `700,102`-tick folders (`qos_study/`, `prea_lookahead_study/`, `archive_pre_jedec_coupled_lending/`) are excluded.
-- **CLI Note:** Omit `--trace-dir` for `--suite spec2006` in `evaluate_policies.py` so `core0..core15` load in numeric order (passing `--trace-dir cputraces/16core_traces` sorts lexicographically).
-
-## 3. Lending-Mode Scorecard & Invariants (`40/40` `gb04` Runs)
-
-- **Invariant Checks:** `40/40` `gb04` runs achieve **`100.00%` Job QoS (`595/595` jobs)**, **`100.00%` Channel QoS**, **`0` missed jobs**, **`0` `Useless_ACTs`**, **`Max_Host_Util = 1.00000`**, and **`50/50` `Addr_Overflow_Reqs = 0`**. Global max `Wrst/Tgt = 0.9977x`.
-- **Non-Tied Cell Winners (by Host IPC across 8 cells excluding the 2 exact 4-way ties at `1.25x`):**
-  - **`gb04_adp` (Adaptive `{0,32,64}` + DecoupleN):** **`3/8`** (`SPEC2006 1.75x`, `SPEC2026 2.15x`, `SPEC2026 3.0x`) + ties both `1.25x` cells — **best overall unified configuration**.
-  - **`gb04_off`:** `2/8` (`SPEC2006 2.15x`, `SPEC2026 1.75x`) + ties both `1.25x` cells.
-  - **`gb04_s32`:** `2/8` (`SPEC2006 1.50x`, `SPEC2006 3.0x`) + ties both `1.25x` cells.
-  - **`gb04_s64`:** `1/8` (`SPEC2026 1.50x`) + ties both `1.25x` cells.
-
-## 4. Per-Channel Hardware Cost Estimate (`R=2, B=16, readq=writeq=64`)
-
-*(Excludes read-only simulation `Stats`, `N_timeline`, and `pim_job_log` vectors; division/EMA runs once per `12,480`-tick `tREFI` = `3.9 us` epoch, off the per-cycle command path.)*
-
-| Module | Per-Ch Bits | Per-Ch Bytes | 4-Ch Total |
-| :--- | :---: | :---: | :---: |
-| `AT-BLC` baseline *(reference, delta vs `ST-BLC`)* | `236 b` | `29.5 B` | `118.0 B` |
-| `eblc_lending` + `decouple_base_n` + `adaptive_lending` | `126 b` | `15.8 B` | `63.0 B` |
-| `eblc_blp` *(rank mode/row + `bank_pim_cas_ready[R][B]`)* | `290 b` | `36.2 B` | `145.0 B` |
-| `eblc_qos` + `warm_start` + `P<=256` *(incl. `60 b` programmable regs)* | `194 b` | `24.2 B` | `97.0 B` |
-| `eblc_prea_look` *(Config F, post-`5b85ec8`)* | `373 b` | `46.6 B` | `186.5 B` |
-| **Total E-BLC Delta** *(excl. shared rank mode/row/`cas_ready`)* | **`693 b`** | **`86.6 B`** | **`346.5 B` (`<0.35 KB`)** |
-| **Total E-BLC Full** *(incl. rank mode/row/`cas_ready`)* | **`983 b`** | **`122.9 B`** | **`491.5 B` (`<0.5 KB`)** |
-
-## 5. Ramulator 2.1, LPDDR5 & Staleness Notes
-
-- **LPDDR5-6400 Model:** Repository uses **Ramulator 1.0** (`Makefile`, C++11) with JESD209-5C Table 339/377 & Ramulator 2.1 timing rules backported in commit `b7e6fda` (`nCL=68, nRCD=60, nRPpb=60, nRPab=68, nCWL=36, nRAS=136, nRC=196, nWR=112`, sibling-rank turnarounds, `+4 WCK` on `WR->PRE/PREA/WRA->ACT`, `Level::Rank` refresh constraints, `12Gb_x16`, `nPBR2PBR=288`, `nPBR2ACT=24`). Remaining v1.0 simplifications: separate `BankGroup` tree level (`tCCDS/L`, `tRRDS/L`, `tWTRS/L`), split `ACT1`/`ACT2`, `CAS` `nWCKPST`, and `PDE`/`PDX`/`SREF`/`SREFX` timing entries.
-- **No Stale Data:** All 50 rows in [`unified_gb04_summary.csv`](unified_gb04_summary.csv) ran on rebuilt **`5ce5602`** (`PIM-Only = 709,928`); channel-scope baselines in [`baseline_comparison_table.csv`](baseline_comparison_table.csv) come from JESD209-5C `results/{spec2006,spec2026}/target*/` (verified bit-exact at `1.25x` on `5ce5602`). Legacy pre-JESD209-5C `700,102`-tick folders (`qos_study/`, `prea_lookahead_study/`, `archive_pre_jedec_coupled_lending/`) are excluded.
+- **No Stale Data:** All 50 rows in [`unified_gb04_summary.csv`](unified_gb04_summary.csv) ran on rebuilt **`5ce5602`** (`PIM-Only = 709,928`); channel-scope baselines in [`baseline_comparison_table.csv`](baseline_comparison_table.csv) come from JESD209-5C `results/{spec2006,spec2026}/target*/` (verified bit-exact at `1.25x` on `5ce5602`). Legacy pre-JESD209-5C `700,102`-tick folders (`qos_study/`, `prea_lookahead_study/`, `archive_pre_jedec_coupled_lending/`) were removed from `main` and archived under Git tag `archive-pre-jedec-studies`.
 - **CLI Note:** Omit `--trace-dir` for `--suite spec2006` in `evaluate_policies.py` so `core0..core15` load in numeric order (passing `--trace-dir cputraces/16core_traces` sorts lexicographically).

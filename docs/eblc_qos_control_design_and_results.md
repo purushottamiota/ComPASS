@@ -2,8 +2,8 @@
 
 This document records the architecture, step-by-step development, review hardening, calibration, and verified cross-regime results of the **QoS / slack-aware controller (`eblc_qos`)** implemented in [`ramulator/src/Controller.h`](../ramulator/src/Controller.h) and wired into [`ramulator/evaluate_policies.py`](../ramulator/evaluate_policies.py).
 
-- **Step-by-Step Study Artifacts Index:** [`ramulator/results/eblc/qos_study/README.md`](../ramulator/results/eblc/qos_study/README.md)
-- **Verification Summary Report:** [`ramulator/results/eblc/qos_study/qos_verification_report.md`](../ramulator/results/eblc/qos_study/qos_verification_report.md)
+- **Final Unified JESD209-5C Results (`5ce5602`, `PIM-Only = 709,928`):** [`ramulator/results/eblc/unified_gb04_qos/unified_gb04_report.md`](../ramulator/results/eblc/unified_gb04_qos/unified_gb04_report.md)
+- **Archived Pre-JESD209-5C Study (`700,102`, Steps 1–6):** Removed from `main` and preserved under Git tag `archive-pre-jedec-studies` (`git checkout archive-pre-jedec-studies -- ramulator/results/eblc/qos_study`).
 
 > **Isolation & Compatibility Scope:** Every scheduling and prediction change is strictly gated on `policy_type == PolicyType::E_BLC && eblc_qos` (and `!configs.is_pim_only()` at `Controller.h:1432`), keeping all baselines (`Baseline`, `FR-FCFS`, `Batch`, `ST-BLC`, `AT-BLC`), `E-BLC (all flags off)`, `E-BLC (lending)`, and `E-BLC (blp)` (`eblc_qos = off`) completely untouched.
 
@@ -46,22 +46,22 @@ Unlike `AT-BLC`, which only adapts `N_limit` once per `tREFI` refresh epoch (`12
 
 ---
 
-## 2. Step-by-Step Progression & Calibration
+## 2. Step-by-Step Progression & Calibration *(Archived under tag `archive-pre-jedec-studies`)*
 
-All step outputs live under [`ramulator/results/eblc/qos_study/`](../ramulator/results/eblc/qos_study/):
+All pre-JESD209-5C (`700,102`-tick) step outputs are archived under Git tag `archive-pre-jedec-studies` (`ramulator/results/eblc/qos_study/`):
 
-1. **[`step1_hardware_slack_predictor_and_parity/`](../ramulator/results/eblc/qos_study/step1_hardware_slack_predictor_and_parity/):** Predictor-only instrumentation (`sched_ref`-anchored EMA + cumulative rate) with zero scheduling changes; verified exact parity with `AT-BLC` (`10.0948` IPC, `88,018` Mode PREAs, `100.0%` QoS in [`step1_slack_predictor_and_parity_summary.csv`](../ramulator/results/eblc/qos_study/step1_hardware_slack_predictor_and_parity/step1_slack_predictor_and_parity_summary.csv)).
-2. **[`step2_slack_driven_quota_and_opp_host_gate/`](../ramulator/results/eblc/qos_study/step2_slack_driven_quota_and_opp_host_gate/):** Enabled `N_limit` quota adaptation, `qos_at_risk` throttling, PIM turn boost (`64 -> 128`), and opportunistic gating; revealed unlatched PIM boost causing `6,304` `PIM_Row_PREAs` at `2.15x` and blind lending/EMA edge cases ([`step2_slack_driven_quota_and_gate_summary.csv`](../ramulator/results/eblc/qos_study/step2_slack_driven_quota_and_opp_host_gate/step2_slack_driven_quota_and_gate_summary.csv)).
-3. **[`step3_edge_hardening_and_row_aligned_pim_turns/`](../ramulator/results/eblc/qos_study/step3_edge_hardening_and_row_aligned_pim_turns/):** Latched row-aligned `turn_P_limit` (cutting `2.15x` `PIM_Row_PREAs` from `6,304` down to `212` and recovering `IPC = 10.3099`), added pause resets and `target_time_T > 0` guards, and validated across `SPEC2006` regimes ([`step3_edge_hardening_and_cross_regime_summary.csv`](../ramulator/results/eblc/qos_study/step3_edge_hardening_and_row_aligned_pim_turns/step3_edge_hardening_and_cross_regime_summary.csv)).
-4. **[`step4_threshold_calibration_and_blp_lending_ablation/`](../ramulator/results/eblc/qos_study/step4_threshold_calibration_and_blp_lending_ablation/):** Added `last_epoch_delta > blc_lambda` safety to `lend_cond`, swept EMA `alpha ∈ {0.125, 0.25, 0.5}` and threshold profiles on `2.15x` & `1.50x` ([`step4_threshold_and_ema_calibration_sweep.csv`](../ramulator/results/eblc/qos_study/step4_threshold_calibration_and_blp_lending_ablation/step4_threshold_and_ema_calibration_sweep.csv)), selected **Profile B (`0.06 / 0.04 / 0.00`, `alpha = 0.25`)** on the QoS-throughput Pareto frontier (since `0.04 / 0.02` dropped `Full 1.50x` QoS to `53.33%`), and quantified `BLP + Lending + QoS` synergy (`BLP+Lend32` without QoS failed `1.50x` at `21.43%` QoS while `Full 1.50x` hit `100.00%` QoS in [`step4_blp_lending_qos_ablation_summary.csv`](../ramulator/results/eblc/qos_study/step4_threshold_calibration_and_blp_lending_ablation/step4_blp_lending_qos_ablation_summary.csv)).
-5. **[`step5_final_review_fixes_and_cross_regime_verification/`](../ramulator/results/eblc/qos_study/step5_final_review_fixes_and_cross_regime_verification/):** Applied post-review fixes (`[0.03, 0.06)` tier-0 deadband via `qos_thresh_recover = 0.03`, `prev_job_p_boosted` carry-over reducing wait from `12` epochs to `3` / `2`, rollover `turn_P_limit` reset, split `QoS_Blocked_Lends` / `QoS_Blocked_BLP_Cycles` stats, and monotonic override clamp guard).
-6. **[`step6_p_boost_hysteresis_and_statistical_verification/`](../ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/):** Added `qos_p_boost_active` hysteresis (unlocking `MeanP_T = 120.26`, `Stdy/Tgt = 0.9955x`, `80.0%` sys / `95.0%` ch QoS on `SPEC2006 1.25x`), replaced `min(consecutive_host, turn_base_N)` with `max(0, consecutive_host - turn_lent_consumed)` (`Max host_util = 1.0000`), wired `Useless_ACTs` into `evaluate_policies.py`, and ran [`verify_qos_results.py`](../ramulator/verify_qos_results.py) ([`qos_statistical_and_dram_report.md`](../ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_statistical_and_dram_report.md), [`qos_hypothesis_tests.csv`](../ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv)).
+1. **`step1_hardware_slack_predictor_and_parity/`:** Predictor-only instrumentation (`sched_ref`-anchored EMA + cumulative rate) with zero scheduling changes; verified exact parity with `AT-BLC` (`10.0948` IPC, `88,018` Mode PREAs, `100.0%` QoS in `step1_slack_predictor_and_parity_summary.csv`).
+2. **`step2_slack_driven_quota_and_opp_host_gate/`:** Enabled `N_limit` quota adaptation, `qos_at_risk` throttling, PIM turn boost (`64 -> 128`), and opportunistic gating; revealed unlatched PIM boost causing `6,304` `PIM_Row_PREAs` at `2.15x` and blind lending/EMA edge cases (`step2_slack_driven_quota_and_gate_summary.csv`).
+3. **`step3_edge_hardening_and_row_aligned_pim_turns/`:** Latched row-aligned `turn_P_limit` (cutting `2.15x` `PIM_Row_PREAs` from `6,304` down to `212` and recovering `IPC = 10.3099`), added pause resets and `target_time_T > 0` guards, and validated across `SPEC2006` regimes (`step3_edge_hardening_and_cross_regime_summary.csv`).
+4. **`step4_threshold_calibration_and_blp_lending_ablation/`:** Added `last_epoch_delta > blc_lambda` safety to `lend_cond`, swept EMA `alpha ∈ {0.125, 0.25, 0.5}` and threshold profiles on `2.15x` & `1.50x` (`step4_threshold_and_ema_calibration_sweep.csv`), selected **Profile B (`0.06 / 0.04 / 0.00`, `alpha = 0.25`)** on the QoS-throughput Pareto frontier (since `0.04 / 0.02` dropped `Full 1.50x` QoS to `53.33%`), and quantified `BLP + Lending + QoS` synergy (`BLP+Lend32` without QoS failed `1.50x` at `21.43%` QoS while `Full 1.50x` hit `100.00%` QoS in `step4_blp_lending_qos_ablation_summary.csv`).
+5. **`step5_final_review_fixes_and_cross_regime_verification/`:** Applied post-review fixes (`[0.03, 0.06)` tier-0 deadband via `qos_thresh_recover = 0.03`, `prev_job_p_boosted` carry-over reducing wait from `12` epochs to `3` / `2`, rollover `turn_P_limit` reset, split `QoS_Blocked_Lends` / `QoS_Blocked_BLP_Cycles` stats, and monotonic override clamp guard).
+6. **`step6_p_boost_hysteresis_and_statistical_verification/`:** Added `qos_p_boost_active` hysteresis (unlocking `MeanP_T = 120.26`, `Stdy/Tgt = 0.9955x`, `80.0%` sys / `95.0%` ch QoS on `SPEC2006 1.25x`), replaced `min(consecutive_host, turn_base_N)` with `max(0, consecutive_host - turn_lent_consumed)` (`Max host_util = 1.0000`), wired `Useless_ACTs` into `evaluate_policies.py`, and ran [`verify_qos_results.py`](../ramulator/verify_qos_results.py) (`qos_statistical_and_dram_report.md`, `qos_hypothesis_tests.csv`).
 
 ---
 
-## 3. Verification Gates & Final Cross-Regime Results (`Step 6`)
+## 3. Verification Gates & Final Cross-Regime Results (`Step 6`, Pre-JESD209-5C Archive)
 
-Sources: [`qos_verification_report.md`](../ramulator/results/eblc/qos_study/qos_verification_report.md), [`qos_statistical_and_dram_report.md`](../ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_statistical_and_dram_report.md), and [`qos_hypothesis_tests.csv`](../ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv) (`2.40 GHz / 3:4` primary unless noted; includes full `SPEC CPU2006` + 26-trace / 2-mix `SPEC CPU2026` suites).
+Sources (archived under Git tag `archive-pre-jedec-studies`): `qos_verification_report.md`, `qos_statistical_and_dram_report.md`, and `qos_hypothesis_tests.csv` (`2.40 GHz / 3:4` primary unless noted; includes full `SPEC CPU2006` + 26-trace / 2-mix `SPEC CPU2026` suites). For current JESD209-5C (`709,928`) results, see **§3.5–3.6** below.
 
 ### 3.1 Compatibility, DRAM & Accounting Gates (`SPEC2006` + `SPEC2026`)
 
@@ -118,11 +118,11 @@ Sources: [`qos_verification_report.md`](../ramulator/results/eblc/qos_study/qos_
 | **`1.25x`** | `E-BLC (QoS)` | `32.3997` (`29.15%`) | `77.69%` (`0.5329`) | `14.45` / `105.26` | `1.0192x` (`0.9960x`) | **`54.55%`** *(ch `82.96%`)* | `0 / 0` | `28,006` |
 | **`1.25x`** | `E-BLC (Full)` | `32.1681` (`29.67%`) | `77.24%` (`0.5307`) | `14.27` / `101.99` | `1.0181x` (`0.9952x`) | **`54.55%`** | `28,384 / 20,432,168` | `25,890` |
 
-*(Footnotes: On `spec2026_1.25_qos`, `ChQoS = 82.96%` spans `ChJobs = 135` (`[21,21,20,21]` on `mix0` + `[13,13,13,13]` on `mix1`) as Channel 2 lagged by 1 job at exit. Tighter-target Step 6 folders `spec2006_{1.25,1.50}_*` and `spec2026_{1.25,1.50,1.75}_*` embed `target2.15`'s reused `AT-BLC`; regime-matched `AT-BLC` values above are pulled from [`step3`](../ramulator/results/eblc/qos_study/step3_edge_hardening_and_row_aligned_pim_turns/) (`atblc_125`, `atblc_150`) and `results/spec2026/target*`.)*
+*(Footnotes: On `spec2026_1.25_qos`, `ChQoS = 82.96%` spans `ChJobs = 135` (`[21,21,20,21]` on `mix0` + `[13,13,13,13]` on `mix1`) as Channel 2 lagged by 1 job at exit. Tighter-target Step 6 folders `spec2006_{1.25,1.50}_*` and `spec2026_{1.25,1.50,1.75}_*` embed `target2.15`'s reused `AT-BLC`; regime-matched `AT-BLC` values above are pulled from archived `step3` (`atblc_125`, `atblc_150`, tag `archive-pre-jedec-studies`) and `results/spec2026/target*`.)*
 
 ### 3.4 Paired Statistical Hypothesis Tests (`SPEC2006` `n = 16` Cores, `SPEC2026` `n = 26` Benchmarks, Wilcoxon `method='exact'`, `10,000` Bootstraps)
 
-Source: [`qos_hypothesis_tests.csv`](../ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv)
+Source (tag `archive-pre-jedec-studies`): `ramulator/results/eblc/qos_study/step6_p_boost_hysteresis_and_statistical_verification/qos_hypothesis_tests.csv`
 
 | Hypothesis (`Comparison`) | Regime | Mean `Delta_SD` (`pp`) | `95% Boot CI` | Cohen `d_z` | Wilcoxon `p` | Holm `p_adj` | Summary (`IPC` chg, `WstCore`, `HrmSpd`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
