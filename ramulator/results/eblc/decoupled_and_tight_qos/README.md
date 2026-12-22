@@ -1,5 +1,5 @@
 # Decoupled `base_N` Lending & Tight-Deadline (`1.25x`) E-BLC Study
-All **74** configurations below were generated on the verified post-fix [Controller.h](../../../src/Controller.h) build against the **same frozen JESD209-5C baselines** (`ramulator/configs/LPDDR5-PIM.cfg` untouched, `ramulator/results/spec2006/` and `ramulator/results/spec2026/` untouched). Iso-timing comparators (`AT-BLC`, `Full (lend=off)`) are taken from those same JESD209-5C baselines and [jedec_blp_and_coupled_lending_ablation](../jedec_blp_and_coupled_lending_ablation/).
+All **74** configurations below were generated on the verified post-fix [Controller.h](../../../src/Controller.h) build against iso-timing JESD209-5C baselines (`ramulator/configs/LPDDR5-PIM.cfg` untouched): `1.25x`, `1.5x`, and `1.75x` use `2M` instructions (`595049a`, matching `11–28` PIM jobs), while `2.15x` and `3.0x` in `decoupled_lending/` were updated to **`6M` instructions (`expected_limit_insts = 6,000,000`, commit `e1842c8`)** so all loose-target runs also execute `12–29` (`>= 10`) PIM jobs against the regenerated `6M` baselines in `ramulator/results/{spec2006,spec2026}/target{2.15,3.0}/`. Iso-timing comparators (`AT-BLC`, `Full (lend=off)` at `2M`) are taken from those matching baselines and [jedec_blp_and_coupled_lending_ablation](../jedec_blp_and_coupled_lending_ablation/).
 
 ## Directory Layout
 - [all_results_summary.csv](all_results_summary.csv) — Machine-readable summary across all 74 runs.
@@ -70,68 +70,65 @@ Every `BLP`, `QoS`, and `Full` run in this archive records `Addr_Overflow_Reqs =
 - **SPEC CPU2026 `1.25x` reaches `96.97%` (`32/33`) cold and `100.00%` (`33/33`) with `Warm`:** Without `warm_start`, [`full_cold_p256_gb02`](tight_qos_1.25x/spec2026/full_cold_p256_gb02/) and [`all_no_warm_p256_gb04`](tight_qos_1.25x/spec2026/all_no_warm_p256_gb04/) reach **96.97% Job QoS / 99.24% Ch QoS** (missing 1 of 33 jobs by `+0.002x` / `+0.006x`), while [`full_warm_p256_gb02`](tight_qos_1.25x/spec2026/full_warm_p256_gb02/) achieves **100.00% Job & Channel QoS (`33/33`, `Wrst/Tgt = 0.999x`)**.
 - Notice `all_*` matches `full_*` at `1.25x` because `eblc_qos` correctly gates `LentCons = 0` bursts whenever QoS headroom is tight.
 
-## 3. Complete Decoupled `base_N` Lending Matrix (`1.50x`, `1.75x`, `2.15x`, `3.00x`, iso-JESD209-5C)
+## 3. Complete Decoupled `base_N` Lending Matrix (`1.50x`, `1.75x` @ `2M`; `2.15x`, `3.00x` @ `6M`, iso-JESD209-5C)
+- `1.5x` and `1.75x` run at `2,000,000` instructions (`11–22` PIM jobs). `2.15x` and `3.0x` run at `6,000,000` instructions (`12–29` PIM jobs) and compare against the matching regenerated `6M` `AT-BLC` baselines (the older `2M` `Full (lend=off)` runs are omitted from `2.15x`/`3.0x` to avoid `2M` vs. `6M` apples-to-oranges IPC comparisons).
 
 ### SPEC CPU2006
 | Mult | Variant | Host IPC | SD% | WstCore SD% | Job QoS% | Mean `BaseN` | LentCons | Mode PREA |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `1.5x` | `AT-BLC` (frozen) | 6.9854 | 56.68% | 67.95% | 100.00% | 16.09 | 0 | 197966 |
-| `1.5x` | `Full` (`lend=off`, iso-JEDEC) | 7.1596 | 55.59% | 68.31% | 100.00% | 16.07 | 0 | 114718 |
+| `1.5x` | `AT-BLC` (frozen, 2M) | 6.9854 | 56.68% | 67.95% | 100.00% | 16.09 | 0 | 197966 |
+| `1.5x` | `Full` (`lend=off`, 2M) | 7.1596 | 55.59% | 68.31% | 100.00% | 16.07 | 0 | 114718 |
 | `1.5x` | [base_ch_s32](decoupled_lending/spec2006/1.5/base_ch_s32/) | 6.9854 | 56.68% | 67.95% | 100.00% | 16.09 | 0 | 197966 |
 | `1.5x` | [base_ch_adapt](decoupled_lending/spec2006/1.5/base_ch_adapt/) | 6.9854 | 56.68% | 67.95% | 100.00% | 16.09 | 0 | 197966 |
 | `1.5x` | [blp_s32](decoupled_lending/spec2006/1.5/blp_s32/) | 7.8358 | 51.40% | 65.64% | 0.00% | 16.09 | 0 | 115898 |
 | `1.5x` | [full_s32](decoupled_lending/spec2006/1.5/full_s32/) | 7.1596 | 55.59% | 68.31% | 100.00% | 16.07 | 0 | 114718 |
 | `1.5x` | [full_adapt](decoupled_lending/spec2006/1.5/full_adapt/) | 7.1596 | 55.59% | 68.31% | 100.00% | 16.07 | 0 | 114718 |
-| `1.75x` | `AT-BLC` (frozen) | 8.0995 | 49.77% | 61.58% | 100.00% | 23.89 | 0 | 134494 |
-| `1.75x` | `Full` (`lend=off`, iso-JEDEC) | 9.0127 | 44.10% | 57.49% | 100.00% | 23.55 | 0 | 82515 |
+| `1.75x` | `AT-BLC` (frozen, 2M) | 8.0995 | 49.77% | 61.58% | 100.00% | 23.89 | 0 | 134494 |
+| `1.75x` | `Full` (`lend=off`, 2M) | 9.0127 | 44.10% | 57.49% | 100.00% | 23.55 | 0 | 82515 |
 | `1.75x` | [base_ch_s32](decoupled_lending/spec2006/1.75/base_ch_s32/) | 8.0073 | 50.34% | 61.83% | 100.00% | 23.06 | 5216 | 135094 |
 | `1.75x` | [base_ch_adapt](decoupled_lending/spec2006/1.75/base_ch_adapt/) | 8.0429 | 50.12% | 61.51% | 100.00% | 22.85 | 5084 | 135175 |
 | `1.75x` | [blp_s32](decoupled_lending/spec2006/1.75/blp_s32/) | 8.6482 | 46.36% | 57.82% | 100.00% | 17.79 | 3151 | 82063 |
 | `1.75x` | [full_s32](decoupled_lending/spec2006/1.75/full_s32/) | 9.0111 | 44.11% | 57.43% | 100.00% | 23.47 | 478 | 84210 |
 | `1.75x` | [full_adapt](decoupled_lending/spec2006/1.75/full_adapt/) | 9.0163 | 44.08% | 57.43% | 100.00% | 23.79 | 161 | 83501 |
-| `2.15x` | `AT-BLC` (frozen) | 9.5241 | 40.93% | 56.57% | 100.00% | 46.61 | 0 | 89745 |
-| `2.15x` | `Full` (`lend=off`, iso-JEDEC) | 10.7551 | 33.29% | 46.75% | 100.00% | 41.13 | 0 | 54681 |
-| `2.15x` | [base_ch_s32](decoupled_lending/spec2006/2.15/base_ch_s32/) | 9.6210 | 40.33% | 55.30% | 100.00% | 39.97 | 5486 | 93116 |
-| `2.15x` | [base_ch_adapt](decoupled_lending/spec2006/2.15/base_ch_adapt/) | 9.6671 | 40.04% | 54.66% | 100.00% | 39.64 | 5572 | 93418 |
-| `2.15x` | [blp_s32](decoupled_lending/spec2006/2.15/blp_s32/) | 10.4436 | 35.23% | 49.39% | 100.00% | 35.00 | 5182 | 55673 |
-| `2.15x` | [full_s32](decoupled_lending/spec2006/2.15/full_s32/) | 10.6592 | 33.89% | 46.62% | 100.00% | 41.06 | 701 | 54900 |
-| `2.15x` | [full_adapt](decoupled_lending/spec2006/2.15/full_adapt/) | 10.8008 | 33.01% | 46.75% | 100.00% | 40.88 | 498 | 54900 |
-| `3.0x` | `AT-BLC` (frozen) | 10.9481 | 32.10% | 45.08% | 100.00% | 81.92 | 0 | 58175 |
-| `3.0x` | `Full` (`lend=off`, iso-JEDEC) | 11.8267 | 26.65% | 35.90% | 100.00% | 80.18 | 0 | 32693 |
-| `3.0x` | [base_ch_s32](decoupled_lending/spec2006/3.0/base_ch_s32/) | 11.0373 | 31.54% | 43.50% | 100.00% | 75.54 | 4580 | 57954 |
-| `3.0x` | [base_ch_adapt](decoupled_lending/spec2006/3.0/base_ch_adapt/) | 11.0420 | 31.52% | 44.70% | 100.00% | 75.69 | 4206 | 58480 |
-| `3.0x` | [blp_s64](decoupled_lending/spec2006/3.0/blp_s64/) | 11.7277 | 27.26% | 36.00% | 100.00% | 71.51 | 2872 | 33042 |
-| `3.0x` | [full_s32](decoupled_lending/spec2006/3.0/full_s32/) | 11.7705 | 27.00% | 37.00% | 100.00% | 80.27 | 3537 | 33524 |
-| `3.0x` | [full_adapt](decoupled_lending/spec2006/3.0/full_adapt/) | 11.8089 | 26.76% | 35.93% | 100.00% | 79.94 | 1426 | 32732 |
+| `2.15x` | `AT-BLC` (6M) | 11.0889 | 38.66% | 55.80% | 100.00% | 45.99 | 0 | 264254 |
+| `2.15x` | [base_ch_s32](decoupled_lending/spec2006/2.15/base_ch_s32/) | 11.1726 | 38.20% | 54.11% | 100.00% | 39.58 | 16316 | 268210 |
+| `2.15x` | [base_ch_adapt](decoupled_lending/spec2006/2.15/base_ch_adapt/) | 11.2141 | 37.97% | 54.89% | 100.00% | 39.57 | 15778 | 268089 |
+| `2.15x` | [blp_s32](decoupled_lending/spec2006/2.15/blp_s32/) | 12.1801 | 32.62% | 47.99% | 100.00% | 34.71 | 14638 | 163749 |
+| `2.15x` | [full_s32](decoupled_lending/spec2006/2.15/full_s32/) | 12.4035 | 31.39% | 45.76% | 100.00% | 40.94 | 2377 | 162654 |
+| `2.15x` | [full_adapt](decoupled_lending/spec2006/2.15/full_adapt/) | 12.4355 | 31.21% | 45.77% | 100.00% | 40.81 | 1556 | 162404 |
+| `3.0x` | `AT-BLC` (6M) | 13.0139 | 28.01% | 45.00% | 100.00% | 81.85 | 0 | 161989 |
+| `3.0x` | [base_ch_s32](decoupled_lending/spec2006/3.0/base_ch_s32/) | 13.0720 | 27.69% | 43.61% | 100.00% | 75.25 | 12212 | 158788 |
+| `3.0x` | [base_ch_adapt](decoupled_lending/spec2006/3.0/base_ch_adapt/) | 13.0871 | 27.61% | 43.24% | 100.00% | 75.68 | 11682 | 160227 |
+| `3.0x` | [blp_s64](decoupled_lending/spec2006/3.0/blp_s64/) | 13.8157 | 23.58% | 36.22% | 100.00% | 70.34 | 9778 | 96804 |
+| `3.0x` | [full_s32](decoupled_lending/spec2006/3.0/full_s32/) | 13.7698 | 23.83% | 36.99% | 100.00% | 79.33 | 10287 | 97475 |
+| `3.0x` | [full_adapt](decoupled_lending/spec2006/3.0/full_adapt/) | 13.8522 | 23.37% | 35.67% | 100.00% | 78.82 | 2431 | 95511 |
 
 ### SPEC CPU2026
 | Mult | Variant | Host IPC | SD% | WstCore SD% | Job QoS% | Mean `BaseN` | LentCons | Mode PREA |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `1.5x` | `AT-BLC` (frozen) | 35.8480 | 21.22% | 70.02% | 95.45% | 16.13 | 0 | 125282 |
-| `1.5x` | `Full` (`lend=off`, iso-JEDEC) | 37.6567 | 17.09% | 69.63% | 100.00% | 17.16 | 0 | 79930 |
+| `1.5x` | `AT-BLC` (frozen, 2M) | 35.8480 | 21.22% | 70.02% | 95.45% | 16.13 | 0 | 125282 |
+| `1.5x` | `Full` (`lend=off`, 2M) | 37.6567 | 17.09% | 69.63% | 100.00% | 17.16 | 0 | 79930 |
 | `1.5x` | [base_ch_s32](decoupled_lending/spec2026/1.5/base_ch_s32/) | 35.8480 | 21.22% | 70.02% | 95.45% | 16.13 | 0 | 125282 |
 | `1.5x` | [base_ch_adapt](decoupled_lending/spec2026/1.5/base_ch_adapt/) | 35.8480 | 21.22% | 70.02% | 95.45% | 16.13 | 0 | 125282 |
 | `1.5x` | [blp_s32](decoupled_lending/spec2026/1.5/blp_s32/) | 37.7120 | 16.99% | 67.66% | 45.00% | 16.14 | 0 | 78024 |
 | `1.5x` | [full_s32](decoupled_lending/spec2026/1.5/full_s32/) | 37.6569 | 17.09% | 69.60% | 100.00% | 17.10 | 16 | 79897 |
 | `1.5x` | [full_adapt](decoupled_lending/spec2026/1.5/full_adapt/) | 37.6567 | 17.09% | 69.63% | 100.00% | 17.16 | 0 | 79930 |
-| `1.75x` | `AT-BLC` (frozen) | 38.1562 | 15.95% | 63.64% | 100.00% | 32.49 | 0 | 88708 |
-| `1.75x` | `Full` (`lend=off`, iso-JEDEC) | 39.8763 | 12.09% | 59.97% | 100.00% | 35.31 | 0 | 53988 |
+| `1.75x` | `AT-BLC` (frozen, 2M) | 38.1562 | 15.95% | 63.64% | 100.00% | 32.49 | 0 | 88708 |
+| `1.75x` | `Full` (`lend=off`, 2M) | 39.8763 | 12.09% | 59.97% | 100.00% | 35.31 | 0 | 53988 |
 | `1.75x` | [base_ch_s32](decoupled_lending/spec2026/1.75/base_ch_s32/) | 38.0567 | 16.20% | 63.54% | 100.00% | 30.68 | 4525 | 89052 |
 | `1.75x` | [base_ch_adapt](decoupled_lending/spec2026/1.75/base_ch_adapt/) | 38.2067 | 15.85% | 63.50% | 100.00% | 31.04 | 4080 | 89255 |
 | `1.75x` | [blp_s32](decoupled_lending/spec2026/1.75/blp_s32/) | 39.6294 | 12.70% | 60.78% | 100.00% | 29.15 | 3892 | 55464 |
 | `1.75x` | [full_s32](decoupled_lending/spec2026/1.75/full_s32/) | 40.0225 | 11.77% | 60.26% | 100.00% | 34.80 | 486 | 54650 |
 | `1.75x` | [full_adapt](decoupled_lending/spec2026/1.75/full_adapt/) | 39.9424 | 11.96% | 60.09% | 100.00% | 34.57 | 408 | 54449 |
-| `2.15x` | `AT-BLC` (frozen) | 39.5019 | 12.87% | 53.55% | 100.00% | 64.65 | 0 | 56650 |
-| `2.15x` | `Full` (`lend=off`, iso-JEDEC) | 40.5095 | 10.62% | 50.23% | 100.00% | 58.50 | 0 | 36767 |
-| `2.15x` | [base_ch_s32](decoupled_lending/spec2026/2.15/base_ch_s32/) | 39.5295 | 12.81% | 54.01% | 100.00% | 61.83 | 7506 | 57655 |
-| `2.15x` | [base_ch_adapt](decoupled_lending/spec2026/2.15/base_ch_adapt/) | 39.4602 | 12.97% | 54.12% | 100.00% | 61.20 | 5971 | 57918 |
-| `2.15x` | [blp_s32](decoupled_lending/spec2026/2.15/blp_s32/) | 40.5934 | 10.45% | 51.24% | 100.00% | 62.62 | 7082 | 37378 |
-| `2.15x` | [full_s32](decoupled_lending/spec2026/2.15/full_s32/) | 40.6181 | 10.39% | 50.46% | 100.00% | 59.81 | 1734 | 36989 |
-| `2.15x` | [full_adapt](decoupled_lending/spec2026/2.15/full_adapt/) | 40.6788 | 10.26% | 50.32% | 100.00% | 58.28 | 920 | 36916 |
-| `3.0x` | `AT-BLC` (frozen) | 39.6922 | 12.43% | 43.86% | 100.00% | 106.77 | 0 | 38364 |
-| `3.0x` | `Full` (`lend=off`, iso-JEDEC) | 40.7876 | 10.00% | 37.11% | 100.00% | 107.32 | 0 | 21092 |
-| `3.0x` | [base_ch_s32](decoupled_lending/spec2026/3.0/base_ch_s32/) | 39.7216 | 12.37% | 43.92% | 100.00% | 105.41 | 2756 | 38266 |
-| `3.0x` | [base_ch_adapt](decoupled_lending/spec2026/3.0/base_ch_adapt/) | 39.6692 | 12.49% | 43.76% | 100.00% | 103.89 | 2206 | 38210 |
-| `3.0x` | [blp_s64](decoupled_lending/spec2026/3.0/blp_s64/) | 40.7577 | 10.07% | 36.73% | 100.00% | 101.32 | 2704 | 20920 |
-| `3.0x` | [full_s32](decoupled_lending/spec2026/3.0/full_s32/) | 40.7882 | 10.01% | 36.69% | 100.00% | 107.23 | 2218 | 20874 |
-| `3.0x` | [full_adapt](decoupled_lending/spec2026/3.0/full_adapt/) | 40.7950 | 10.00% | 37.27% | 100.00% | 107.82 | 4806 | 21189 |
+| `2.15x` | `AT-BLC` (6M) | 40.1380 | 11.36% | 52.29% | 100.00% | 61.19 | 0 | 162158 |
+| `2.15x` | [base_ch_s32](decoupled_lending/spec2026/2.15/base_ch_s32/) | 40.2044 | 11.22% | 52.33% | 100.00% | 60.22 | 20420 | 162672 |
+| `2.15x` | [base_ch_adapt](decoupled_lending/spec2026/2.15/base_ch_adapt/) | 40.1848 | 11.25% | 52.30% | 100.00% | 60.47 | 17496 | 162750 |
+| `2.15x` | [blp_s32](decoupled_lending/spec2026/2.15/blp_s32/) | 41.0781 | 9.27% | 48.16% | 100.00% | 58.87 | 20496 | 99749 |
+| `2.15x` | [full_s32](decoupled_lending/spec2026/2.15/full_s32/) | 41.1829 | 9.02% | 48.13% | 100.00% | 57.92 | 5534 | 101376 |
+| `2.15x` | [full_adapt](decoupled_lending/spec2026/2.15/full_adapt/) | 41.1681 | 9.07% | 48.10% | 100.00% | 56.71 | 4750 | 101230 |
+| `3.0x` | `AT-BLC` (6M) | 41.9293 | 7.36% | 39.09% | 100.00% | 109.42 | 0 | 95620 |
+| `3.0x` | [base_ch_s32](decoupled_lending/spec2026/3.0/base_ch_s32/) | 41.8839 | 7.48% | 39.22% | 100.00% | 109.58 | 5903 | 95830 |
+| `3.0x` | [base_ch_adapt](decoupled_lending/spec2026/3.0/base_ch_adapt/) | 41.8443 | 7.56% | 39.09% | 100.00% | 108.55 | 5106 | 95514 |
+| `3.0x` | [blp_s64](decoupled_lending/spec2026/3.0/blp_s64/) | 42.7222 | 5.62% | 34.91% | 100.00% | 103.17 | 7952 | 58366 |
+| `3.0x` | [full_s32](decoupled_lending/spec2026/3.0/full_s32/) | 42.7451 | 5.57% | 34.96% | 100.00% | 110.07 | 8354 | 58388 |
+| `3.0x` | [full_adapt](decoupled_lending/spec2026/3.0/full_adapt/) | 42.7463 | 5.56% | 34.93% | 100.00% | 111.35 | 7723 | 58384 |

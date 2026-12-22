@@ -1,10 +1,12 @@
 {
-  "timestamp": "2026-12-21T07:20:40.920827",
-  "git_commit": "595049a",
+  "timestamp": "2026-12-22T14:31:06.707181",
+  "git_commit": "e1842c8",
   "pim_scope": "channel",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
   "rerun_keys": [
     "eblc"
   ],
   "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/spec2006/target2.15",
-  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/decoupled_and_125x_experiments/s06_2.15_base_ch_s32_dec3"
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/eblc/decoupled_and_tight_qos/decoupled_lending/spec2006/2.15/base_ch_s32"
 }
