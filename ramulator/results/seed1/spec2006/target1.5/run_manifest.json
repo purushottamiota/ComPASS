@@ -1,0 +1,27 @@
+{
+  "status": "complete",
+  "timestamp": "2026-12-26T12:50:31.347568",
+  "git_commit": "5090472",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed1/spec2006/target1.5",
+  "baseline_dir": null,
+  "signature": {
+    "suite": "spec2006",
+    "mix": "all",
+    "target_multiplier": 1.5,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 1,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "channel",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": false,
+    "rerun_keys": null,
+    "eblc": null
+  }
+}

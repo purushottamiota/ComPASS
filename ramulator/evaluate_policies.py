@@ -1604,6 +1604,8 @@ def build_run_signature(args, eff_cpu_tick, eff_mem_tick, expected_insts_in_forc
                         q_parts.append(f"gb{lo:g}")
                 else:
                     q_parts.append(f"th_{lo:g}_{re:g}_{he:g}_{hi:g}")
+            else:
+                q_parts.append('gb00')
             if args.eblc_qos_ema_alpha is not None:
                 q_parts.append(f"ema{args.eblc_qos_ema_alpha:g}")
             parts.append('_'.join(q_parts))
@@ -1844,9 +1846,15 @@ def main():
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
     elif has_variant_flags:
-        results_dir = os.path.join(
-            seed_root, 'eblc', args.suite, regime_tag, variant_slug
-        )
+        if args.include_eblc and args.eblc_qos == 'on':
+            warm_dir = 'warm_on' if args.eblc_qos_warm_start == 'on' else 'warm_off'
+            results_dir = os.path.join(
+                seed_root, 'eblc', args.suite, regime_tag, warm_dir, variant_slug
+            )
+        else:
+            results_dir = os.path.join(
+                seed_root, 'eblc', args.suite, regime_tag, variant_slug
+            )
     elif args.mix != 'all' and args.suite == 'spec2006':
         results_dir = os.path.join(seed_root, args.suite, f'intensity_{args.mix}{clk_tag}')
     else:

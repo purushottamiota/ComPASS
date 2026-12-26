@@ -29,4 +29,4 @@ Complete machine-readable catalog: [seed0_inventory.csv](seed0/seed0_inventory.c
 ## 2. Seeds `1` & `2` (Created Automatically on Run)
 When running `evaluate_policies.py` with `--random-seed 1` or `--random-seed 2` (and omitting `--out-dir`):
 - **5-Policy Baselines:** `ramulator/results/seed<N>/<suite>/target<mult>/` (matching `seed0/` cleanly)
-- **E-BLC / `--baseline-dir` / Variant Runs:** `ramulator/results/seed<N>/eblc/<suite>/<regime_tag>/<variant_slug>/`
+- **E-BLC / `--baseline-dir` / Variant Runs:** `ramulator/results/seed<N>/eblc/<suite>/<regime_tag>/warm_{off,on}/<variant_slug>/` (with `eblc_qos=on`; non-QoS / `AT-BLC (rank)` controls route to `.../<regime_tag>/<variant_slug>/`)
