@@ -55,12 +55,17 @@ def generate_plots(output_dir=None):
     if output_dir:
         out_dir = output_dir if os.path.isabs(output_dir) else os.path.join(base_dir, output_dir)
     else:
-        out_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
+        out_dir = os.path.join(base_dir, 'results', 'seed0', 'spec2006', 'target2.15')
     os.makedirs(out_dir, exist_ok=True)
-    results_dir = out_dir if os.path.exists(os.path.join(out_dir, 'compass_evaluation_metrics.csv')) else os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
-    csv_path = os.path.join(out_dir, 'compass_evaluation_metrics.csv')
+    plots_dir = os.path.join(out_dir, '_plots')
+    os.makedirs(plots_dir, exist_ok=True)
+    def _find_csv(d, fn):
+        sub = os.path.join(d, '_csvs', fn)
+        return sub if os.path.exists(sub) else os.path.join(d, fn)
+    results_dir = out_dir if os.path.exists(_find_csv(out_dir, 'compass_evaluation_metrics.csv')) else os.path.join(base_dir, 'results', 'seed0', 'spec2006', 'target2.15')
+    csv_path = _find_csv(out_dir, 'compass_evaluation_metrics.csv')
     if not os.path.exists(csv_path):
-        csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')
+        csv_path = _find_csv(results_dir, 'compass_evaluation_metrics.csv')
     
     data = load_metrics(csv_path)
     if not data:
@@ -166,8 +171,8 @@ def generate_plots(output_dir=None):
 
     plt.tight_layout(rect=[0, 0.03, 1, 0.95])
     
-    out_png = os.path.join(out_dir, 'compass_evaluation_metrics.png')
-    out_pdf = os.path.join(out_dir, 'compass_evaluation_metrics.pdf')
+    out_png = os.path.join(plots_dir, 'compass_evaluation_metrics.png')
+    out_pdf = os.path.join(plots_dir, 'compass_evaluation_metrics.pdf')
     plt.savefig(out_png, dpi=300)
     plt.savefig(out_pdf)
     plt.close()
@@ -231,8 +236,8 @@ def generate_plots(output_dir=None):
             ax_s.text(bar.get_x() + bar.get_width()/2.0, yval + s_pad * 0.08, f"{yval:.3f}x", ha='center', va='bottom', fontsize=9, fontweight='semibold')
 
     plt.tight_layout()
-    out_prea_png = os.path.join(out_dir, 'prea_and_qos_comparison.png')
-    out_prea_pdf = os.path.join(out_dir, 'prea_and_qos_comparison.pdf')
+    out_prea_png = os.path.join(plots_dir, 'prea_and_qos_comparison.png')
+    out_prea_pdf = os.path.join(plots_dir, 'prea_and_qos_comparison.pdf')
     plt.savefig(out_prea_png, dpi=300)
     plt.savefig(out_prea_pdf)
     plt.close()
@@ -279,8 +284,8 @@ def generate_plots(output_dir=None):
             ax_abw.text(bar.get_x() + bar.get_width()/2.0, yval + max(0.5, max(act_bws) * 0.02), f"{yval:.1f}", ha='center', va='bottom', fontsize=8, fontweight='semibold')
 
         plt.tight_layout()
-        out_lat_png = os.path.join(out_dir, 'latency_and_bandwidth_comparison.png')
-        out_lat_pdf = os.path.join(out_dir, 'latency_and_bandwidth_comparison.pdf')
+        out_lat_png = os.path.join(plots_dir, 'latency_and_bandwidth_comparison.png')
+        out_lat_pdf = os.path.join(plots_dir, 'latency_and_bandwidth_comparison.pdf')
         plt.savefig(out_lat_png, dpi=300)
         plt.savefig(out_lat_pdf)
         plt.close()
@@ -288,9 +293,9 @@ def generate_plots(output_dir=None):
 
     # 3. Dynamic N(t) Adaptation Plot if timeline log exists
     def _load_tl(fname):
-        p = os.path.join(out_dir, fname)
+        p = _find_csv(out_dir, fname)
         if not os.path.exists(p):
-            p = os.path.join(results_dir, fname)
+            p = _find_csv(results_dir, fname)
         if not os.path.exists(p):
             return [], []
         cyc_l, nv_l = [], []
@@ -319,13 +324,13 @@ def generate_plots(output_dir=None):
         plt.ylabel('Host Turn Quota $N$', fontsize=10)
         plt.legend(loc='upper right', frameon=True)
         plt.tight_layout()
-        out_nt_png = os.path.join(out_dir, 'atblc_N_adaptation.png')
-        out_nt_pdf = os.path.join(out_dir, 'atblc_N_adaptation.pdf')
+        out_nt_png = os.path.join(plots_dir, 'atblc_N_adaptation.png')
+        out_nt_pdf = os.path.join(plots_dir, 'atblc_N_adaptation.pdf')
         plt.savefig(out_nt_png, dpi=300)
         plt.savefig(out_nt_pdf)
         plt.close()
         print(f"[SUCCESS] Saved N(t) timeline plots: {out_nt_png} and {out_nt_pdf}")
 
 if __name__ == '__main__':
-    target_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join('results', 'spec2006', 'target2.15')
+    target_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join('results', 'seed0', 'spec2006', 'target2.15')
     generate_plots(output_dir=target_dir)

@@ -2,7 +2,8 @@ import os
 
 results_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results')
 for name in ['exp_baseline', 'exp_frfcfs', 'exp_batch', 'exp_stblc', 'exp_atblc']:
-    path = os.path.join(results_dir, name + '.stats')
+    sub_path = os.path.join(results_dir, '_stats', name + '.stats')
+    path = sub_path if os.path.exists(sub_path) else os.path.join(results_dir, name + '.stats')
     stats = {}
     with open(path) as f:
         for line in f:

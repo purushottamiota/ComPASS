@@ -29,6 +29,7 @@ import subprocess
 import math
 import csv
 import json
+import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
@@ -1450,6 +1451,258 @@ def compute_mix_comparative(experiments, mix_results, num_cores=None):
     return rows
 
 
+def resolve_stats_path(dir_path, filename, for_write=False):
+    """Return path inside _stats/<filename>, falling back to legacy <dir_path>/<filename> on read."""
+    sub_path = os.path.join(dir_path, '_stats', filename)
+    root_path = os.path.join(dir_path, filename)
+    if for_write:
+        return sub_path
+    if os.path.exists(sub_path):
+        return sub_path
+    if os.path.exists(root_path):
+        return root_path
+    return sub_path
+
+
+def resolve_csv_path(dir_path, filename, for_write=False):
+    """Return path inside _csvs/<filename>, falling back to legacy <dir_path>/<filename> on read."""
+    sub_path = os.path.join(dir_path, '_csvs', filename)
+    root_path = os.path.join(dir_path, filename)
+    if for_write:
+        return sub_path
+    if os.path.exists(sub_path):
+        return sub_path
+    if os.path.exists(root_path):
+        return root_path
+    return sub_path
+
+
+def build_run_signature(args, eff_cpu_tick, eff_mem_tick, expected_insts_in_force, rerun_keys_set, base_clk):
+    """Return canonical config signature and readable variant slug for isolated output folders."""
+    eblc_cfg = None
+    if args.include_eblc:
+        eblc_cfg = {
+            'eblc_lending': args.eblc_lending,
+            'eblc_adaptive_lending': args.eblc_adaptive_lending,
+            'eblc_decouple_base_n': args.eblc_decouple_base_n,
+            'eblc_blp': args.eblc_blp,
+            'eblc_qos': args.eblc_qos,
+            'eblc_qos_warm_start': args.eblc_qos_warm_start,
+            'eblc_qos_max_p_mult': args.eblc_qos_max_p_mult if args.eblc_qos_max_p_mult is not None else 2,
+            'eblc_prea_look': args.eblc_prea_look,
+            'eblc_prea_look_max_age': args.eblc_prea_look_max_age,
+            'eblc_prea_look_min_dwell': args.eblc_prea_look_min_dwell,
+            'eblc_prea_look_cool_win': args.eblc_prea_look_cool_win,
+            'eblc_prea_look_max_pim_veto': args.eblc_prea_look_max_pim_veto,
+            'eblc_qos_thresh_low': args.eblc_qos_thresh_low,
+            'eblc_qos_thresh_recover': args.eblc_qos_thresh_recover,
+            'eblc_qos_thresh_high_exit': args.eblc_qos_thresh_high_exit,
+            'eblc_qos_thresh_high': args.eblc_qos_thresh_high,
+            'eblc_qos_ema_alpha': args.eblc_qos_ema_alpha,
+            'eblc_max_turn_lend': args.eblc_max_turn_lend,
+            'eblc_max_epoch_lend': args.eblc_max_epoch_lend,
+        }
+    signature = {
+        'suite': args.suite,
+        'mix': args.mix,
+        'target_multiplier': args.target_multiplier if args.target_time is None else None,
+        'target_time': args.target_time,
+        'pim_work': args.pim_work,
+        'cpu_tick': eff_cpu_tick,
+        'mem_tick': eff_mem_tick,
+        'random_seed': args.random_seed,
+        'expected_limit_insts': expected_insts_in_force,
+        'pim_scope': args.pim_scope,
+        'n_limit': args.n_limit,
+        'p_limit': args.p_limit,
+        'pim_readq_cap': args.pim_readq_cap,
+        'include_sharedq_100': bool(args.include_sharedq_100),
+        'protect_actq_banks': args.protect_actq_banks,
+        'include_eblc': bool(args.include_eblc),
+        'rerun_keys': sorted(rerun_keys_set) if args.baseline_dir else None,
+        'eblc': eblc_cfg,
+    }
+
+    has_variant_flags = any([
+        args.baseline_dir is not None,
+        args.include_eblc,
+        args.eblc_parity_check,
+        args.pim_scope != 'channel',
+        args.n_limit is not None,
+        args.p_limit is not None,
+        args.protect_actq_banks is not None,
+        args.pim_readq_cap is not None,
+        args.include_sharedq_100,
+        args.expected_insts is not None,
+        args.pim_work is not None,
+    ])
+
+    clk_tag = ""
+    if (eff_cpu_tick, eff_mem_tick) != (base_clk['cpu_tick'], base_clk['mem_tick']):
+        clk_tag = f"_clk{eff_cpu_tick}to{eff_mem_tick}"
+
+    if args.mix != 'all' and args.suite == 'spec2006':
+        regime_tag = f"intensity_{args.mix}{clk_tag}"
+    else:
+        target_tag = f"target{args.target_time}" if args.target_time is not None else f"target{args.target_multiplier:g}"
+        if target_tag == "target3":
+            target_tag = "target3.0"
+        regime_tag = f"{target_tag}{clk_tag}"
+    if args.expected_insts is not None:
+        regime_tag += f"_inst{expected_insts_in_force}"
+    if args.pim_work is not None:
+        regime_tag += f"_w{args.pim_work}"
+
+    parts = []
+    if args.baseline_dir is not None:
+        if args.include_eblc and rerun_keys_set == {'eblc'}:
+            parts.append('eblc')
+        else:
+            parts.append('rerun_' + '-'.join(sorted(rerun_keys_set)))
+    else:
+        parts.append('all' if args.include_eblc else 'baselines')
+
+    if args.pim_scope != 'channel':
+        parts.append(f"scope_{args.pim_scope}")
+    if args.protect_actq_banks is not None:
+        parts.append(f"pa_{args.protect_actq_banks}")
+    if args.n_limit is not None:
+        parts.append(f"n{args.n_limit}")
+    if args.p_limit is not None:
+        parts.append(f"p{args.p_limit}")
+    if args.pim_readq_cap is not None:
+        parts.append(f"rcap{int(round(args.pim_readq_cap * 100))}")
+    if args.include_sharedq_100:
+        parts.append('sq100')
+
+    if args.include_eblc:
+        if args.eblc_blp == 'on':
+            parts.append('blp')
+        if args.eblc_qos == 'on':
+            q_parts = ['qos']
+            p_mult = args.eblc_qos_max_p_mult if args.eblc_qos_max_p_mult is not None else 2
+            if p_mult != 2:
+                q_parts.append(f"p{64 * p_mult}")
+            if args.eblc_qos_warm_start == 'on':
+                q_parts.append('warm')
+            threshs = (
+                args.eblc_qos_thresh_low,
+                args.eblc_qos_thresh_recover,
+                args.eblc_qos_thresh_high_exit,
+                args.eblc_qos_thresh_high,
+            )
+            if any(v is not None for v in threshs):
+                lo = args.eblc_qos_thresh_low if args.eblc_qos_thresh_low is not None else 0.0
+                re = args.eblc_qos_thresh_recover if args.eblc_qos_thresh_recover is not None else round(lo + 0.03, 4)
+                he = args.eblc_qos_thresh_high_exit if args.eblc_qos_thresh_high_exit is not None else round(lo + 0.04, 4)
+                hi = args.eblc_qos_thresh_high if args.eblc_qos_thresh_high is not None else round(lo + 0.06, 4)
+                if abs(re - (lo + 0.03)) < 1e-6 and abs(he - (lo + 0.04)) < 1e-6 and abs(hi - (lo + 0.06)) < 1e-6:
+                    gb_cent = int(round(lo * 100))
+                    if abs(lo * 100 - gb_cent) < 1e-4:
+                        q_parts.append(f"gb{gb_cent:02d}")
+                    else:
+                        q_parts.append(f"gb{lo:g}")
+                else:
+                    q_parts.append(f"th_{lo:g}_{re:g}_{he:g}_{hi:g}")
+            if args.eblc_qos_ema_alpha is not None:
+                q_parts.append(f"ema{args.eblc_qos_ema_alpha:g}")
+            parts.append('_'.join(q_parts))
+        if args.eblc_prea_look == 'on':
+            p_parts = ['prea']
+            if args.eblc_prea_look_max_age is not None:
+                p_parts.append(f"age{args.eblc_prea_look_max_age}")
+            if args.eblc_prea_look_min_dwell is not None:
+                p_parts.append(f"dw{args.eblc_prea_look_min_dwell}")
+            if args.eblc_prea_look_cool_win is not None:
+                p_parts.append(f"cw{args.eblc_prea_look_cool_win}")
+            if args.eblc_prea_look_max_pim_veto is not None:
+                p_parts.append(f"vt{args.eblc_prea_look_max_pim_veto}")
+            parts.append('_'.join(p_parts))
+        if args.eblc_lending == 'off':
+            parts.append('lend_off')
+        else:
+            l_tag = 'adapt' if args.eblc_adaptive_lending == 'on' else f"s{args.eblc_max_epoch_lend if args.eblc_max_epoch_lend is not None else 32}"
+            if args.eblc_decouple_base_n == 'on':
+                l_tag += '_dec'
+            if args.eblc_max_turn_lend is not None:
+                l_tag += f"_tl{args.eblc_max_turn_lend}"
+            parts.append(l_tag)
+    if args.eblc_parity_check:
+        parts.append('parity')
+
+    variant_slug = '_'.join(parts)
+    if len(variant_slug) > 96:
+        sig_hash = hashlib.sha1(json.dumps(signature, sort_keys=True).encode('utf-8')).hexdigest()[:8]
+        variant_slug = f"{variant_slug[:84]}_{sig_hash}"
+    return signature, has_variant_flags, regime_tag, variant_slug
+
+
+def check_results_dir_safety(results_dir, baseline_src_dir, signature, args, base_expected_insts):
+    """Prevent overwriting or mixing incompatible results inside results_dir."""
+    if args.reparse:
+        return
+    if baseline_src_dir is not None and os.path.abspath(results_dir) == os.path.abspath(baseline_src_dir):
+        print(
+            f"[ERROR] Refusing to write results into read-only --baseline-dir '{results_dir}'. "
+            f"Omit --out-dir to auto-route into an isolated folder, or pass a separate --out-dir."
+        )
+        sys.exit(1)
+    if not os.path.isdir(results_dir):
+        return
+
+    manifest_path = os.path.join(results_dir, 'run_manifest.json')
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, 'r') as mf:
+                old_manifest = json.load(mf)
+            old_sig = old_manifest.get('signature', {})
+            diffs = []
+            for k in sorted(set(old_sig.keys()) | set(signature.keys())):
+                if old_sig.get(k) != signature.get(k):
+                    diffs.append(f"{k}: existing={old_sig.get(k)!r} vs new={signature.get(k)!r}")
+            if diffs and not args.force_overwrite:
+                print(
+                    f"[ERROR] Output directory '{results_dir}' already holds results for a DIFFERENT configuration:\n  "
+                    + "\n  ".join(diffs[:8])
+                    + "\nUse a fresh --out-dir, omit --out-dir for automatic folder isolation, or pass --force-overwrite."
+                )
+                sys.exit(1)
+        except SystemExit:
+            raise
+        except Exception as exc:
+            if not args.force_overwrite:
+                print(f"[ERROR] Could not verify '{manifest_path}': {exc}. Refusing to overwrite without --force-overwrite.")
+                sys.exit(1)
+        return
+
+    existing_stats = sorted(
+        glob.glob(os.path.join(results_dir, '*.stats'))
+        + glob.glob(os.path.join(results_dir, '_stats', '*.stats'))
+    )
+    if existing_stats and not args.force_overwrite:
+        if not args.reuse_existing:
+            print(
+                f"[ERROR] Output directory '{results_dir}' already contains {len(existing_stats)} existing .stats file(s) "
+                f"from an earlier run. Refusing to overwrite or mix results without --force-overwrite "
+                f"(or pass --reuse-existing only if continuing that exact same configuration)."
+            )
+            sys.exit(1)
+        # Verify legacy folder's provenance / _cfgs match current seed and instruction limit before reusing
+        for bcfg_path in sorted(glob.glob(os.path.join(results_dir, '_cfgs', '*.cfg'))):
+            bcfg_name = os.path.basename(bcfg_path)
+            if 'exp_pim_only' in bcfg_name or 'exp_eblc_parity_' in bcfg_name:
+                continue
+            bcfg_info = read_cfg_clock(bcfg_path)
+            bcfg_seed = bcfg_info.get('random_seed', 0)
+            bcfg_insts = bcfg_info.get('expected_limit_insts', base_expected_insts)
+            if bcfg_seed != signature['random_seed'] or bcfg_insts != signature['expected_limit_insts']:
+                print(
+                    f"[ERROR] Existing config '{bcfg_path}' in '{results_dir}' has seed={bcfg_seed}, insts={bcfg_insts:,}, "
+                    f"which conflicts with current seed={signature['random_seed']}, insts={signature['expected_limit_insts']:,}."
+                )
+                sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description='ComPASS Full Policy Evaluation Suite')
     parser.add_argument('--suite', choices=['spec2006', 'spec2026'], default='spec2006',
@@ -1494,6 +1747,7 @@ def main():
     parser.add_argument('--mix', choices=['all', 'high', 'medium', 'low'], default='all', help='SPEC2006 host-intensity mix subset (default: all)')
     parser.add_argument('--expected-insts', type=int, default=None, help='Override expected_limit_insts per core (default: 8,000,000 for --mix low, 2,000,000 otherwise)')
     parser.add_argument('--random-seed', type=int, default=0, help='Random seed for Memory physical page translation (default: 0)')
+    parser.add_argument('--force-overwrite', action='store_true', help='Allow writing into an existing output directory whose recorded config differs')
     parser.add_argument('--workers', type=int, default=1, help='Number of parallel Ramulator worker processes across policies/mixes (default: 1)')
     parser.add_argument('--reparse', action='store_true', help='Regenerate tables/CSVs from existing .stats files in results_dir without running simulations')
     args = parser.parse_args()
@@ -1581,18 +1835,46 @@ def main():
     if (eff_cpu_tick, eff_mem_tick) != (default_clk['cpu_tick'], default_clk['mem_tick']):
         clk_tag = f"_clk{eff_cpu_tick}to{eff_mem_tick}"
     seed_tag = f"_seed{args.random_seed}" if args.random_seed != 0 else ""
+
+    run_signature, has_variant_flags, regime_tag, variant_slug = build_run_signature(
+        args, eff_cpu_tick, eff_mem_tick, expected_insts_in_force, rerun_keys_set, default_clk
+    )
+
+    seed_root = os.path.join(base_dir, 'results', f'seed{args.random_seed}')
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
+    elif has_variant_flags:
+        results_dir = os.path.join(
+            seed_root, 'eblc', args.suite, regime_tag, variant_slug
+        )
     elif args.mix != 'all' and args.suite == 'spec2006':
-        results_dir = os.path.join(base_dir, 'results', args.suite, f'intensity_{args.mix}{clk_tag}{seed_tag}')
+        results_dir = os.path.join(seed_root, args.suite, f'intensity_{args.mix}{clk_tag}')
     else:
         target_tag = f"target{args.target_time}" if args.target_time is not None else f"target{args.target_multiplier:g}"
         if target_tag == "target3":
             target_tag = "target3.0"
-        results_dir = os.path.join(base_dir, 'results', args.suite, f"{target_tag}{clk_tag}{seed_tag}")
+        results_dir = os.path.join(seed_root, args.suite, f"{target_tag}{clk_tag}")
+
+    check_results_dir_safety(results_dir, baseline_src_dir, run_signature, args, base_expected_insts)
+    print(f"[OUT-DIR] {results_dir}")
+
     os.makedirs(results_dir, exist_ok=True)
     run_cfgs_dir = os.path.join(results_dir, '_cfgs')
     os.makedirs(run_cfgs_dir, exist_ok=True)
+    run_stats_dir = os.path.join(results_dir, '_stats')
+    os.makedirs(run_stats_dir, exist_ok=True)
+    run_csv_dir = os.path.join(results_dir, '_csvs')
+    os.makedirs(run_csv_dir, exist_ok=True)
+    manifest_path = os.path.join(results_dir, 'run_manifest.json')
+    if not args.reparse:
+        with open(manifest_path, 'w') as mf:
+            json.dump({
+                'status': 'in_progress',
+                'timestamp': datetime.now().isoformat(),
+                'out_dir': os.path.abspath(results_dir),
+                'baseline_dir': os.path.abspath(baseline_src_dir) if baseline_src_dir else None,
+                'signature': run_signature,
+            }, mf, indent=2)
 
     if args.trace_dir:
         trace_dir = args.trace_dir if os.path.isabs(args.trace_dir) else os.path.join(base_dir, args.trace_dir)
@@ -1808,8 +2090,9 @@ def main():
     # PIM-only reference run with near-idle host trace (or load existing stats under --reparse / --baseline-dir / --reuse-existing)
     pim_only_src_dir = baseline_src_dir if baseline_src_dir else results_dir
     pim_only_cfg = os.path.join(pim_only_src_dir, '_cfgs', f"{cfg_prefix}exp_pim_only.cfg")
-    pim_only_stats_file = os.path.join(pim_only_src_dir, "exp_pim_only.stats")
-    if args.reparse or baseline_src_dir is not None or (args.reuse_existing and os.path.exists(os.path.join(results_dir, "exp_pim_only.stats"))):
+    pim_only_stats_file = resolve_stats_path(pim_only_src_dir, "exp_pim_only.stats", for_write=False)
+    local_pim_only_exists = os.path.exists(resolve_stats_path(results_dir, "exp_pim_only.stats", for_write=False))
+    if args.reparse or baseline_src_dir is not None or (args.reuse_existing and local_pim_only_exists):
         if not os.path.exists(pim_only_stats_file):
             print(f"Error: Expected existing PIM-Only stats at '{pim_only_stats_file}'")
             sys.exit(1)
@@ -1840,6 +2123,7 @@ def main():
             random_seed=args.random_seed,
         )
         pim_only_clk = read_cfg_clock(pim_only_cfg)
+        pim_only_stats_file = resolve_stats_path(results_dir, "exp_pim_only.stats", for_write=True)
         print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
         pim_only_cmd = [exec_bin, pim_only_cfg, "--mode=cpu", "--stats", pim_only_stats_file, idle_trace_path]
         pim_only_ret = subprocess.run(pim_only_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
@@ -1894,8 +2178,9 @@ def main():
             use_baseline_src = (baseline_src_dir is not None and key not in rerun_keys_set)
             exp_src_dir = baseline_src_dir if use_baseline_src else results_dir
             cfg_file = os.path.join(exp_src_dir, '_cfgs', f"{cfg_prefix}exp_{key}.cfg")
-            stats_file = os.path.join(exp_src_dir, f"exp_{key}{mix_tag}.stats")
-            if args.reparse or use_baseline_src or (args.reuse_existing and os.path.exists(stats_file)):
+            existing_stats_file = resolve_stats_path(exp_src_dir, f"exp_{key}{mix_tag}.stats", for_write=False)
+            stats_file = existing_stats_file if (args.reparse or use_baseline_src or (args.reuse_existing and os.path.exists(existing_stats_file))) else resolve_stats_path(exp_src_dir, f"exp_{key}{mix_tag}.stats", for_write=True)
+            if args.reparse or use_baseline_src or (args.reuse_existing and os.path.exists(existing_stats_file)):
                 continue
             if cfg_file not in written_cfgs:
                 create_config(
@@ -1939,22 +2224,22 @@ def main():
             if ret.returncode != 0:
                 return (False, m_idx, name, key, cmd, ret.stdout)
             if m_idx == 0 and len(mixes) > 1:
-                shutil.copy2(stats_file, os.path.join(results_dir, f"exp_{key}.stats"))
+                shutil.copy2(stats_file, os.path.join(run_stats_dir, f"exp_{key}.stats"))
             if key in ('atblc', 'eblc'):
                 for ch in range(run_clk['channels']):
                     tl_src = os.path.join(job_stage, 'results', f"{key}_N_timeline_ch{ch}.csv")
                     if os.path.exists(tl_src):
                         if m_idx == 0:
-                            shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline_ch{ch}.csv"))
+                            shutil.copy2(tl_src, os.path.join(run_csv_dir, f"{key}_N_timeline_ch{ch}.csv"))
                         if len(mixes) > 1:
-                            shutil.copy2(tl_src, os.path.join(results_dir, f"{key}_N_timeline{mix_tag}_ch{ch}.csv"))
+                            shutil.copy2(tl_src, os.path.join(run_csv_dir, f"{key}_N_timeline{mix_tag}_ch{ch}.csv"))
             for ch in range(run_clk['channels']):
                 jl_src = os.path.join(job_stage, 'results', f"pim_jobs_ch{ch}.csv")
                 if os.path.exists(jl_src):
                     if m_idx == 0:
-                        shutil.copy2(jl_src, os.path.join(results_dir, f"{key}_pim_jobs_ch{ch}.csv"))
+                        shutil.copy2(jl_src, os.path.join(run_csv_dir, f"{key}_pim_jobs_ch{ch}.csv"))
                     if len(mixes) > 1:
-                        shutil.copy2(jl_src, os.path.join(results_dir, f"{key}_pim_jobs{mix_tag}_ch{ch}.csv"))
+                        shutil.copy2(jl_src, os.path.join(run_csv_dir, f"{key}_pim_jobs{mix_tag}_ch{ch}.csv"))
             return (True, m_idx, name, key, cmd, "")
         finally:
             shutil.rmtree(job_stage, ignore_errors=True)
@@ -1998,7 +2283,7 @@ def main():
             use_baseline_src = (baseline_src_dir is not None and key not in rerun_keys_set)
             exp_src_dir = baseline_src_dir if use_baseline_src else results_dir
             cfg_file = os.path.join(exp_src_dir, '_cfgs', f"{cfg_prefix}exp_{key}.cfg")
-            stats_file = os.path.join(exp_src_dir, f"exp_{key}{mix_tag}.stats")
+            stats_file = resolve_stats_path(exp_src_dir, f"exp_{key}{mix_tag}.stats", for_write=False)
 
             if not os.path.exists(stats_file):
                 print(f"Error: Expected existing stats at '{stats_file}'")
@@ -2012,8 +2297,8 @@ def main():
 
             job_log_paths = []
             for ch in range(run_clk['channels']):
-                p_mix = os.path.join(exp_src_dir, f"{key}_pim_jobs{mix_tag}_ch{ch}.csv") if len(mixes) > 1 else None
-                p_single = os.path.join(exp_src_dir, f"{key}_pim_jobs_ch{ch}.csv")
+                p_mix = resolve_csv_path(exp_src_dir, f"{key}_pim_jobs{mix_tag}_ch{ch}.csv") if len(mixes) > 1 else None
+                p_single = resolve_csv_path(exp_src_dir, f"{key}_pim_jobs_ch{ch}.csv")
                 if p_mix and os.path.exists(p_mix):
                     job_log_paths.append(p_mix)
                 elif os.path.exists(p_single):
@@ -2101,6 +2386,8 @@ def main():
                 'P95_Job_Over_Target': f"{r['p95_job_over_target']:.4f}" if k != 'baseline' else "0.0000",
                 'PerJob_QoS_Pct': f"{r['perjob_qos_pct']:.2f}" if k != 'baseline' else "0.00",
                 'PerJob_Worst_Over_Target': f"{r['perjob_worst_over_target']:.4f}" if k != 'baseline' else "0.0000",
+                'Jobs_Completed': r['jobs_completed_count'] if k != 'baseline' else 0,
+                'Sched_Total_Jobs': r['sched_total_count'] if k != 'baseline' else 0,
                 'Unfinished_Expired_Jobs': r['unfinished_expired_count'] if k != 'baseline' else 0,
                 'Missing_Job_Indices': (
                     f"mix{m_idx}:sched[" + ",".join(f"{j}" if comp else f"{j}*" for j, _, comp in r['missing_job_indices_list']) + "]"
@@ -2138,7 +2425,7 @@ def main():
             for m_idx, mix_traces in enumerate(mixes):
                 mix_tag = f"_mix{m_idx}" if len(mixes) > 1 else ""
                 p_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_eblc_parity_{case_tag}.cfg")
-                p_stats = os.path.join(results_dir, f"exp_eblc_parity_{case_tag}{mix_tag}.stats")
+                p_stats = resolve_stats_path(results_dir, f"exp_eblc_parity_{case_tag}{mix_tag}.stats", for_write=(not args.reparse))
                 if not args.reparse:
                     for stale_pat in ('pim_jobs_ch*.csv', '*_N_timeline_ch*.csv'):
                         for stale_f in glob.glob(os.path.join(stage_cwd, 'results', stale_pat)):
@@ -2169,14 +2456,14 @@ def main():
                     for ch in range(base_clk['channels']):
                         tl_src = os.path.join(stage_cwd, 'results', f"eblc_N_timeline_ch{ch}.csv")
                         if os.path.exists(tl_src):
-                            shutil.copy2(tl_src, os.path.join(results_dir, f"eblc_parity_{case_tag}_N_timeline{mix_tag}_ch{ch}.csv"))
+                            shutil.copy2(tl_src, os.path.join(run_csv_dir, f"eblc_parity_{case_tag}_N_timeline{mix_tag}_ch{ch}.csv"))
                         jl_src = os.path.join(stage_cwd, 'results', f"pim_jobs_ch{ch}.csv")
                         if os.path.exists(jl_src):
-                            shutil.copy2(jl_src, os.path.join(results_dir, f"eblc_parity_{case_tag}_pim_jobs{mix_tag}_ch{ch}.csv"))
+                            shutil.copy2(jl_src, os.path.join(run_csv_dir, f"eblc_parity_{case_tag}_pim_jobs{mix_tag}_ch{ch}.csv"))
 
                 p_job_logs = []
                 for ch in range(base_clk['channels']):
-                    jp = os.path.join(results_dir, f"eblc_parity_{case_tag}_pim_jobs{mix_tag}_ch{ch}.csv")
+                    jp = resolve_csv_path(results_dir, f"eblc_parity_{case_tag}_pim_jobs{mix_tag}_ch{ch}.csv")
                     if os.path.exists(jp):
                         p_job_logs.append(jp)
                 at_m = all_mix_comps[m_idx]['atblc']
@@ -2208,10 +2495,10 @@ def main():
                 tl_diffs = []
                 tl_checked = 0
                 for ch in range(base_clk['channels']):
-                    at_tl_mix = os.path.join(at_tl_dir, f"atblc_N_timeline{mix_tag}_ch{ch}.csv")
-                    at_tl_single = os.path.join(at_tl_dir, f"atblc_N_timeline_ch{ch}.csv")
+                    at_tl_mix = resolve_csv_path(at_tl_dir, f"atblc_N_timeline{mix_tag}_ch{ch}.csv")
+                    at_tl_single = resolve_csv_path(at_tl_dir, f"atblc_N_timeline_ch{ch}.csv")
                     at_tl = at_tl_mix if os.path.exists(at_tl_mix) else (at_tl_single if m_idx == 0 and os.path.exists(at_tl_single) else None)
-                    eb_tl = os.path.join(results_dir, f"eblc_parity_{case_tag}_N_timeline{mix_tag}_ch{ch}.csv")
+                    eb_tl = resolve_csv_path(results_dir, f"eblc_parity_{case_tag}_N_timeline{mix_tag}_ch{ch}.csv")
                     if at_tl and os.path.exists(eb_tl):
                         tl_checked += 1
                         with open(at_tl, 'r') as fa, open(eb_tl, 'r') as fb:
@@ -2237,6 +2524,16 @@ def main():
         git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=base_dir, text=True).strip()
     except Exception:
         pass
+    if not args.reparse:
+        with open(manifest_path, 'w') as mf:
+            json.dump({
+                'status': 'complete',
+                'timestamp': datetime.now().isoformat(),
+                'git_commit': git_commit,
+                'out_dir': os.path.abspath(results_dir),
+                'baseline_dir': os.path.abspath(baseline_src_dir) if baseline_src_dir else None,
+                'signature': run_signature,
+            }, mf, indent=2)
     if baseline_src_dir is not None:
         prov_path = os.path.join(results_dir, "baseline_provenance.json")
         with open(prov_path, 'w') as pf:
@@ -2402,6 +2699,8 @@ def main():
             jobs_qos_pct = 0.0
             perjob_qos_pct = 0.0
             perjob_worst_tgt_val = 0.0
+            jobs_completed_total = 0
+            sched_total_jobs = 0
             unfinished_exp_total = 0
             ch_jobs_qos_pct = None
             jobs_qos_str = "N/A"
@@ -2479,6 +2778,8 @@ def main():
                 if (pooled_exec and target_time > 0) else 0.0
             )
             perjob_worst_tgt_val = (max(d for _, _, d in pooled_exec) / float(target_time)) if (pooled_exec and target_time > 0) else comp_tgt_val
+            jobs_completed_total = len(pooled_exec)
+            sched_total_jobs = len(pooled_sched)
             unfinished_exp_total = sum(1 for _, _, _, comp in pooled_sched if not comp)
             if pooled_sched and target_time > 0:
                 met_cnt = sum(1 for _, _, sd, comp in pooled_sched if comp and sd <= target_time)
@@ -2604,6 +2905,8 @@ def main():
             'P95_Job_Over_Target': f"{p95_job_tgt_val:.4f}" if key != 'baseline' else "0.0000",
             'PerJob_QoS_Pct': f"{perjob_qos_pct:.2f}" if key != 'baseline' else "0.00",
             'PerJob_Worst_Over_Target': f"{perjob_worst_tgt_val:.4f}" if key != 'baseline' else "0.0000",
+            'Jobs_Completed': jobs_completed_total if key != 'baseline' else 0,
+            'Sched_Total_Jobs': sched_total_jobs if key != 'baseline' else 0,
             'Unfinished_Expired_Jobs': unfinished_exp_total if key != 'baseline' else 0,
             'Missing_Job_Indices': missing_jobs_str if key != 'baseline' else "none",
             'Addr_Overflow_Reqs': max_overflow_pol,
@@ -2699,7 +3002,7 @@ def main():
     print(f"\n[OUTPUT] Saved summary table: {summary_path}")
 
     # Write summary CSV
-    summary_csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')
+    summary_csv_path = os.path.join(run_csv_dir, 'compass_evaluation_metrics.csv')
     with open(summary_csv_path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
             'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct', 'Weighted_Speedup', 'Harmonic_Speedup', 'Worst_Core_Slowdown_Pct',
@@ -2713,7 +3016,7 @@ def main():
             'PIM_Start_Ticks', 'PIM_Completion', 'PIM_Steady_Ticks', 'PIM_Target_Ticks',
             'Completion_Over_Target', 'Steady_Over_Target',
             'Jobs_Meeting_QoS_Pct', 'Ch_Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target', 'P95_Job_Over_Target',
-            'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
+            'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Jobs_Completed', 'Sched_Total_Jobs', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
             'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
             'PIM_Only_Ticks', 'PIM_Slowdown', 'PerJob_Extra_Cyc', 'Beats_Serial_Bound', 'Ch_PIM_Comp_StdDev_Ticks', 'Ch_BW_StdDev',
             'EBLC_Quota_Lends', 'EBLC_BLP_Bypasses', 'EBLC_PIM_BLP_Bypasses', 'EBLC_Lent_Granted_Bursts', 'EBLC_Lent_Consumed_Bursts',
@@ -2728,7 +3031,7 @@ def main():
     print(f"[OUTPUT] Saved summary CSV: {summary_csv_path}")
 
     # Write per-core time-to-N-instructions CSV
-    per_core_ttl_path = os.path.join(results_dir, 'per_core_time_to_limit.csv')
+    per_core_ttl_path = os.path.join(run_csv_dir, 'per_core_time_to_limit.csv')
     ttl_rows = []
     for m_idx, comp in enumerate(all_mix_comps):
         base_cc = comp['baseline']['core_cycs']
@@ -2758,7 +3061,7 @@ def main():
     print(f"[OUTPUT] Saved per-core time-to-limit CSV: {per_core_ttl_path}")
 
     # Write per-channel breakdown CSV
-    channel_csv_path = os.path.join(results_dir, 'per_channel_breakdown.csv')
+    channel_csv_path = os.path.join(run_csv_dir, 'per_channel_breakdown.csv')
     with open(channel_csv_path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
             'Policy', 'Key', 'Channel', 'PIM_Requests', 'Host_Requests', 'Host_CAS_Bursts', 'Host_Lines_64B', 'Win_Host_Requests',
@@ -2773,7 +3076,7 @@ def main():
     print(f"[OUTPUT] Saved per-channel breakdown CSV: {channel_csv_path}")
 
     if len(mixes) > 1:
-        per_mix_csv_path = os.path.join(results_dir, 'per_mix_summary.csv')
+        per_mix_csv_path = os.path.join(run_csv_dir, 'per_mix_summary.csv')
         with open(per_mix_csv_path, 'w', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=[
                 'Mix', 'Policy', 'Key', 'Host_IPC', 'Host_Slowdown_Pct',
@@ -2788,7 +3091,7 @@ def main():
                 'PIM_Start_Ticks', 'PIM_Steady_Ticks', 'PIM_Max_Job_Ticks', 'PIM_Target_Ticks',
                 'Completion_Over_Target', 'Steady_Over_Target',
                 'Jobs_Meeting_QoS_Pct', 'Ch_Jobs_Meeting_QoS_Pct', 'Worst_Job_Over_Target', 'P95_Job_Over_Target',
-                'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
+                'PerJob_QoS_Pct', 'PerJob_Worst_Over_Target', 'Jobs_Completed', 'Sched_Total_Jobs', 'Unfinished_Expired_Jobs', 'Missing_Job_Indices',
                 'Addr_Overflow_Reqs', 'Rank_CV_Pct', 'BG_CV_Pct', 'PIM_Reqs_Per_MInst',
                 'PIM_Only_Ticks', 'PIM_Slowdown', 'Total_Cycles', 'Total_DRAM_Cycles', 'Deadline_Miss'
             ])
@@ -2813,7 +3116,7 @@ def main():
                 row[f"{k}_Slowdown_Pct"] = f"{avg_sd:.2f}"
             per_bench_rows.append(row)
 
-        per_bench_csv_path = os.path.join(results_dir, 'per_benchmark_ipc.csv')
+        per_bench_csv_path = os.path.join(run_csv_dir, 'per_benchmark_ipc.csv')
         fieldnames = ['Benchmark', 'Appearances', 'Baseline_IPC'] + [
             col for exp in experiments if exp['key'] != 'baseline'
             for col in (f"{exp['key']}_IPC", f"{exp['key']}_Slowdown_Pct")

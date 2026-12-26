@@ -1,0 +1,30 @@
+{
+  "status": "complete",
+  "backfilled_seed0": true,
+  "kind": "eblc_experiment",
+  "git_commit": "733ff3e",
+  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\eblc\\eblc_blp\\spec2026_1.75_atblc_protect_actq",
+  "baseline_dir": "\\mnt\\c\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\spec2026\\target1.75",
+  "signature": {
+    "suite": "spec2026",
+    "mix": "all",
+    "target_multiplier": 1.75,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 0,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "rank",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": "on",
+    "include_eblc": false,
+    "rerun_keys": [
+      "atblc"
+    ],
+    "eblc": null
+  }
+}

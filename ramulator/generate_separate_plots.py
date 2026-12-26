@@ -104,8 +104,10 @@ def plot_baseline(data, out_dir, suite_label='16 SPEC Cores'):
         ax4.text(bar.get_x() + bar.get_width()/2.0, yval + 0.005, f'{yval:.4f}x', ha='center', va='bottom', fontsize=10, fontweight='bold')
 
     plt.tight_layout(rect=[0, 0.02, 1, 0.95])
-    png_path = os.path.join(out_dir, 'baseline_results.png')
-    pdf_path = os.path.join(out_dir, 'baseline_results.pdf')
+    plots_dir = os.path.join(out_dir, '_plots')
+    os.makedirs(plots_dir, exist_ok=True)
+    png_path = os.path.join(plots_dir, 'baseline_results.png')
+    pdf_path = os.path.join(plots_dir, 'baseline_results.pdf')
     plt.savefig(png_path, dpi=300)
     plt.savefig(pdf_path)
     plt.close()
@@ -181,8 +183,10 @@ def plot_contribution(data, out_dir, suite_label='16 SPEC Cores'):
         ax4.text(bar.get_x() + bar.get_width()/2.0, yval + ws_span * 0.06, f'{yval:.4f}x', ha='center', va='bottom', fontsize=10, fontweight='bold')
 
     plt.tight_layout(rect=[0, 0.02, 1, 0.95])
-    png_path = os.path.join(out_dir, 'contribution_results.png')
-    pdf_path = os.path.join(out_dir, 'contribution_results.pdf')
+    plots_dir = os.path.join(out_dir, '_plots')
+    os.makedirs(plots_dir, exist_ok=True)
+    png_path = os.path.join(plots_dir, 'contribution_results.png')
+    pdf_path = os.path.join(plots_dir, 'contribution_results.pdf')
     plt.savefig(png_path, dpi=300)
     plt.savefig(pdf_path)
     plt.close()
@@ -200,10 +204,11 @@ def main():
     if chosen:
         results_dir = chosen if os.path.isabs(chosen) else os.path.join(base_dir, chosen)
     else:
-        results_dir = os.path.join(base_dir, 'results', 'spec2006', 'target2.15')
+        results_dir = os.path.join(base_dir, 'results', 'seed0', 'spec2006', 'target2.15')
 
     suite_label = args.label or ('SPEC CPU2026' if 'spec2026' in results_dir.lower() else '16 SPEC Cores')
-    csv_path = os.path.join(results_dir, 'compass_evaluation_metrics.csv')
+    sub_csv = os.path.join(results_dir, '_csvs', 'compass_evaluation_metrics.csv')
+    csv_path = sub_csv if os.path.exists(sub_csv) else os.path.join(results_dir, 'compass_evaluation_metrics.csv')
     data = load_metrics(csv_path)
     
     plot_baseline(data, results_dir, suite_label=suite_label)

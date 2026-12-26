@@ -45,9 +45,11 @@ def _f(val, default=0.0):
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    spec26_dir = os.path.join(base_dir, 'results', 'spec2026')
+    spec26_dir = os.path.join(base_dir, 'results', 'seed0', 'spec2026')
     out_dir = os.path.join(spec26_dir, 'qos_target_sweep')
+    plots_dir = os.path.join(out_dir, '_plots')
     os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(plots_dir, exist_ok=True)
 
     combined_rows = []
     iso_rows = []
@@ -55,7 +57,8 @@ def main():
     seen_pim_only = set()
 
     for mult, dir_name, duty_ratio in TARGETS:
-        csv_path = os.path.join(spec26_dir, dir_name, 'compass_evaluation_metrics.csv')
+        sub_csv = os.path.join(spec26_dir, dir_name, '_csvs', 'compass_evaluation_metrics.csv')
+        csv_path = sub_csv if os.path.exists(sub_csv) else os.path.join(spec26_dir, dir_name, 'compass_evaluation_metrics.csv')
         if not os.path.exists(csv_path):
             raise FileNotFoundError(f"Missing {csv_path}")
         with open(csv_path, 'r', encoding='utf-8') as f:
@@ -202,8 +205,8 @@ def main():
     ax2.legend(loc='upper left', fontsize=7.8, frameon=True)
 
     plt.tight_layout()
-    png_path = os.path.join(out_dir, 'qos_target_sweep.png')
-    pdf_path = os.path.join(out_dir, 'qos_target_sweep.pdf')
+    png_path = os.path.join(plots_dir, 'qos_target_sweep.png')
+    pdf_path = os.path.join(plots_dir, 'qos_target_sweep.pdf')
     plt.savefig(png_path, dpi=300)
     plt.savefig(pdf_path)
     plt.close()

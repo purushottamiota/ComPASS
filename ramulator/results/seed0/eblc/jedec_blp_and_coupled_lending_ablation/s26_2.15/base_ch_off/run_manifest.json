@@ -1,0 +1,50 @@
+{
+  "status": "complete",
+  "backfilled_seed0": true,
+  "kind": "eblc_experiment",
+  "git_commit": "a698684",
+  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\eblc\\jedec_blp_and_coupled_lending_ablation\\s26_2.15\\base_ch_off",
+  "baseline_dir": "\\mnt\\c\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\spec2026\\target2.15",
+  "signature": {
+    "suite": "spec2026",
+    "mix": "all",
+    "target_multiplier": 2.15,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 0,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "channel",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": true,
+    "rerun_keys": [
+      "eblc"
+    ],
+    "eblc": {
+      "eblc_lending": "off",
+      "eblc_adaptive_lending": "off",
+      "eblc_decouple_base_n": "off",
+      "eblc_blp": "off",
+      "eblc_qos": "off",
+      "eblc_qos_warm_start": "off",
+      "eblc_qos_max_p_mult": 2,
+      "eblc_prea_look": "off",
+      "eblc_prea_look_max_age": null,
+      "eblc_prea_look_min_dwell": null,
+      "eblc_prea_look_cool_win": null,
+      "eblc_prea_look_max_pim_veto": null,
+      "eblc_qos_thresh_low": null,
+      "eblc_qos_thresh_recover": null,
+      "eblc_qos_thresh_high_exit": null,
+      "eblc_qos_thresh_high": null,
+      "eblc_qos_ema_alpha": null,
+      "eblc_max_turn_lend": null,
+      "eblc_max_epoch_lend": null
+    }
+  }
+}

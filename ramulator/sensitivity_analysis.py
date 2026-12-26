@@ -144,7 +144,7 @@ def main():
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    results_dir = os.path.join(base_dir, "results", "spec2026") if args.suite == "spec2026" else os.path.join(base_dir, "results")
+    results_dir = os.path.join(base_dir, "results", "seed0", "spec2026") if args.suite == "spec2026" else os.path.join(base_dir, "results", "seed0")
     os.makedirs(results_dir, exist_ok=True)
     base_cfg = os.path.join(base_dir, "configs", "LPDDR5-PIM.cfg")
     base_clk = read_cfg_clock(base_cfg)
@@ -152,12 +152,16 @@ def main():
     traces = resolve_traces(base_dir, args.suite)
 
     base_stats_name = "exp_baseline_mix0.stats" if args.suite == "spec2026" else "exp_baseline.stats"
-    base_stats_path = os.path.join(results_dir, base_stats_name)
+    base_stats_path = os.path.join(results_dir, "_stats", base_stats_name)
+    if not os.path.exists(base_stats_path):
+        base_stats_path = os.path.join(results_dir, base_stats_name)
     if not os.path.exists(base_stats_path):
         print(f"Error: Missing baseline stats at {base_stats_path}. Run evaluate_policies.py first.", file=sys.stderr)
         sys.exit(1)
 
-    pim_only_stats_path = os.path.join(results_dir, "exp_pim_only.stats")
+    pim_only_stats_path = os.path.join(results_dir, "_stats", "exp_pim_only.stats")
+    if not os.path.exists(pim_only_stats_path):
+        pim_only_stats_path = os.path.join(results_dir, "exp_pim_only.stats")
     if not os.path.exists(pim_only_stats_path):
         print(f"Error: Missing pim_only stats at {pim_only_stats_path}. Run evaluate_policies.py first.", file=sys.stderr)
         sys.exit(1)

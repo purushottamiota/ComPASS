@@ -85,7 +85,9 @@ def run_single_point(task):
     for m_idx, mix_traces in enumerate(mixes):
         mix_tag = f"_mix{m_idx}" if len(mixes) > 1 else ""
         stats_name = f"sweep_{pol}_N{n_val}_P{p_val}_d{b_step}_l{lam_tag}{mix_tag}.stats"
-        stats_path = os.path.join(results_dir, stats_name)
+        stats_dir = os.path.join(results_dir, "_stats")
+        os.makedirs(stats_dir, exist_ok=True)
+        stats_path = os.path.join(stats_dir, stats_name)
 
         task_cwd = tempfile.mkdtemp(prefix=f"swp_{pol}_N{n_val}_P{p_val}_m{m_idx}_")
         try:
@@ -248,8 +250,9 @@ def plot_1d_slice(sweep_rows, n_values, p_fixed, policies, results_dir):
     ax2.legend(loc='best', frameon=True)
 
     plt.tight_layout()
-    out_fig_png = os.path.join(results_dir, 'fig10_parameter_sweep.png')
-    out_fig_pdf = os.path.join(results_dir, 'fig10_parameter_sweep.pdf')
+    out_fig_png = os.path.join(results_dir, '_plots', 'fig10_parameter_sweep.png')
+    out_fig_pdf = os.path.join(results_dir, '_plots', 'fig10_parameter_sweep.pdf')
+    os.makedirs(os.path.dirname(out_fig_png), exist_ok=True)
     plt.savefig(out_fig_png, dpi=300)
     plt.savefig(out_fig_pdf)
     plt.close()
@@ -331,8 +334,9 @@ def plot_2d_heatmaps(sweep_rows, n_values, p_values, policies, results_dir):
     fig.colorbar(im1, ax=axes[0, :], location='right', shrink=0.85, label='Host Aggregate IPC [Higher is Better]')
     fig.colorbar(im2, ax=axes[1, :], location='right', shrink=0.85, label='PIM Bandwidth (GB/s) [Higher is Better]')
 
-    out_png = os.path.join(results_dir, 'parameter_sweep_2d_heatmap.png')
-    out_pdf = os.path.join(results_dir, 'parameter_sweep_2d_heatmap.pdf')
+    out_png = os.path.join(results_dir, '_plots', 'parameter_sweep_2d_heatmap.png')
+    out_pdf = os.path.join(results_dir, '_plots', 'parameter_sweep_2d_heatmap.pdf')
+    os.makedirs(os.path.dirname(out_png), exist_ok=True)
     plt.savefig(out_png, dpi=300)
     plt.savefig(out_pdf)
     plt.close()
@@ -362,10 +366,12 @@ def run_parameter_sweeps():
     if args.out_dir:
         results_dir = args.out_dir if os.path.isabs(args.out_dir) else os.path.join(base_dir, args.out_dir)
     else:
-        results_dir = os.path.join(base_dir, 'results', args.suite, 'parameter_sweep')
+        results_dir = os.path.join(base_dir, 'results', 'seed0', args.suite, 'parameter_sweep')
     os.makedirs(results_dir, exist_ok=True)
     configs_dir = os.path.join(results_dir, '_cfgs')
     os.makedirs(configs_dir, exist_ok=True)
+    stats_dir = os.path.join(results_dir, '_stats')
+    os.makedirs(stats_dir, exist_ok=True)
     base_cfg = os.path.join(base_dir, 'configs', 'LPDDR5-PIM.cfg')
     ramulator_bin = os.path.join(base_dir, 'ramulator')
     if not os.path.exists(ramulator_bin):
@@ -410,7 +416,7 @@ def run_parameter_sweeps():
         with open(idle_trace, 'w') as f:
             f.write("1000000000 0\n")
         pim_only_cfg = os.path.join(configs_dir, f"{cfg_prefix}sweep_pim_only.cfg")
-        pim_only_stats = os.path.join(results_dir, 'sweep_pim_only.stats')
+        pim_only_stats = os.path.join(stats_dir, 'sweep_pim_only.stats')
         create_config(
             base_cfg, pim_only_cfg,
             pim=True, policy='FR-FCFS', pim_work=pim_work,

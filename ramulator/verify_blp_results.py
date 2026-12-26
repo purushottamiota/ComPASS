@@ -109,11 +109,22 @@ def read_stats_channels(stats_paths):
     }
 
 
+def resolve_csv(dir_path, filename):
+    sub = os.path.join(dir_path, "_csvs", filename)
+    return sub if os.path.exists(sub) else os.path.join(dir_path, filename)
+
+
 def read_timeline_stats(dir_path, prefix='eblc'):
-    if os.path.exists(os.path.join(dir_path, f"{prefix}_N_timeline_mix0_ch0.csv")):
-        files = sorted(glob.glob(os.path.join(dir_path, f"{prefix}_N_timeline_mix*_ch*.csv")))
-    else:
-        files = sorted(glob.glob(os.path.join(dir_path, f"{prefix}_N_timeline_ch*.csv")))
+    files = []
+    for sub in ("_csvs", ""):
+        base = os.path.join(dir_path, sub) if sub else dir_path
+        if os.path.exists(os.path.join(base, f"{prefix}_N_timeline_mix0_ch0.csv")):
+            files = sorted(glob.glob(os.path.join(base, f"{prefix}_N_timeline_mix*_ch*.csv")))
+            break
+        cand = sorted(glob.glob(os.path.join(base, f"{prefix}_N_timeline_ch*.csv")))
+        if cand:
+            files = cand
+            break
     if not files:
         return None
     base_ns = []
@@ -139,19 +150,26 @@ def read_system_pim_jobs(dir_path, key, target_ticks):
     """Reconstruct system-level sched_dur / target for completed jobs (0..J-1)."""
     # Group files by mix tag cleanly
     mix_tags = []
-    if glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_mix0_ch0.csv")):
-        m = 0
-        while glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_mix{m}_ch0.csv")):
-            mix_tags.append(f"_mix{m}")
-            m += 1
-    elif glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_ch0.csv")):
-        mix_tags.append("")
+    base_dir_csv = dir_path
+    for sub in ("_csvs", ""):
+        cand_base = os.path.join(dir_path, sub) if sub else dir_path
+        if glob.glob(os.path.join(cand_base, f"{key}_pim_jobs_mix0_ch0.csv")):
+            base_dir_csv = cand_base
+            m = 0
+            while glob.glob(os.path.join(cand_base, f"{key}_pim_jobs_mix{m}_ch0.csv")):
+                mix_tags.append(f"_mix{m}")
+                m += 1
+            break
+        elif glob.glob(os.path.join(cand_base, f"{key}_pim_jobs_ch0.csv")):
+            base_dir_csv = cand_base
+            mix_tags.append("")
+            break
 
     ratios = []
     for mt in mix_tags:
         per_ch = {}
         for ch in range(4):
-            fp = os.path.join(dir_path, f"{key}_pim_jobs{mt}_ch{ch}.csv")
+            fp = os.path.join(base_dir_csv, f"{key}_pim_jobs{mt}_ch{ch}.csv")
             if not os.path.exists(fp):
                 continue
             with open(fp, 'r', encoding='utf-8') as f:
@@ -182,7 +200,7 @@ def load_paired_units(dir_path, key, is_spec2026=False):
       - SPEC2026: unique benchmarks from per_benchmark_ipc.csv (n=26)
     """
     if not is_spec2026:
-        p = os.path.join(dir_path, "per_core_time_to_limit.csv")
+        p = resolve_csv(dir_path, "per_core_time_to_limit.csv")
         out = {}
         with open(p, 'r', encoding='utf-8') as f:
             for r in csv.DictReader(f):
@@ -191,7 +209,7 @@ def load_paired_units(dir_path, key, is_spec2026=False):
                     out[cid] = (float(r['Core_IPC']), float(r['Core_Slowdown_Pct']))
         return out
     else:
-        p = os.path.join(dir_path, "per_benchmark_ipc.csv")
+        p = resolve_csv(dir_path, "per_benchmark_ipc.csv")
         out = {}
         with open(p, 'r', encoding='utf-8') as f:
             for r in csv.DictReader(f):
@@ -275,15 +293,19 @@ def holm_bonferroni(pvals):
 
 
 def pick_stats_files(dir_path, key):
-    mix_files = sorted(glob.glob(os.path.join(dir_path, f"exp_{key}_mix*.stats")))
-    if mix_files:
-        return mix_files
-    single = os.path.join(dir_path, f"exp_{key}.stats")
-    return [single] if os.path.exists(single) else []
+    for sub in ('_stats', ''):
+        base = os.path.join(dir_path, sub) if sub else dir_path
+        mix_files = sorted(glob.glob(os.path.join(base, f"exp_{key}_mix*.stats")))
+        if mix_files:
+            return mix_files
+        single = os.path.join(base, f"exp_{key}.stats")
+        if os.path.exists(single):
+            return [single]
+    return []
 
 
 def extract_row(dir_path, key):
-    csv_map = read_summary_csv(os.path.join(dir_path, "compass_evaluation_metrics.csv"))
+    csv_map = read_summary_csv(resolve_csv(dir_path, "compass_evaluation_metrics.csv"))
     r = csv_map[key]
     st_agg = read_stats_channels(pick_stats_files(dir_path, key))
     tl = read_timeline_stats(dir_path, prefix=('atblc' if key == 'atblc' else 'eblc')) if key in ('atblc', 'eblc') else None
@@ -292,19 +314,19 @@ def extract_row(dir_path, key):
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    study_dir = os.path.join(base_dir, "results", "eblc", "eblc_blp")
+    study_dir = os.path.join(base_dir, "results", "seed0", "eblc", "eblc_blp")
     regimes = [
-        ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False),
-        ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False),
-        ("spec2026_2.15", os.path.join(base_dir, "results", "spec2026", "target2.15"), True),
-        ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True),
+        ("spec2006_2.15", os.path.join(base_dir, "results", "seed0", "spec2006", "target2.15"), False),
+        ("spec2006_3.0",  os.path.join(base_dir, "results", "seed0", "spec2006", "target3.0"),  False),
+        ("spec2026_2.15", os.path.join(base_dir, "results", "seed0", "spec2026", "target2.15"), True),
+        ("spec2026_1.75", os.path.join(base_dir, "results", "seed0", "spec2026", "target1.75"), True),
     ]
 
     # Verify baseline directories remain unmodified
     repo_root = os.path.dirname(base_dir)
     gd = subprocess.run(
         ["git", "-c", "core.autocrlf=true", "-c", "core.fileMode=false",
-         "diff", "--stat", "--", "ramulator/results/spec2006", "ramulator/results/spec2026"],
+         "diff", "--stat", "--", "ramulator/results/seed0/spec2006", "ramulator/results/seed0/spec2026"],
         cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
     baseline_clean = (gd.returncode == 0 and gd.stdout.strip() == "")
@@ -347,7 +369,7 @@ def main():
         def sum_cas_lines(dp, k):
             tot_cas = 0
             tot_lines = 0.0
-            with open(os.path.join(dp, "per_channel_breakdown.csv"), 'r') as f:
+            with open(resolve_csv(dp, "per_channel_breakdown.csv"), 'r') as f:
                 for row in csv.DictReader(f):
                     if row['Key'] == k:
                         tot_cas += int(row['Host_CAS_Bursts'])
@@ -698,16 +720,16 @@ def main():
 
     # Extended all-multiplier coverage (1.25x-3.00x, SPEC2006 & SPEC2026)
     all_regimes = [
-        ("spec2006_1.25", os.path.join(base_dir, "results", "spec2006", "target1.25"), False, "jedec_blp_and_coupled_lending_ablation/s06_1.25"),
-        ("spec2006_1.5",  os.path.join(base_dir, "results", "spec2006", "target1.5"),  False, "jedec_blp_and_coupled_lending_ablation/s06_1.5"),
-        ("spec2006_1.75", os.path.join(base_dir, "results", "spec2006", "target1.75"), False, "jedec_blp_and_coupled_lending_ablation/s06_1.75"),
-        ("spec2006_2.15", os.path.join(base_dir, "results", "spec2006", "target2.15"), False, "rank_anchor"),
-        ("spec2006_3.0",  os.path.join(base_dir, "results", "spec2006", "target3.0"),  False, "rank_anchor"),
-        ("spec2026_1.25", os.path.join(base_dir, "results", "spec2026", "target1.25"), True,  "jedec_blp_and_coupled_lending_ablation/s26_1.25"),
-        ("spec2026_1.5",  os.path.join(base_dir, "results", "spec2026", "target1.5"),  True,  "jedec_blp_and_coupled_lending_ablation/s26_1.5"),
-        ("spec2026_1.75", os.path.join(base_dir, "results", "spec2026", "target1.75"), True,  "rank_anchor"),
-        ("spec2026_2.15", os.path.join(base_dir, "results", "spec2026", "target2.15"), True,  "rank_anchor"),
-        ("spec2026_3.0",  os.path.join(base_dir, "results", "spec2026", "target3.0"),  True,  "eblc_blp/spec2026_3.0_blp_only (6M)"),
+        ("spec2006_1.25", os.path.join(base_dir, "results", "seed0", "spec2006", "target1.25"), False, "jedec_blp_and_coupled_lending_ablation/s06_1.25"),
+        ("spec2006_1.5",  os.path.join(base_dir, "results", "seed0", "spec2006", "target1.5"),  False, "jedec_blp_and_coupled_lending_ablation/s06_1.5"),
+        ("spec2006_1.75", os.path.join(base_dir, "results", "seed0", "spec2006", "target1.75"), False, "jedec_blp_and_coupled_lending_ablation/s06_1.75"),
+        ("spec2006_2.15", os.path.join(base_dir, "results", "seed0", "spec2006", "target2.15"), False, "rank_anchor"),
+        ("spec2006_3.0",  os.path.join(base_dir, "results", "seed0", "spec2006", "target3.0"),  False, "rank_anchor"),
+        ("spec2026_1.25", os.path.join(base_dir, "results", "seed0", "spec2026", "target1.25"), True,  "jedec_blp_and_coupled_lending_ablation/s26_1.25"),
+        ("spec2026_1.5",  os.path.join(base_dir, "results", "seed0", "spec2026", "target1.5"),  True,  "jedec_blp_and_coupled_lending_ablation/s26_1.5"),
+        ("spec2026_1.75", os.path.join(base_dir, "results", "seed0", "spec2026", "target1.75"), True,  "rank_anchor"),
+        ("spec2026_2.15", os.path.join(base_dir, "results", "seed0", "spec2026", "target2.15"), True,  "rank_anchor"),
+        ("spec2026_3.0",  os.path.join(base_dir, "results", "seed0", "spec2026", "target3.0"),  True,  "eblc_blp/spec2026_3.0_blp_only (6M)"),
     ]
     all_mult_rows = []
     md.append("\n## Extended All-Multiplier BLP Summary (`1.25x–3.00x`, `SPEC2006` & `SPEC2026`)\n")
@@ -800,8 +822,12 @@ def main():
     )
     md.append(f"- **Holm-Bonferroni & Schema Notes (`H3`–`H5`):** `H1` (`m={n_reg}`), `H2` (`m={n_reg}`), `H4a` (`m={n_reg}`), and `H4b` (`m={n_reg}`) each adjust two-sided Wilcoxon `p` within their family, while `H5` pools `BLP+L32` and `BLP+L64` (`m={m_h5_pool}`, yielding {l64_notes}). `H3` summarizes tail/harmonic fairness descriptively (`N/A` in CI/`p`/Holm columns, referencing `H1` Wilcoxon `p` in `Note`), and `H4` evaluates non-inferiority (`CI_hi <= +0.02T`) separately in `Note`.")
 
-    noop_eblc = os.path.join(study_dir, "gate_channel_blp_noop", "exp_eblc.stats")
-    anchor_atblc = os.path.join(base_dir, "results", "spec2006", "target2.15", "exp_atblc.stats")
+    noop_eblc = os.path.join(study_dir, "gate_channel_blp_noop", "_stats", "exp_eblc.stats")
+    if not os.path.exists(noop_eblc):
+        noop_eblc = os.path.join(study_dir, "gate_channel_blp_noop", "exp_eblc.stats")
+    anchor_atblc = os.path.join(base_dir, "results", "seed0", "spec2006", "target2.15", "_stats", "exp_atblc.stats")
+    if not os.path.exists(anchor_atblc):
+        anchor_atblc = os.path.join(base_dir, "results", "seed0", "spec2006", "target2.15", "exp_atblc.stats")
     if os.path.exists(noop_eblc) and os.path.exists(anchor_atblc):
         st_noop = parse_stats(noop_eblc)
         st_anch = parse_stats(anchor_atblc)

@@ -1,0 +1,30 @@
+{
+  "status": "complete",
+  "backfilled_seed0": true,
+  "kind": "eblc_experiment",
+  "git_commit": "5ce5602",
+  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\eblc\\tight_125x_baselines\\spec2006\\atblc_p128",
+  "baseline_dir": "ramulator/results/spec2006/target1.25",
+  "signature": {
+    "suite": "spec2006",
+    "mix": "all",
+    "target_multiplier": 1.25,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 0,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "channel",
+    "n_limit": 64,
+    "p_limit": 128,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": false,
+    "rerun_keys": [
+      "atblc"
+    ],
+    "eblc": null
+  }
+}

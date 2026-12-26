@@ -122,11 +122,22 @@ def read_stats_channels(stats_paths):
     }
 
 
+def resolve_csv(dir_path, filename):
+    sub = os.path.join(dir_path, "_csvs", filename)
+    return sub if os.path.exists(sub) else os.path.join(dir_path, filename)
+
+
 def read_timeline_stats(dir_path, prefix='eblc'):
-    if os.path.exists(os.path.join(dir_path, f"{prefix}_N_timeline_mix0_ch0.csv")):
-        files = sorted(glob.glob(os.path.join(dir_path, f"{prefix}_N_timeline_mix*_ch*.csv")))
-    else:
-        files = sorted(glob.glob(os.path.join(dir_path, f"{prefix}_N_timeline_ch*.csv")))
+    files = []
+    for sub in ("_csvs", ""):
+        base = os.path.join(dir_path, sub) if sub else dir_path
+        if os.path.exists(os.path.join(base, f"{prefix}_N_timeline_mix0_ch0.csv")):
+            files = sorted(glob.glob(os.path.join(base, f"{prefix}_N_timeline_mix*_ch*.csv")))
+            break
+        cand = sorted(glob.glob(os.path.join(base, f"{prefix}_N_timeline_ch*.csv")))
+        if cand:
+            files = cand
+            break
     if not files:
         return None
     base_ns = []
@@ -151,19 +162,26 @@ def read_timeline_stats(dir_path, prefix='eblc'):
 
 def read_system_pim_jobs(dir_path, key, target_ticks):
     mix_tags = []
-    if glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_mix0_ch0.csv")):
-        m = 0
-        while glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_mix{m}_ch0.csv")):
-            mix_tags.append(f"_mix{m}")
-            m += 1
-    elif glob.glob(os.path.join(dir_path, f"{key}_pim_jobs_ch0.csv")):
-        mix_tags.append("")
+    base_dir_csv = dir_path
+    for sub in ("_csvs", ""):
+        cand_base = os.path.join(dir_path, sub) if sub else dir_path
+        if glob.glob(os.path.join(cand_base, f"{key}_pim_jobs_mix0_ch0.csv")):
+            base_dir_csv = cand_base
+            m = 0
+            while glob.glob(os.path.join(cand_base, f"{key}_pim_jobs_mix{m}_ch0.csv")):
+                mix_tags.append(f"_mix{m}")
+                m += 1
+            break
+        elif glob.glob(os.path.join(cand_base, f"{key}_pim_jobs_ch0.csv")):
+            base_dir_csv = cand_base
+            mix_tags.append("")
+            break
 
     ratios = []
     for mt in mix_tags:
         per_ch = {}
         for ch in range(4):
-            fp = os.path.join(dir_path, f"{key}_pim_jobs{mt}_ch{ch}.csv")
+            fp = os.path.join(base_dir_csv, f"{key}_pim_jobs{mt}_ch{ch}.csv")
             if not os.path.exists(fp):
                 continue
             with open(fp, 'r', encoding='utf-8') as f:
@@ -189,7 +207,7 @@ def read_system_pim_jobs(dir_path, key, target_ticks):
 
 def load_paired_units(dir_path, key, is_spec2026=False):
     if not is_spec2026:
-        p = os.path.join(dir_path, "per_core_time_to_limit.csv")
+        p = resolve_csv(dir_path, "per_core_time_to_limit.csv")
         out = {}
         with open(p, 'r', encoding='utf-8') as f:
             for r in csv.DictReader(f):
@@ -197,7 +215,7 @@ def load_paired_units(dir_path, key, is_spec2026=False):
                     cid = f"mix{r['Mix']}_core{int(r['Core']):02d}"
                     out[cid] = (float(r['Core_IPC']), float(r['Core_Slowdown_Pct']))
         return out
-    p = os.path.join(dir_path, "per_benchmark_ipc.csv")
+    p = resolve_csv(dir_path, "per_benchmark_ipc.csv")
     out = {}
     with open(p, 'r', encoding='utf-8') as f:
         for r in csv.DictReader(f):
@@ -271,18 +289,22 @@ def holm_bonferroni(pvals):
 
 
 def pick_stats_files(dir_path, key):
-    mix_files = sorted(glob.glob(os.path.join(dir_path, f"exp_{key}_mix*.stats")))
-    if mix_files:
-        return mix_files
-    single = os.path.join(dir_path, f"exp_{key}.stats")
-    if os.path.exists(single):
-        return [single]
-    raw_stats = sorted(glob.glob(os.path.join(dir_path, "*.stats")))
-    return raw_stats[:1] if raw_stats else []
+    for sub in ('_stats', ''):
+        base = os.path.join(dir_path, sub) if sub else dir_path
+        mix_files = sorted(glob.glob(os.path.join(base, f"exp_{key}_mix*.stats")))
+        if mix_files:
+            return mix_files
+        single = os.path.join(base, f"exp_{key}.stats")
+        if os.path.exists(single):
+            return [single]
+        raw_stats = sorted(glob.glob(os.path.join(base, "*.stats")))
+        if raw_stats:
+            return raw_stats[:1]
+    return []
 
 
 def extract_row(dir_path, key):
-    csv_path = os.path.join(dir_path, "compass_evaluation_metrics.csv")
+    csv_path = resolve_csv(dir_path, "compass_evaluation_metrics.csv")
     if not os.path.exists(csv_path):
         return None
     csv_map = read_summary_csv(csv_path)
@@ -306,7 +328,7 @@ def resolve_useless_acts(vr, vst):
 
 def resolve_first_existing(candidates):
     for p in candidates:
-        if p and os.path.exists(os.path.join(p, "compass_evaluation_metrics.csv")):
+        if p and os.path.exists(resolve_csv(p, "compass_evaluation_metrics.csv")):
             return p
     return None
 
@@ -323,14 +345,14 @@ def main():
 
     study_dir = os.path.abspath(args.study_dir)
     runs_dir = os.path.join(study_dir, "runs") if os.path.isdir(os.path.join(study_dir, "runs")) else study_dir
-    blp_root = os.path.join(base_dir, "results", "eblc", "eblc_blp")
+    blp_root = os.path.join(base_dir, "results", "seed0", "eblc", "eblc_blp")
 
     # Define candidate regimes (both Step-5 naming and canonical eval_policies naming)
     regime_specs = [
         {
             'name': 'spec2006_2.15',
             'is_s26': False,
-            'frozen': os.path.join(base_dir, "results", "spec2006", "target2.15"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2006", "target2.15"),
             'blp_only': os.path.join(blp_root, "spec2006_2.15_blp_only"),
             'qos': [os.path.join(runs_dir, "spec2006_2.15_qos"), os.path.join(runs_dir, "s06_215_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2006_2.15_blp_qos"), os.path.join(runs_dir, "s06_215_bq")],
@@ -339,7 +361,7 @@ def main():
         {
             'name': 'spec2006_3.0',
             'is_s26': False,
-            'frozen': os.path.join(base_dir, "results", "spec2006", "target3.0"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2006", "target3.0"),
             'blp_only': os.path.join(blp_root, "spec2006_3.0_blp_only"),
             'qos': [os.path.join(runs_dir, "spec2006_3.0_qos"), os.path.join(runs_dir, "s06_300_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2006_3.0_blp_qos")],
@@ -348,7 +370,7 @@ def main():
         {
             'name': 'spec2006_high',
             'is_s26': False,
-            'frozen': os.path.join(base_dir, "results", "spec2006", "intensity_high"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2006", "intensity_high"),
             'blp_only': os.path.join(blp_root, "spec2006_high_blp_only"),
             'qos': [os.path.join(runs_dir, "spec2006_high_qos"), os.path.join(runs_dir, "s06_high_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2006_high_blp_qos")],
@@ -375,7 +397,7 @@ def main():
         {
             'name': 'spec2026_2.15',
             'is_s26': True,
-            'frozen': os.path.join(base_dir, "results", "spec2026", "target2.15"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2026", "target2.15"),
             'blp_only': os.path.join(blp_root, "spec2026_2.15_blp_only"),
             'qos': [os.path.join(runs_dir, "spec2026_2.15_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2026_2.15_blp_qos")],
@@ -384,7 +406,7 @@ def main():
         {
             'name': 'spec2026_1.75',
             'is_s26': True,
-            'frozen': os.path.join(base_dir, "results", "spec2026", "target1.75"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2026", "target1.75"),
             'blp_only': os.path.join(blp_root, "spec2026_1.75_blp_only"),
             'qos': [os.path.join(runs_dir, "spec2026_1.75_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2026_1.75_blp_qos")],
@@ -393,7 +415,7 @@ def main():
         {
             'name': 'spec2026_1.50',
             'is_s26': True,
-            'frozen': os.path.join(base_dir, "results", "spec2026", "target1.5"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2026", "target1.5"),
             'blp_only': None,
             'qos': [os.path.join(runs_dir, "spec2026_1.50_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2026_1.50_blp_qos")],
@@ -402,7 +424,7 @@ def main():
         {
             'name': 'spec2026_1.25',
             'is_s26': True,
-            'frozen': os.path.join(base_dir, "results", "spec2026", "target1.25"),
+            'frozen': os.path.join(base_dir, "results", "seed0", "spec2026", "target1.25"),
             'blp_only': None,
             'qos': [os.path.join(runs_dir, "spec2026_1.25_qos")],
             'blp_qos': [os.path.join(runs_dir, "spec2026_1.25_blp_qos")],
@@ -413,7 +435,7 @@ def main():
     repo_root = os.path.dirname(base_dir)
     gd = subprocess.run(
         ["git", "-c", "core.autocrlf=true", "-c", "core.fileMode=false",
-         "diff", "--stat", "--", "ramulator/results/spec2006", "ramulator/results/spec2026"],
+         "diff", "--stat", "--", "ramulator/results/seed0/spec2006", "ramulator/results/seed0/spec2026"],
         cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
     baseline_clean = (gd.returncode == 0 and gd.stdout.strip() == "")
@@ -431,17 +453,17 @@ def main():
         if not any([qos_dir, bq_dir, full_dir]):
             continue
 
-        at_ch_pack = extract_row(spec['frozen'], 'atblc') if (spec['frozen'] and os.path.exists(os.path.join(spec['frozen'], 'compass_evaluation_metrics.csv'))) else None
-        blp_pack = extract_row(spec['blp_only'], 'eblc') if (spec['blp_only'] and os.path.exists(os.path.join(spec['blp_only'], 'compass_evaluation_metrics.csv'))) else None
+        at_ch_pack = extract_row(spec['frozen'], 'atblc') if (spec['frozen'] and os.path.exists(resolve_csv(spec['frozen'], 'compass_evaluation_metrics.csv'))) else None
+        blp_pack = extract_row(spec['blp_only'], 'eblc') if (spec['blp_only'] and os.path.exists(resolve_csv(spec['blp_only'], 'compass_evaluation_metrics.csv'))) else None
 
         # Backfill Useless_ACTs for frozen dirs from fresh eval dir's re-parsed baseline/BLP rows when IPC matches
         for cand_dir in (qos_dir, bq_dir, full_dir, os.path.join(runs_dir, "blp_compat_215")):
-            if at_ch_pack and resolve_useless_acts(at_ch_pack[0], at_ch_pack[1]) is None and cand_dir and os.path.exists(os.path.join(cand_dir, "compass_evaluation_metrics.csv")):
+            if at_ch_pack and resolve_useless_acts(at_ch_pack[0], at_ch_pack[1]) is None and cand_dir and os.path.exists(resolve_csv(cand_dir, "compass_evaluation_metrics.csv")):
                 re_at = extract_row(cand_dir, 'atblc')
                 if re_at and abs(float(re_at[0]['Host_IPC']) - float(at_ch_pack[0]['Host_IPC'])) < 1e-6:
                     at_ch_pack[0]['Useless_ACTs'] = re_at[0].get('Useless_ACTs', '')
         compat_dir = os.path.join(runs_dir, "blp_compat_215")
-        if rname == 'spec2006_2.15' and blp_pack and resolve_useless_acts(blp_pack[0], blp_pack[1]) is None and os.path.exists(os.path.join(compat_dir, "compass_evaluation_metrics.csv")):
+        if rname == 'spec2006_2.15' and blp_pack and resolve_useless_acts(blp_pack[0], blp_pack[1]) is None and os.path.exists(resolve_csv(compat_dir, "compass_evaluation_metrics.csv")):
             re_blp = extract_row(compat_dir, 'eblc')
             if re_blp and abs(float(re_blp[0]['Host_IPC']) - float(blp_pack[0]['Host_IPC'])) < 1e-6:
                 blp_pack[0]['Useless_ACTs'] = re_blp[0].get('Useless_ACTs', '')
@@ -493,7 +515,7 @@ def main():
         # Fallback ref Useless_ACTs for tightened targets using 2.15x AT-BLC reference if present
         if ref_usl is None:
             for cand_dir in (qos_dir, bq_dir, full_dir):
-                if cand_dir and os.path.exists(os.path.join(cand_dir, "compass_evaluation_metrics.csv")):
+                if cand_dir and os.path.exists(resolve_csv(cand_dir, "compass_evaluation_metrics.csv")):
                     re_at = extract_row(cand_dir, 'atblc')
                     if re_at:
                         ref_usl = resolve_useless_acts(re_at[0], re_at[1])

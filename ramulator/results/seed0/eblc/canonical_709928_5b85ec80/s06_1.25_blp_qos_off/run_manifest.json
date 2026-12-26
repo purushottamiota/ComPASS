@@ -1,0 +1,30 @@
+{
+  "status": "complete",
+  "backfilled_seed0": true,
+  "kind": "eblc_experiment",
+  "git_commit": "5b85ec8",
+  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\eblc\\canonical_709928_5b85ec80\\s06_1.25_blp_qos_off",
+  "baseline_dir": "\\mnt\\c\\Users\\Ruchi\\OneDrive\\Desktop\\CS5290-Paper\\ComPASS\\ramulator\\results\\seed0\\eblc\\canonical_709928_5b85ec80\\_anchor_s06",
+  "signature": {
+    "suite": "spec2006",
+    "mix": "all",
+    "target_multiplier": 1.25,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 0,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "eblc_rank",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": true,
+    "rerun_keys": [
+      "eblc"
+    ],
+    "eblc": null
+  }
+}

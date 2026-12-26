@@ -1,0 +1,5 @@
+Target_Multiplier,PIM_Target_Ticks,Effective_PIM_Duty_Pct,Feasible_Policies_GE_99pct,Best_Baseline_Slowdown_At_IsoQoS,FRFCFS_QoS_Pct,Batch_QoS_Pct,STBLC_QoS_Pct,ATBLC_QoS_Pct,ATBLC_Slowdown_Pct
+2.15x,1526345,38.6%,atblc=11.36% (100.0%),atblc (11.36%),90.62,91.18,24.14,100.00,11.36
+1.75x,1242374,47.4%,atblc=15.95% (100.0%),atblc (15.95%),15.79,15.00,6.67,100.00,15.95
+1.50x,1064892,55.3%,"None (all policies < 99% fixed-schedule QoS under P=64, N_min=16)",INFEASIBLE @ P=64 (<99% for all),0.00,0.00,0.00,95.45,21.22
+1.25x,887410,66.4%,"None (all policies < 99% fixed-schedule QoS under P=64, N_min=16)",INFEASIBLE @ P=64 (<99% for all),0.00,0.00,0.00,0.00,23.21

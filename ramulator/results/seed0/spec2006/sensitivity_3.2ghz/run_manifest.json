@@ -1,0 +1,28 @@
+{
+  "status": "complete",
+  "backfilled_seed0": true,
+  "kind": "baseline",
+  "git_commit": "b7e6fda",
+  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\spec2006\\sensitivity_3.2ghz",
+  "baseline_dir": null,
+  "signature": {
+    "suite": "spec2006",
+    "mix": "all",
+    "target_multiplier": 2.15,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 1,
+    "mem_tick": 1,
+    "random_seed": 0,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "channel",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": false,
+    "rerun_keys": null,
+    "eblc": null
+  }
+}
