@@ -1,0 +1,29 @@
+{
+  "status": "complete",
+  "timestamp": "2026-12-26T16:19:11.688104",
+  "git_commit": "f18e2c29",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/intensity_and_clock_sensitivity/intensity_medium_atblc_rank",
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2006/intensity_medium",
+  "signature": {
+    "suite": "spec2006",
+    "mix": "medium",
+    "target_multiplier": 2.15,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 0,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "rank",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": "off",
+    "include_eblc": false,
+    "rerun_keys": [
+      "atblc"
+    ],
+    "eblc": null
+  }
+}

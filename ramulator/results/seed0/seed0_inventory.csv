@@ -161,10 +161,10 @@ eblc_blp,eblc,spec2026,all,2.15,3:4,0,6000000,rank,True,128,off,seed0/eblc/eblc_
 eblc_blp,eblc,spec2026,all,3.0,3:4,0,6000000,eblc_rank,True,128,off,seed0/eblc/eblc_blp/spec2026_3.0_blp_lend32,3,
 eblc_blp,eblc,spec2026,all,3.0,3:4,0,6000000,eblc_rank,True,128,off,seed0/eblc/eblc_blp/spec2026_3.0_blp_lend64,3,
 eblc_blp,eblc,spec2026,all,3.0,3:4,0,6000000,eblc_rank,True,128,off,seed0/eblc/eblc_blp/spec2026_3.0_blp_only,3,
-intensity_and_clock_sensitivity,eblc,unknown,high,2.15,3:4,0,2000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/intensity_high,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls pending)
-intensity_and_clock_sensitivity,eblc,unknown,low,2.15,3:4,0,8000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/intensity_low,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls pending)
-intensity_and_clock_sensitivity,eblc,unknown,medium,2.15,3:4,0,2000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/intensity_medium,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls pending)
-intensity_and_clock_sensitivity,eblc,unknown,all,2.15,1:1,0,2000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/sensitivity_3.2ghz,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls pending)
+intensity_and_clock_sensitivity,eblc,unknown,high,2.15,3:4,0,2000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/intensity_high,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls complete)
+intensity_and_clock_sensitivity,eblc,unknown,low,2.15,3:4,0,8000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/intensity_low,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls complete)
+intensity_and_clock_sensitivity,eblc,unknown,medium,2.15,3:4,0,2000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/intensity_medium,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls complete)
+intensity_and_clock_sensitivity,eblc,unknown,all,2.15,1:1,0,2000000,eblc_rank,True,128,off,seed0/eblc/intensity_and_clock_sensitivity/sensitivity_3.2ghz,1,Current JESD209-5C sensitivity E-BLC runs (AT-BLC rank controls complete)
 jedec_blp_and_coupled_lending_ablation,eblc,spec2006,all,1.25,3:4,0,2000000,channel,True,128,off,seed0/eblc/jedec_blp_and_coupled_lending_ablation/s06_1.25/base_ch_adapt,1,"JESD209-5C; *_off valid, coupled lending rows superseded by decoupled_and_tight_qos"
 jedec_blp_and_coupled_lending_ablation,eblc,spec2006,all,1.25,3:4,0,2000000,channel,True,128,off,seed0/eblc/jedec_blp_and_coupled_lending_ablation/s06_1.25/base_ch_off,1,"JESD209-5C; *_off valid, coupled lending rows superseded by decoupled_and_tight_qos"
 jedec_blp_and_coupled_lending_ablation,eblc,spec2006,all,1.25,3:4,0,2000000,channel,True,128,off,seed0/eblc/jedec_blp_and_coupled_lending_ablation/s06_1.25/base_ch_s32,1,"JESD209-5C; *_off valid, coupled lending rows superseded by decoupled_and_tight_qos"
@@ -404,3 +404,9 @@ spec2026,baseline,spec2026,all,1.5,3:4,0,2000000,channel,False,,,seed0/spec2026/
 spec2026,baseline,spec2026,all,1.75,3:4,0,2000000,channel,False,,,seed0/spec2026/target1.75,16,Frozen Seed 0 baseline folder
 spec2026,baseline,spec2026,all,2.15,3:4,0,6000000,channel,False,,,seed0/spec2026/target2.15,16,Frozen Seed 0 baseline folder
 spec2026,baseline,spec2026,all,3.0,3:4,0,6000000,channel,False,,,seed0/spec2026/target3.0,16,Frozen Seed 0 baseline folder
+eblc_blp,eblc,spec2006,all,1.5,3:4,0,2000000,rank,False,,,seed0/eblc/eblc_blp/spec2006_1.5_atblc_protect_actq,0,Stepwise ablation control: AT-BLC (rank + protect_actq=on) at 1.50x (2M)
+eblc_blp,eblc,spec2026,all,1.5,3:4,0,2000000,rank,False,,,seed0/eblc/eblc_blp/spec2026_1.5_atblc_protect_actq,0,Stepwise ablation control: AT-BLC (rank + protect_actq=on) at 1.50x (2M)
+intensity_and_clock_sensitivity,eblc,spec2006,high,2.15,3:4,0,2000000,rank,False,,,seed0/eblc/intensity_and_clock_sensitivity/intensity_high_atblc_rank,0,"AT-BLC (rank, protect_actq=off) control for intensity_high (2M)"
+intensity_and_clock_sensitivity,eblc,spec2006,medium,2.15,3:4,0,2000000,rank,False,,,seed0/eblc/intensity_and_clock_sensitivity/intensity_medium_atblc_rank,0,"AT-BLC (rank, protect_actq=off) control for intensity_medium (2M)"
+intensity_and_clock_sensitivity,eblc,spec2006,low,2.15,3:4,0,8000000,rank,False,,,seed0/eblc/intensity_and_clock_sensitivity/intensity_low_atblc_rank,0,"AT-BLC (rank, protect_actq=off) control for intensity_low (8M)"
+intensity_and_clock_sensitivity,eblc,spec2006,all,2.15,1:1,0,2000000,rank,False,,,seed0/eblc/intensity_and_clock_sensitivity/sensitivity_3.2ghz_atblc_rank,0,"AT-BLC (rank, protect_actq=off) control for 3.2 GHz (1:1, 2M)"

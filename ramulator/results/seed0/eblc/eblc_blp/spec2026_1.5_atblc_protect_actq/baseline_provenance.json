@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-26T16:19:28.195345",
+  "git_commit": "f18e2c29",
+  "pim_scope": "rank",
+  "random_seed": 0,
+  "expected_limit_insts": 2000000,
+  "rerun_keys": [
+    "atblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2026/target1.5",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/eblc_blp/spec2026_1.5_atblc_protect_actq"
+}

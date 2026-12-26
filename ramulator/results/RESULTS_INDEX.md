@@ -17,7 +17,7 @@ Complete machine-readable catalog: [seed0_inventory.csv](seed0/seed0_inventory.c
 | `seed0/eblc/decoupled_and_tight_qos/` | **Current (Use)** | JESD209-5C decoupled `base_N` matrix (`1.50x–3.00x`, `6M` loose), parity gates, & `1.25x` `P<=256` QoS sweeps |
 | `seed0/eblc/unified_gb04_qos/` | **Current (Use)** | Unified `warm_start + gb04 + P<=256` (`6M` `AT-BLC(rank)`, `gb04_off`, `gb04_adp`) + exact Wilcoxon tests |
 | `seed0/eblc/tight_125x_baselines/` | **Current (Use)** | `1.25x` `ST-BLC N16/P{128,256}` & `AT-BLC P={128,256}` quota baselines |
-| `seed0/eblc/intensity_and_clock_sensitivity/` | **Current (Partial)** | Headline `E-BLC` on `intensity_*` & `sensitivity_3.2ghz` (pending `AT-BLC rank` controls) |
+| `seed0/eblc/intensity_and_clock_sensitivity/` | **Current (Use)** | Headline `E-BLC` + matching `AT-BLC (rank)` controls on `intensity_*` & `sensitivity_3.2ghz` |
 | `seed0/eblc/eblc_blp/` | **Current (Use)** | Rank-scoped BLP + `protect_actq_banks` ablations and parity gates |
 | `seed0/eblc/canonical_709928_5b85ec80/` | **Current (`P<=128`)** | Full component ablation summary (`102` JESD209-5C rows across `1.25x–3.00x`) |
 | `seed0/eblc/jedec_blp_and_coupled_lending_ablation/` | **Mixed Motivation/Archive** | `*_off` rows valid on JESD209-5C; coupled `s32/s64/adapt` rows document closed-loop cancellation (§3.4/§4.5) |

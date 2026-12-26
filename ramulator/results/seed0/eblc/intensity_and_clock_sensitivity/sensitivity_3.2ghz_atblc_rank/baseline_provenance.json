@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-26T16:19:26.568975",
+  "git_commit": "f18e2c29",
+  "pim_scope": "rank",
+  "random_seed": 0,
+  "expected_limit_insts": 2000000,
+  "rerun_keys": [
+    "atblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2006/sensitivity_3.2ghz",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/intensity_and_clock_sensitivity/sensitivity_3.2ghz_atblc_rank"
+}
