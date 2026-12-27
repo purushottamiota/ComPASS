@@ -1,0 +1,49 @@
+{
+  "status": "complete",
+  "timestamp": "2026-12-27T06:50:42.293479",
+  "git_commit": "07f12a23",
+  "out_dir": "/work/ramulator/results/seed2/eblc/spec2006/target1.25/warm_on/eblc_scope_eblc_rank_blp_qos_p256_warm_gb00_prea_adapt_dec",
+  "baseline_dir": "/work/ramulator/results/seed2/spec2006/target1.25",
+  "signature": {
+    "suite": "spec2006",
+    "mix": "all",
+    "target_multiplier": 1.25,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 2,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "eblc_rank",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": true,
+    "rerun_keys": [
+      "eblc"
+    ],
+    "eblc": {
+      "eblc_lending": "on",
+      "eblc_adaptive_lending": "on",
+      "eblc_decouple_base_n": "on",
+      "eblc_blp": "on",
+      "eblc_qos": "on",
+      "eblc_qos_warm_start": "on",
+      "eblc_qos_max_p_mult": 4,
+      "eblc_prea_look": "on",
+      "eblc_prea_look_max_age": null,
+      "eblc_prea_look_min_dwell": null,
+      "eblc_prea_look_cool_win": null,
+      "eblc_prea_look_max_pim_veto": null,
+      "eblc_qos_thresh_low": null,
+      "eblc_qos_thresh_recover": null,
+      "eblc_qos_thresh_high_exit": null,
+      "eblc_qos_thresh_high": null,
+      "eblc_qos_ema_alpha": null,
+      "eblc_max_turn_lend": null,
+      "eblc_max_epoch_lend": null
+    }
+  }
+}

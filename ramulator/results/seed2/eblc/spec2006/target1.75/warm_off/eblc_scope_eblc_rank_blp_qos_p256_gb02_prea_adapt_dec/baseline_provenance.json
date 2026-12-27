@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T06:55:16.304482",
+  "git_commit": "07f12a23",
+  "pim_scope": "eblc_rank",
+  "random_seed": 2,
+  "expected_limit_insts": 2000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/work/ramulator/results/seed2/spec2006/target1.75",
+  "out_dir": "/work/ramulator/results/seed2/eblc/spec2006/target1.75/warm_off/eblc_scope_eblc_rank_blp_qos_p256_gb02_prea_adapt_dec"
+}

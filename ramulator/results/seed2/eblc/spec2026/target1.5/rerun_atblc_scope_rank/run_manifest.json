@@ -1,0 +1,29 @@
+{
+  "status": "complete",
+  "timestamp": "2026-12-27T06:47:53.973595",
+  "git_commit": "07f12a23",
+  "out_dir": "/work/ramulator/results/seed2/eblc/spec2026/target1.5/rerun_atblc_scope_rank",
+  "baseline_dir": "/work/ramulator/results/seed2/spec2026/target1.5",
+  "signature": {
+    "suite": "spec2026",
+    "mix": "all",
+    "target_multiplier": 1.5,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 2,
+    "expected_limit_insts": 2000000,
+    "pim_scope": "rank",
+    "n_limit": null,
+    "p_limit": null,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": false,
+    "rerun_keys": [
+      "atblc"
+    ],
+    "eblc": null
+  }
+}
