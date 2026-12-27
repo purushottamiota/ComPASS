@@ -1,0 +1,2 @@
+Checklist #2 AT-BLC 6M Ceiling Baseline | suite=spec2026 target=2.15x seed=0 N=64 P=256
+Host_IPC=36.7256 SD=19.14% WstCore=44.26% JobQoS=100.00% ChQoS=100.00% Wrst/Tgt=0.7193x SchedJobs=25 ModePREA=36562 UselessACT=8744 AddrOverflow=0

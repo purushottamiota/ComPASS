@@ -1,0 +1,30 @@
+{
+  "status": "complete",
+  "timestamp": "2026-12-27T11:48:24.624993",
+  "kind": "checklist2_6m_ceiling",
+  "git_commit": "07f12a23",
+  "out_dir": "/Users/aryangupta/Documents/IITG/ACADMICS/SEM-5/Memory_centric/project/project_extention/ComPASS/ramulator/results/seed0/eblc/spec2026/target3.0/rerun_atblc_n64_p128",
+  "baseline_dir": "/Users/aryangupta/Documents/IITG/ACADMICS/SEM-5/Memory_centric/project/project_extention/ComPASS/ramulator/results/seed0/spec2026/target3.0",
+  "signature": {
+    "suite": "spec2026",
+    "mix": "all",
+    "target_multiplier": 3.0,
+    "target_time": null,
+    "pim_work": null,
+    "cpu_tick": 3,
+    "mem_tick": 4,
+    "random_seed": 0,
+    "expected_limit_insts": 6000000,
+    "pim_scope": "channel",
+    "n_limit": 64,
+    "p_limit": 128,
+    "pim_readq_cap": null,
+    "include_sharedq_100": false,
+    "protect_actq_banks": null,
+    "include_eblc": false,
+    "rerun_keys": [
+      "atblc"
+    ],
+    "eblc": null
+  }
+}

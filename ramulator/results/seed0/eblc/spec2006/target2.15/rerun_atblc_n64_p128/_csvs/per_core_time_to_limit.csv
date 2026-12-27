@@ -1,0 +1,17 @@
+Mix,Core,Policy,Key,Time_To_Limit_CPU_Cycles,Baseline_CPU_Cycles,Core_IPC,Core_Slowdown_Pct
+0,0,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,30824432,14192607,0.2167,48.74
+0,1,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,31275833,9757878,0.3154,48.70
+0,2,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,31156540,15090712,0.1926,51.57
+0,3,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,31230526,10991805,0.2737,49.87
+0,4,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,30065489,12271261,0.2546,47.93
+0,5,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,31794636,7521078,0.4462,44.07
+0,6,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,30850764,13348459,0.2135,52.50
+0,7,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,38452290,5986059,0.5493,45.20
+0,8,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,35599402,3204926,1.1758,37.19
+0,9,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,30979166,15778631,0.1961,48.44
+0,10,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,44489700,2261075,1.9012,28.35
+0,11,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,39850429,6478080,0.5257,43.24
+0,12,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,31923836,3805448,1.0265,34.90
+0,13,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,32271575,1872264,2.4288,24.21
+0,14,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,30181330,2945401,1.2947,36.44
+0,15,"Throughput Balancer (AT-BLC) [N=64, P=128]",atblc,30624749,8483582,0.3649,48.41

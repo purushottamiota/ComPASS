@@ -1,0 +1,24 @@
+[BLC-CONFIG] ch=0 policy=AT_BLC scope=channel N=64 P=256 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=1 policy=AT_BLC scope=channel N=64 P=256 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=2 policy=AT_BLC scope=channel N=64 P=256 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=3 policy=AT_BLC scope=channel N=64 P=256 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+tracenum: 16
+trace_list[0]: /work/ramulator/cputraces/16core_traces/core0_mcf.trace
+trace_list[1]: /work/ramulator/cputraces/16core_traces/core1_lbm.trace
+trace_list[2]: /work/ramulator/cputraces/16core_traces/core2_milc.trace
+trace_list[3]: /work/ramulator/cputraces/16core_traces/core3_leslie3d.trace
+trace_list[4]: /work/ramulator/cputraces/16core_traces/core4_soplex.trace
+trace_list[5]: /work/ramulator/cputraces/16core_traces/core5_gemsfdtd.trace
+trace_list[6]: /work/ramulator/cputraces/16core_traces/core6_libquantum.trace
+trace_list[7]: /work/ramulator/cputraces/16core_traces/core7_omnetpp.trace
+trace_list[8]: /work/ramulator/cputraces/16core_traces/core8_bzip2.trace
+trace_list[9]: /work/ramulator/cputraces/16core_traces/core9_zeusmp.trace
+trace_list[10]: /work/ramulator/cputraces/16core_traces/core10_gromacs.trace
+trace_list[11]: /work/ramulator/cputraces/16core_traces/core11_cactusadm.trace
+trace_list[12]: /work/ramulator/cputraces/16core_traces/core12_hmmer.trace
+trace_list[13]: /work/ramulator/cputraces/16core_traces/core13_sjeng.trace
+trace_list[14]: /work/ramulator/cputraces/16core_traces/core14_h264ref.trace
+trace_list[15]: /work/ramulator/cputraces/16core_traces/core15_xalancbmk.trace
+Warmup complete! Resetting stats...
+Starting the simulation...
+Simulation done. Statistics written to /work/ramulator/results/seed0/eblc/spec2006/target3.0/rerun_atblc_n64_p256/_stats/exp_atblc.stats

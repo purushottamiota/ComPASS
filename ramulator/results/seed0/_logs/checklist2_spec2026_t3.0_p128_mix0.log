@@ -1,0 +1,24 @@
+[BLC-CONFIG] ch=0 policy=AT_BLC scope=channel N=64 P=128 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=1 policy=AT_BLC scope=channel N=64 P=128 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=2 policy=AT_BLC scope=channel N=64 P=128 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=3 policy=AT_BLC scope=channel N=64 P=128 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+tracenum: 16
+trace_list[0]: /work/ramulator/cputraces/spec2026_traces/706.stockfish_r.trace
+trace_list[1]: /work/ramulator/cputraces/spec2026_traces/707.ntest_r.trace
+trace_list[2]: /work/ramulator/cputraces/spec2026_traces/708.sqlite_r.trace
+trace_list[3]: /work/ramulator/cputraces/spec2026_traces/709.cactus_r.trace
+trace_list[4]: /work/ramulator/cputraces/spec2026_traces/710.omnetpp_r.trace
+trace_list[5]: /work/ramulator/cputraces/spec2026_traces/714.cpython_r.trace
+trace_list[6]: /work/ramulator/cputraces/spec2026_traces/721.gcc_r.trace
+trace_list[7]: /work/ramulator/cputraces/spec2026_traces/722.palm_r.trace
+trace_list[8]: /work/ramulator/cputraces/spec2026_traces/723.llvm_r.trace
+trace_list[9]: /work/ramulator/cputraces/spec2026_traces/727.cppcheck_r.trace
+trace_list[10]: /work/ramulator/cputraces/spec2026_traces/729.abc_r.trace
+trace_list[11]: /work/ramulator/cputraces/spec2026_traces/731.astcenc_r.trace
+trace_list[12]: /work/ramulator/cputraces/spec2026_traces/734.vpr_r.trace
+trace_list[13]: /work/ramulator/cputraces/spec2026_traces/735.gem5_r.trace
+trace_list[14]: /work/ramulator/cputraces/spec2026_traces/736.ocio_r.trace
+trace_list[15]: /work/ramulator/cputraces/spec2026_traces/737.gmsh_r.trace
+Warmup complete! Resetting stats...
+Starting the simulation...
+Simulation done. Statistics written to /work/ramulator/results/seed0/eblc/spec2026/target3.0/rerun_atblc_n64_p128/_stats/exp_atblc_mix0.stats
