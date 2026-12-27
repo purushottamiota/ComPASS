@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T12:59:49.186104",
+  "git_commit": "f49cb356",
+  "pim_scope": "eblc_rank",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2006/target3.0",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/warm_off_gb02_nolend/spec2006/target3.0"
+}

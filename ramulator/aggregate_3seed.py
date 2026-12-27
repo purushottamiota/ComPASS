@@ -247,7 +247,10 @@ def audit_folder(
     return rec
 
 
-def locate_eblc_run(results_dir: str, seed: int, suite: str, mult: str, warm: str, gb: str, allow_fallback: bool) -> Tuple[Optional[str], bool]:
+def locate_eblc_run(results_dir: str, seed: int, suite: str, mult: str, warm: str, gb: str, allow_fallback: bool, nolend: bool = False) -> Tuple[Optional[str], bool]:
+    if nolend and warm == "off" and gb == "gb02":
+        p = os.path.join(results_dir, f"seed{seed}", "eblc", "warm_off_gb02_nolend", suite, f"target{mult}")
+        return (p if os.path.isdir(p) else None), False
     warm_dir = "warm_on" if warm == "on" else "warm_off"
     slug = eblc_variant_slug(warm, gb)
     primary = os.path.join(results_dir, f"seed{seed}", "eblc", suite, f"target{mult}", warm_dir, slug)
@@ -529,6 +532,7 @@ def main() -> int:
     ap.add_argument("--out-dir", default=None, help="Output folder (default: <results-dir>/aggregated_3seed)")
     ap.add_argument("--warm", choices=["off", "on"], default="off", help="Headline warm_start setting (default: off)")
     ap.add_argument("--gb", choices=["gb00", "gb02", "gb04"], default="gb00", help="Headline guard-band (default: gb00)")
+    ap.add_argument("--nolend", action="store_true", help="Aggregate warm_off_gb02_nolend (3-mechanism E-BLC without lending)")
     ap.add_argument("--allow-seed0-fallback", action="store_true", help="Allow exploratory fallback to seed0 P<=128 decoupled_lending if seed0 p256 folder is missing (clearly flagged)")
     ap.add_argument("--audit-only", action="store_true", help="Only run manifest audit and coverage matrix")
     ap.add_argument("--no-plots", action="store_true", help="Skip generating PDF/PNG plots")
@@ -556,7 +560,7 @@ def main() -> int:
             for seed in SEEDS:
                 base_dir = os.path.join(results_dir, f"seed{seed}", suite, f"target{mult}")
                 rank_dir, rank_fb = locate_atblc_rank(results_dir, seed, suite, mult, args.allow_seed0_fallback)
-                eblc_dir, eblc_fb = locate_eblc_run(results_dir, seed, suite, mult, args.warm, args.gb, args.allow_seed0_fallback)
+                eblc_dir, eblc_fb = locate_eblc_run(results_dir, seed, suite, mult, args.warm, args.gb, args.allow_seed0_fallback, args.nolend)
 
                 b_rec = audit_folder(base_dir, f"baseline_s{seed}", seed, suite, mult, "atblc")
                 audit_records.append(b_rec)
@@ -700,7 +704,9 @@ def main() -> int:
         r"\centering",
         rf"\caption{{Cross-Seed Headline Evaluation (\texttt{{warm={args.warm}}}, \texttt{{{args.gb}}}, $P \le 256$; $2\text{{M}}$ on $1.25\times$--$1.75\times$, $6\text{{M}}$ on $2.15\times$--$3.00\times$).}}",
         r"\label{tab:headline_3seed}",
-        r"\footnotesize",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{3.5pt}",
+        r"\resizebox{\textwidth}{!}{%",
         r"\begin{tabular}{@{}llcccccccc@{}}",
         r"\toprule",
         r"\textbf{Suite} & \textbf{Target} & \textbf{$n$} & \textbf{AT-BLC IPC} & \textbf{E-BLC IPC} & \textbf{$\Delta$IPC\%} & \textbf{$\Delta$SD (pp)} & \textbf{WstCore (AT$\to$EB)} & \textbf{Job QoS\% (AT$\to$EB)} & \textbf{PREA Cut} \\",
@@ -826,7 +832,7 @@ def main() -> int:
                             **st_avg,
                         })
 
-    tex_lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table*}"])
+    tex_lines.extend([r"\bottomrule", r"\end{tabular}%", r"}", r"\end{table*}"])
 
     if agg_rows:
         with open(os.path.join(out_dir, "headline_3seed_summary.csv"), "w", newline="", encoding="utf-8") as f:

@@ -1,0 +1,87 @@
+[LOOSE-TARGET] Setting expected_limit_insts=6,000,000 at 3x so run executes >= 10 PIM jobs.
+[OUT-DIR] /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0
+
+=======================================================
+Running Reference: PIM-Only (near-idle host trace)
+=======================================================
+[CLOCK] exp=pim_only org=LPDDR5_8Gb_x16 speed=LPDDR5_6400 tCK=0.3125ns dram=3.20GHz cpu=2.40GHz peak=51.2GB/s ratio=3:4 target=1501700 ticks (0.4693 ms)
+[WARNING] Non-1:1 clock ratio (cpu_tick=3, mem_tick=4): IPC uses cpu_cycles while BW, latency, and QoS use dram_cycles * tCK.
+[PIM-ONLY] dram_capacity=8,589,934,592B (8.00GiB), pim_start=66665 ticks, pim_completion=709928 ticks (0.2219 ms), pim_lat=132.04ns, active_bw=37.81GB/s, cmds(PIM-ACT=4096, PIMRowPREA=3864, RefPREA=228, RD=262144, Stall=352752), overflow=0, all_completed=True
+[TARGET] pim_target_time=2129784 ticks (0.6656 ms) [3.00x PIM-Only]
+
+=======================================================
+Running Experiment [Mix 1/2]: E-BLC (BLP+QoS+P256+PREA)
+=======================================================
+[CLOCK] exp=eblc org=LPDDR5_8Gb_x16 speed=LPDDR5_6400 tCK=0.3125ns dram=3.20GHz cpu=2.40GHz peak=51.2GB/s ratio=3:4 target=2129784 ticks (0.6656 ms)
+[WARNING] Non-1:1 clock ratio (cpu_tick=3, mem_tick=4): IPC uses cpu_cycles while BW, latency, and QoS use dram_cycles * tCK.
+Run completed successfully.
+
+=======================================================
+Running Experiment [Mix 2/2]: E-BLC (BLP+QoS+P256+PREA)
+=======================================================
+[CLOCK] exp=eblc org=LPDDR5_8Gb_x16 speed=LPDDR5_6400 tCK=0.3125ns dram=3.20GHz cpu=2.40GHz peak=51.2GB/s ratio=3:4 target=2129784 ticks (0.6656 ms)
+[WARNING] Non-1:1 clock ratio (cpu_tick=3, mem_tick=4): IPC uses cpu_cycles while BW, latency, and QoS use dram_cycles * tCK.
+Run completed successfully.
+
+#######################################################
+Evaluating 16-Core Mix 1/2: ['706.stockfish_r.trace', '707.ntest_r.trace', '708.sqlite_r.trace', '709.cactus_r.trace', '710.omnetpp_r.trace', '714.cpython_r.trace', '721.gcc_r.trace', '722.palm_r.trace', '723.llvm_r.trace', '727.cppcheck_r.trace', '729.abc_r.trace', '731.astcenc_r.trace', '734.vpr_r.trace', '735.gem5_r.trace', '736.ocio_r.trace', '737.gmsh_r.trace']
+#######################################################
+[REUSE-CSV] Loaded Baseline (Host Standalone) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=baseline: addr_overflow_requests=0, rank_cv=0.16%, bg_cv=2.52%
+[REUSE-CSV] Loaded FR-FCFS (Shared Queue 50%) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=frfcfs: addr_overflow_requests=0, rank_cv=0.57%, bg_cv=2.97%
+[REUSE-CSV] Loaded Batch (PAR-BS, 50% Cap) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=batch: addr_overflow_requests=0, rank_cv=0.82%, bg_cv=2.70%
+[REUSE-CSV] Loaded Throughput Balancer (ST-BLC) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=stblc: addr_overflow_requests=0, rank_cv=0.43%, bg_cv=2.87%
+[REUSE-CSV] Loaded Throughput Balancer (AT-BLC) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=atblc: addr_overflow_requests=0, rank_cv=0.12%, bg_cv=2.44%
+[ADDR-CHECK] exp=eblc: addr_overflow_requests=0, rank_cv=0.50%, bg_cv=2.09%
+
+#######################################################
+Evaluating 16-Core Mix 2/2: ['748.flightdm_r.trace', '749.fotonik3d_r.trace', '750.sealcrypto_r.trace', '753.ns3_r.trace', '765.roms_r.trace', '766.femflow_r.trace', '767.nest_r.trace', '772.marian_r.trace', '777.zstd_r.trace', '782.lbm_r.trace', '706.stockfish_r.trace', '708.sqlite_r.trace', '714.cpython_r.trace', '723.llvm_r.trace', '729.abc_r.trace', '735.gem5_r.trace']
+#######################################################
+[REUSE-CSV] Loaded Baseline (Host Standalone) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=baseline: addr_overflow_requests=0, rank_cv=1.26%, bg_cv=3.13%
+[REUSE-CSV] Loaded FR-FCFS (Shared Queue 50%) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=frfcfs: addr_overflow_requests=0, rank_cv=0.61%, bg_cv=1.59%
+[REUSE-CSV] Loaded Batch (PAR-BS, 50% Cap) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=batch: addr_overflow_requests=0, rank_cv=0.61%, bg_cv=2.37%
+[REUSE-CSV] Loaded Throughput Balancer (ST-BLC) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=stblc: addr_overflow_requests=0, rank_cv=1.21%, bg_cv=3.48%
+[REUSE-CSV] Loaded Throughput Balancer (AT-BLC) metrics from '/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2026/target3.0/_csvs' (.stats absent)
+[ADDR-CHECK] exp=atblc: addr_overflow_requests=0, rank_cv=0.61%, bg_cv=3.96%
+[ADDR-CHECK] exp=eblc: addr_overflow_requests=0, rank_cv=0.28%, bg_cv=2.82%
+
+==============================================================================================================================================================================================================================================================
+                                            ComPASS SIMULATION EVALUATION RESULTS                                   
+  Hardware:      16 OOO Cores | 4 Ch x 2 Ranks x 16 Banks | LPDDR5_8Gb_x16 @ LPDDR5_6400 (Cap=0 B / 0.00 GiB, Peak=51.2 GB/s)
+  Timing:        tCK_sim=0.3125ns | DRAM=3.20GHz (WCK 3200MHz / CK 800MHz) | CPU=2.40GHz (ratio 3:4)
+  QoS Ref:       Workload=26 SPEC CPU2026 Traces (2x16-Core Mixes Avg) | pim_work=65536/ch | Target=2129784 ticks (0.6656 ms) | PIM-Only=709928 ticks (0.2219 ms) | PIM-Only Cmds(PIM-ACT=4096, PIMRowPREA=3864, RefPREA=228, Stall=352752)
+  Addr/Balance:  Max addr_overflow_requests=0 | Host Rank CV=0.71% | Host BG CV=2.83% | Scope=eblc_rank | Seed=2 | InstLim=6,000,000 | Commit=f49cb356 | ReusedBaselines=results/seed2/spec2026/target3.0 (rerun=eblc)
+====================================================================================================================================================================================================================================================================================================================================================
+Scheduling Policy                    | Host IPC  | Slowdown | Wt Spd   | Hrm Spd  | WstCore  | Host BW    | WinHostBW  | HostLat  | ACT/HLine | WstACT/Sw | ActPIM BW  | ExecLat  | PIMHit% | ModePRA | PREA/Job  | RowPRA  | RefPRA  | StallCyc  | ChPIMStd | MeanH_T | MeanP_T | PIMStart | SteadyMn | Stdy/Tgt | MaxJob   | Wrst/Tgt | P95/Tgt  | QoS%   | PIMSlow  | PerJobXtra
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Baseline (Host Standalone)           |   45.2700 | 0.00%    | 1.0000x  | 1.0000x  | 0.00%    | 36.61 GB/s | N/A        |  74.0ns  |  0.132    | 0.00      | N/A        | N/A      | N/A     | 0       | N/A       | 0       | 8044    | 0         | N/A      | N/A     | N/A     | N/A      | N/A      | N/A      | N/A      | N/A      | N/A      | N/A    | N/A      | 0.0       
+FR-FCFS (Shared Queue 50%)           |   39.9983 | 11.72%   | 0.8375x  | 0.8143x  | 42.21%   | 21.96 GB/s |  9.83 GB/s | 109.9ns  |  0.198    |   1.19    | 20.54 GB/s | 25.94ns  | 98.31%  | 125788  | 14832.6   | 8902    | 10596   | 10151259  | 19490.8  | N/A     | N/A     | 172083   | 1358468  |  0.638x  | 1766855  |  0.830x  |  0.777x  | 100.0% |  1.914x  | 1041009.3 
+Batch (PAR-BS, 50% Cap)              |   38.9427 | 14.13%   | 0.8103x  | 0.7835x  | 45.45%   | 20.85 GB/s |  9.77 GB/s | 122.5ns  |  0.191    |   1.01    | 19.70 GB/s | 25.47ns  | 97.86%  | 129408  | 14957.5   | 9894    | 11304   | 10191599  | 22883.4  | N/A     | N/A     | 172083   | 1401378  |  0.658x  | 1857945  |  0.872x  |  0.758x  | 100.0% |  1.974x  | 1158514.7 
+Throughput Balancer (ST-BLC)         |   41.5153 |  8.34%   | 0.8780x  | 0.8613x  | 38.32%   | 23.44 GB/s | 14.59 GB/s | 111.9ns  |  0.193    |   1.46    | 17.70 GB/s | 24.70ns  | 98.44%  | 94162   | 11553.1   | 101     | 10610   | 9831278   | 2056.7   |  51.8   |  64.0   | 172083   | 1529735  |  0.718x  | 1676578  |  0.787x  |  0.787x  | 100.0% |  2.155x  |  981449.4 
+Throughput Balancer (AT-BLC)         |   41.8847 |  7.51%   | 0.8871x  | 0.8708x  | 39.09%   | 23.26 GB/s | 16.37 GB/s | 107.4ns  |  0.193    |   1.46    | 15.98 GB/s | 24.70ns  | 98.44%  | 95176   | 11535.9   | 134     | 10778   | 9919735   | 3994.7   |  64.1   |  64.0   | 172083   | 1706420  |  0.801x  | 1936281  |  0.909x  |  0.909x  | 100.0% |  2.404x  | 1002746.0 
+E-BLC (BLP+QoS+P256+PREA)            |   42.7639 |  5.54%   | 0.9124x  | 0.9008x  | 34.85%   | 24.82 GB/s | 18.65 GB/s |  98.9ns  |  0.166    |   1.41    | 15.87 GB/s | 24.45ns  | 98.44%  | 58212   |  7685.2   | 1102    | 12058   | 7249062   | 3925.5   |  68.0   |  64.0   | 172083   | 1722053  |  0.809x  | 2017702  |  0.947x  |  0.946x  | 100.0% |  2.426x  |  889230.1 
+====================================================================================================================================================================================================================================================================================================================================================
+  Metrics: Stdy/Tgt = steady-state (jobs >= 1) mean / Target; ExecLat = PIM DRAM execution latency (excludes queue wait); ACT/HLine = Host ACTs per 64B line; WstACT/Sw = extra host ACTs per Mode PREA; PerJobXtra = extra DRAM ticks vs Host-Only per PIM job (same clock domain as PIM-Only).
+  [E-BLC Counters] quota_lends=0, blp_bypasses=208397, pim_blp_bypasses=3232, lent_granted_bursts=0, lent_consumed_bursts=0, adapt_lend_epochs(0/32/64)=0/0/0, qos_at_risk_epochs=9, qos_blocked_lends=0, qos_blocked_blp_cycles=39447, qos_pim_boosted_turns=0, prea_vetoes=9944, prea_cooled_acts=0, prea_delayed_cycles=9944, prea_overlap_reqs=2972
+  [QoS-JOB-DIAG] frfcfs  | sched_total=18 (done=18, unfin_exp= 0), met=18/18 (100.00%, ch_qos=100.00%; per_job=100.00%@0.830x) | worst_sched=0.830x, p95_sched=0.777x | missed=none
+  [QoS-JOB-DIAG] batch   | sched_total=18 (done=18, unfin_exp= 0), met=18/18 (100.00%, ch_qos=100.00%; per_job=100.00%@0.872x) | worst_sched=0.872x, p95_sched=0.758x | missed=none
+  [QoS-JOB-DIAG] stblc   | sched_total=16 (done=16, unfin_exp= 0), met=16/16 (100.00%, ch_qos=100.00%; per_job=100.00%@0.787x) | worst_sched=0.787x, p95_sched=0.787x | missed=none
+  [QoS-JOB-DIAG] atblc   | sched_total=16 (done=16, unfin_exp= 0), met=16/16 (100.00%, ch_qos=100.00%; per_job=100.00%@0.909x) | worst_sched=0.909x, p95_sched=0.909x | missed=none
+  [QoS-JOB-DIAG] eblc    | sched_total=15 (done=15, unfin_exp= 0), met=15/15 (100.00%, ch_qos=100.00%; per_job=100.00%@0.947x) | worst_sched=0.947x, p95_sched=0.946x | missed=none
+
+[OUTPUT] Saved summary table: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0/summary_table.txt
+[OUTPUT] Saved summary CSV: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0/_csvs/compass_evaluation_metrics.csv
+[OUTPUT] Saved per-core time-to-limit CSV: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0/_csvs/per_core_time_to_limit.csv
+[OUTPUT] Saved per-channel breakdown CSV: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0/_csvs/per_channel_breakdown.csv
+[OUTPUT] Saved per-mix CSV: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0/_csvs/per_mix_summary.csv
+[OUTPUT] Saved per-benchmark IPC CSV: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/warm_off_gb02_nolend/spec2026/target3.0/_csvs/per_benchmark_ipc.csv
+[NOTE R5] 6 Mix 0 traces padded into Mix 1 (weight 2x in 2-mix mean): ['706.stockfish_r', '708.sqlite_r', '714.cpython_r', '723.llvm_r', '729.abc_r', '735.gem5_r']
+[NOTE R5] Unique-26-benchmark equal-weight mean slowdown: frfcfs=17.16%, batch=20.10%, stblc=13.11%, atblc=12.24%, eblc=9.54%
