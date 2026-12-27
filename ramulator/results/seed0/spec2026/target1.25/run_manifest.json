@@ -1,9 +1,8 @@
 {
   "status": "complete",
-  "backfilled_seed0": true,
-  "kind": "baseline",
-  "git_commit": "b7e6fda",
-  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\spec2026\\target1.25",
+  "timestamp": "2026-12-27T08:51:06.823430",
+  "git_commit": "e3a66d51",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2026/target1.25",
   "baseline_dir": null,
   "signature": {
     "suite": "spec2026",

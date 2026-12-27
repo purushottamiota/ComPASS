@@ -1144,6 +1144,340 @@ def analyze_run(stats, target_time=1150000, num_cores=16, num_channels=4, tck_ns
         'ch_hit_rates': ch_hit_rates
     }
 
+def load_baseline_metrics_from_csvs(
+    baseline_dir,
+    key,
+    m_idx,
+    num_mixes,
+    target_time,
+    num_cores,
+    num_channels,
+    tck_ns,
+    pim_only_completion,
+    pim_work=0,
+    host_line_bursts=2,
+    job_log_paths=None,
+    pim_duty_cycle=0.83,
+    pim_streaming=True,
+):
+    """Reconstruct metrics dict from committed _csvs/ when .stats files are absent (e.g. gitignored *.stats)."""
+    def _f(d, col, default=0.0):
+        v = d.get(col)
+        if v is None or v == '' or str(v).strip().upper() == 'N/A':
+            return default
+        try:
+            return float(v)
+        except Exception:
+            return default
+
+    def _i(d, col, default=0):
+        return int(round(_f(d, col, float(default))))
+
+    comp_path = resolve_csv_path(baseline_dir, 'compass_evaluation_metrics.csv')
+    comp_row = {}
+    if os.path.exists(comp_path):
+        with open(comp_path, 'r', newline='') as f:
+            for r in csv.DictReader(f):
+                if r.get('Key') == key:
+                    comp_row = r
+                    break
+
+    mix_row = {}
+    if num_mixes > 1:
+        pm_path = resolve_csv_path(baseline_dir, 'per_mix_summary.csv')
+        if os.path.exists(pm_path):
+            with open(pm_path, 'r', newline='') as f:
+                for r in csv.DictReader(f):
+                    if r.get('Key') == key and int(float(r.get('Mix', -1))) == m_idx:
+                        mix_row = r
+                        break
+    src_row = mix_row if mix_row else comp_row
+
+    core_ipcs = [0.0] * num_cores
+    core_cycs = [0] * num_cores
+    ttl_path = resolve_csv_path(baseline_dir, 'per_core_time_to_limit.csv')
+    if os.path.exists(ttl_path):
+        with open(ttl_path, 'r', newline='') as f:
+            for r in csv.DictReader(f):
+                if r.get('Key') == key and int(float(r.get('Mix', 0))) == m_idx:
+                    cid = int(float(r.get('Core', -1)))
+                    if 0 <= cid < num_cores:
+                        core_ipcs[cid] = _f(r, 'Core_IPC', 0.0)
+                        core_cycs[cid] = _i(r, 'Time_To_Limit_CPU_Cycles', 0)
+
+    ch_map = {}
+    ch_path = resolve_csv_path(baseline_dir, 'per_channel_breakdown.csv')
+    if os.path.exists(ch_path):
+        with open(ch_path, 'r', newline='') as f:
+            for r in csv.DictReader(f):
+                if r.get('Key') == key:
+                    ch_id = int(float(r.get('Channel', -1)))
+                    if 0 <= ch_id < num_channels:
+                        ch_map[ch_id] = r
+
+    def _ch_i(col):
+        return [_i(ch_map.get(ch, {}), col, 0) for ch in range(num_channels)]
+
+    def _ch_f(col):
+        return [_f(ch_map.get(ch, {}), col, 0.0) for ch in range(num_channels)]
+
+    ch_pim_reqs = _ch_i('PIM_Requests')
+    ch_host_reqs = _ch_i('Host_Requests')
+    ch_win_host_reqs = _ch_i('Win_Host_Requests')
+    ch_acts = _ch_i('ACT_Count')
+    ch_pim_acts = _ch_i('PIM_ACT_Count')
+    ch_pres = _ch_i('PRE_Count')
+    ch_preas = _ch_i('PREA_Count')
+    ch_pim_row_preas = _ch_i('PIM_Row_PREA_Count')
+    ch_ref_preas = _ch_i('Refresh_PREA_Count')
+    ch_rds = _ch_i('RD_Count')
+    ch_wrs = _ch_i('WR_Count')
+    ch_prea_stalls = _ch_i('PREA_Stall_Cycles')
+    ch_stall_refresh = _ch_i('Stall_Refresh')
+    ch_stall_prea_rpab = _ch_i('Stall_PREA_RPab')
+    ch_stall_tras_drain = _ch_i('Stall_tRAS_Drain')
+    ch_stall_qos_blp_gated = _ch_i('Stall_QoS_BLP_Gated')
+    ch_stall_turn_drain = _ch_i('Stall_Turn_Drain')
+    ch_stall_bank_timing = _ch_i('Stall_Bank_Timing')
+    ch_stall_idle = _ch_i('Stall_Idle')
+    ch_bws = _ch_f('PIM_BW_GBps')
+    ch_host_bws = _ch_f('Host_BW_GBps')
+    ch_win_host_bws = _ch_f('Win_Host_BW_GBps')
+    ch_host_lat_ns = _ch_f('Host_Lat_ns')
+    ch_pim_lat_ns = _ch_f('PIM_Lat_ns')
+    ch_pim_cas = [0] * num_channels
+    ch_host_cas = _ch_i('Host_CAS_Bursts')
+    ch_host_lines = _ch_f('Host_Lines_64B')
+    ch_host_burst_hit_rates = _ch_f('Host_Burst_Hit_Rate_Pct')
+    ch_hit_rates = _ch_f('PIM_Hit_Rate_Pct')
+
+    cpu_cycles = _i(src_row, 'Total_Cycles', 0)
+    dram_cycles = _i(src_row, 'Total_DRAM_Cycles', 0)
+    agg_ipc = _f(src_row, 'Host_IPC', 0.0)
+    total_acts = _i(src_row, 'ACT_Commands', sum(ch_acts))
+    acts_per_host_line = _f(src_row, 'ACTs_Per_Host_Line', 0.0)
+    total_host_lines = sum(ch_host_lines) if any(ch_host_lines) else (
+        (total_acts / acts_per_host_line) if acts_per_host_line > 0 else 0.0
+    )
+    pim_reqs = _i(mix_row, 'PIM_Requests', 0) if mix_row else 0
+    if pim_reqs <= 0 and mix_row and dram_cycles > 0:
+        pim_bw_mix = _f(mix_row, 'PIM_BW_GBps', 0.0)
+        pim_reqs = int(round(pim_bw_mix * dram_cycles * tck_ns / 32.0)) if pim_bw_mix > 0 else _i(comp_row, 'PIM_Requests', sum(ch_pim_reqs))
+    elif pim_reqs <= 0:
+        pim_reqs = _i(comp_row, 'PIM_Requests', sum(ch_pim_reqs))
+    pim_rpc = (pim_reqs / float(dram_cycles)) if dram_cycles > 0 else 0.0
+
+    pim_completion = _i(comp_row, 'PIM_Completion', 0)
+    pim_steady_ticks = _i(src_row, 'PIM_Steady_Ticks', 0)
+    pim_max_job_ticks = _i(src_row, 'PIM_Max_Job_Ticks', 0)
+    pim_jobs_done = (float(pim_reqs) / float(pim_work * num_channels)) if (pim_work > 0 and num_channels > 0 and pim_reqs > 0) else 0.0
+
+    log_parsed = _read_pim_job_logs(
+        job_log_paths, num_channels, target_time=target_time,
+        pim_duty_cycle=pim_duty_cycle, dram_cycles=dram_cycles, pim_streaming=pim_streaming,
+    )
+    if log_parsed is not None:
+        sched_job_entries, completed_job_durs, ch_sched_durs = log_parsed
+        sched_steady_vals = [sd for j_id, _, sd, _ in sched_job_entries if j_id >= 1]
+        if sched_steady_vals:
+            pim_steady_ticks = int(round(sum(sched_steady_vals) / float(len(sched_steady_vals))))
+        elif sched_job_entries:
+            pim_steady_ticks = int(round(sum(sd for _, _, sd, _ in sched_job_entries) / float(len(sched_job_entries))))
+        worst_job_ticks = max((sd for _, _, sd, _ in sched_job_entries), default=pim_max_job_ticks)
+        if sched_job_entries:
+            pim_max_job_ticks = worst_job_ticks
+        ch_jobs_meeting_qos_pct = (
+            (100.0 * sum(1 for d in ch_sched_durs if target_time > 0 and d <= target_time) / float(len(ch_sched_durs)))
+            if ch_sched_durs else None
+        )
+        jobs_completed_count = len(completed_job_durs)
+        sched_total_count = len(sched_job_entries)
+        unfinished_expired_count = sum(1 for _, _, _, comp in sched_job_entries if not comp)
+        jobs_met_qos = sum(1 for _, _, sd, comp in sched_job_entries if comp and target_time > 0 and sd <= target_time)
+        jobs_meeting_qos_pct = (100.0 * jobs_met_qos / float(sched_total_count)) if sched_total_count > 0 else 0.0
+        perjob_met_qos = sum(1 for _, d in completed_job_durs if target_time > 0 and d <= target_time)
+        perjob_qos_pct = (100.0 * perjob_met_qos / float(jobs_completed_count)) if jobs_completed_count > 0 else jobs_meeting_qos_pct
+        perjob_worst_ticks = max((d for _, d in completed_job_durs), default=pim_completion)
+        perjob_worst_over_target = (perjob_worst_ticks / float(target_time)) if target_time > 0 else 0.0
+        missing_job_indices_list = [(j, sd, comp) for j, _, sd, comp in sched_job_entries if (not comp) or (target_time > 0 and sd > target_time)]
+        worst_job_over_target = (worst_job_ticks / float(target_time)) if target_time > 0 else 0.0
+        job_ratios = sorted((sd / float(target_time)) for _, _, sd, _ in sched_job_entries) if (sched_job_entries and target_time > 0) else []
+        p95_job_over_target = _calc_percentile(job_ratios, 95.0)
+        deadline_miss = (worst_job_over_target > 1.0) or (unfinished_expired_count > 0) or (str(src_row.get('Deadline_Miss', '')).lower() == 'true')
+    else:
+        sched_job_entries = []
+        completed_job_durs = []
+        ch_sched_durs = []
+        ch_jobs_meeting_qos_pct = _f(src_row, 'Ch_Jobs_Meeting_QoS_Pct', None)
+        jobs_completed_count = _i(src_row, 'Jobs_Completed', 0)
+        sched_total_count = _i(src_row, 'Sched_Total_Jobs', 0)
+        unfinished_expired_count = _i(src_row, 'Unfinished_Expired_Jobs', 0)
+        jobs_meeting_qos_pct = _f(src_row, 'Jobs_Meeting_QoS_Pct', 0.0)
+        jobs_met_qos = int(round(jobs_meeting_qos_pct * sched_total_count / 100.0)) if sched_total_count > 0 else 0
+        perjob_qos_pct = _f(src_row, 'PerJob_QoS_Pct', jobs_meeting_qos_pct)
+        perjob_worst_over_target = _f(src_row, 'PerJob_Worst_Over_Target', 0.0)
+        missing_job_indices_list = []
+        worst_job_over_target = _f(src_row, 'Worst_Job_Over_Target', 0.0)
+        p95_job_over_target = _f(src_row, 'P95_Job_Over_Target', worst_job_over_target)
+        deadline_miss = str(src_row.get('Deadline_Miss', 'False')).strip().lower() == 'true'
+
+    eff_target_num = pim_max_job_ticks if pim_max_job_ticks > 0 else pim_completion
+    completion_over_target = _f(src_row, 'Completion_Over_Target', (eff_target_num / float(target_time)) if target_time > 0 else 0.0)
+    steady_over_target = _f(src_row, 'Steady_Over_Target', (pim_steady_ticks / float(target_time)) if target_time > 0 else 0.0)
+    mean_host_turn_bursts = _f(src_row, 'Mean_Host_Turn_Bursts', 0.0)
+    mean_host_turn_lines = _f(comp_row, 'Mean_Host_Turn_Lines', mean_host_turn_bursts / float(max(1, host_line_bursts)))
+    mean_pim_turn_reqs = _f(src_row, 'Mean_PIM_Turn_Reqs', 0.0)
+    pim_slowdown_raw = src_row.get('PIM_Slowdown')
+    pim_slowdown = _f(src_row, 'PIM_Slowdown', None) if (pim_slowdown_raw not in (None, '', 'N/A')) else (
+        ((pim_steady_ticks if pim_steady_ticks > 0 else pim_completion) / float(pim_only_completion))
+        if (pim_only_completion is not None and pim_only_completion > 0) else None
+    )
+
+    return {
+        'cpu_cycles': cpu_cycles,
+        'dram_cycles': dram_cycles,
+        'dram_capacity': 0,
+        'all_cores_active_dcyc': 0,
+        'capped_host_insts': 0,
+        'pim_reqs_per_minst': _f(src_row, 'PIM_Reqs_Per_MInst', 0.0),
+        'tck_ns': tck_ns,
+        'total_insts': 0,
+        'agg_ipc': agg_ipc,
+        'core_cycs': core_cycs,
+        'core_ipcs': core_ipcs,
+        'total_host_lines': total_host_lines,
+        'acts_per_host_line': acts_per_host_line,
+        'ch_pim_std_ticks': _f(src_row, 'Ch_PIM_Comp_StdDev_Ticks', 0.0),
+        'mean_host_turn_bursts': mean_host_turn_bursts,
+        'mean_host_turn_lines': mean_host_turn_lines,
+        'mean_pim_turn_reqs': mean_pim_turn_reqs,
+        'eblc_quota_lends': _i(comp_row, 'EBLC_Quota_Lends', 0),
+        'eblc_blp_bypasses': _i(comp_row, 'EBLC_BLP_Bypasses', 0),
+        'eblc_pim_blp_bypasses': _i(comp_row, 'EBLC_PIM_BLP_Bypasses', 0),
+        'eblc_lent_granted': _i(comp_row, 'EBLC_Lent_Granted_Bursts', 0),
+        'eblc_lent_consumed': _i(comp_row, 'EBLC_Lent_Consumed_Bursts', 0),
+        'eblc_adapt_lend_0': _i(comp_row, 'EBLC_Adapt_Lend_0_Epochs', 0),
+        'eblc_adapt_lend_32': _i(comp_row, 'EBLC_Adapt_Lend_32_Epochs', 0),
+        'eblc_adapt_lend_64': _i(comp_row, 'EBLC_Adapt_Lend_64_Epochs', 0),
+        'eblc_qos_at_risk_epochs': _i(comp_row, 'EBLC_QoS_At_Risk_Epochs', 0),
+        'eblc_qos_blocked_lends': _i(comp_row, 'EBLC_QoS_Blocked_Lends', 0),
+        'eblc_qos_blocked_blp_cycles': _i(comp_row, 'EBLC_QoS_Blocked_BLP_Cycles', 0),
+        'eblc_qos_blocked_opp_host': _i(comp_row, 'EBLC_QoS_Blocked_Opp_Host', 0),
+        'eblc_qos_pim_boosted_turns': _i(comp_row, 'EBLC_QoS_PIM_Boosted_Turns', 0),
+        'eblc_prea_vetoes': _i(comp_row, 'EBLC_PREA_Vetoes', 0),
+        'eblc_prea_cooled_acts': _i(comp_row, 'EBLC_PREA_Cooled_ACTs', 0),
+        'eblc_prea_delayed_cycles': _i(comp_row, 'EBLC_PREA_Delayed_Cycles', 0),
+        'eblc_prea_overlap_reqs': _i(comp_row, 'EBLC_PREA_Overlap_Reqs', 0),
+        'pim_reqs': pim_reqs,
+        'pim_bytes': 0,
+        'host_bytes': 0,
+        'pim_hits': 0,
+        'pim_misses': 0,
+        'pim_conflicts': 0,
+        'host_reqs': sum(ch_host_reqs),
+        'total_acts': total_acts,
+        'total_useless_acts': _i(src_row, 'Useless_ACTs', 0),
+        'total_pim_acts': _i(src_row, 'PIM_ACT_Commands', sum(ch_pim_acts)),
+        'total_pres': _i(src_row, 'PRE_Commands', sum(ch_pres)),
+        'total_preas': _i(src_row, 'PREA_Commands', sum(ch_preas)),
+        'total_pim_row_preas': _i(src_row, 'PIM_Row_PREAs', sum(ch_pim_row_preas)),
+        'total_refresh_preas': _i(src_row, 'Refresh_PREAs', sum(ch_ref_preas)),
+        'total_rds': _i(src_row, 'RD_Commands', sum(ch_rds)),
+        'total_wrs': _i(src_row, 'WR_Commands', sum(ch_wrs)),
+        'total_prea_stalls': _i(src_row, 'PREA_Stall_Cycles', sum(ch_prea_stalls)),
+        'total_stall_refresh': _i(comp_row, 'Stall_Refresh', sum(ch_stall_refresh)),
+        'total_stall_prea_rpab': _i(comp_row, 'Stall_PREA_RPab', sum(ch_stall_prea_rpab)),
+        'total_stall_tras_drain': _i(comp_row, 'Stall_tRAS_Drain', sum(ch_stall_tras_drain)),
+        'total_stall_qos_blp_gated': _i(comp_row, 'Stall_QoS_BLP_Gated', sum(ch_stall_qos_blp_gated)),
+        'total_stall_turn_drain': _i(comp_row, 'Stall_Turn_Drain', sum(ch_stall_turn_drain)),
+        'total_stall_bank_timing': _i(comp_row, 'Stall_Bank_Timing', sum(ch_stall_bank_timing)),
+        'total_stall_idle': _i(comp_row, 'Stall_Idle', sum(ch_stall_idle)),
+        'host_burst_hit_rate': _f(src_row, 'Host_Burst_Hit_Rate_Pct', 0.0),
+        'pim_hit_rate': _f(src_row, 'PIM_Hit_Rate_Pct', 0.0),
+        'addr_overflow_requests': _i(src_row, 'Addr_Overflow_Reqs', 0),
+        'rank_cv_pct': _f(src_row, 'Rank_CV_Pct', 0.0),
+        'bg_cv_pct': _f(src_row, 'BG_CV_Pct', 0.0),
+        'mode_preas_per_job': _f(src_row, 'Mode_PREAs_Per_Job', 0.0),
+        'total_preas_per_job': _f(src_row, 'Total_PREAs_Per_Job', 0.0),
+        'pim_rpc': pim_rpc,
+        'pim_bw_gbps': _f(src_row, 'PIM_BW_GBps', 0.0),
+        'active_pim_bw_gbps': _f(src_row, 'Active_PIM_BW_GBps', 0.0),
+        'host_bw_gbps': _f(src_row, 'Host_BW_GBps', 0.0),
+        'win_host_bw_gbps': _f(src_row, 'Win_Host_BW_GBps', 0.0),
+        'pim_win_cpu_cycles': 0,
+        'pim_win_dram_cycles': 0,
+        'win_host_ipc': 0.0,
+        'iso_tgt_cpu_cycles': 0,
+        'iso_tgt_dram_cycles': 0,
+        'iso_tgt_ipc': 0.0,
+        'win_chk_insts': {},
+        'win_chk_cpu_cycles': {},
+        'job_wins': {},
+        'host_lat_cycles': 0.0,
+        'host_lat_ns': _f(src_row, 'Host_Lat_ns', 0.0),
+        'pim_lat_cycles': 0.0,
+        'pim_lat_ns': _f(src_row, 'PIM_Lat_ns', 0.0),
+        'pim_exec_lat_ns': _f(src_row, 'PIM_Exec_Lat_ns', 0.0),
+        'std_dev_ch_bw': _f(comp_row, 'Ch_BW_StdDev', 0.0),
+        'pim_start': _i(src_row, 'PIM_Start_Ticks', 0),
+        'pim_completion': pim_completion,
+        'pim_steady_ticks': pim_steady_ticks,
+        'pim_target_time': target_time,
+        'all_pim_completed': (unfinished_expired_count == 0),
+        'pim_jobs_done': pim_jobs_done,
+        'pim_max_job_ticks': pim_max_job_ticks,
+        'pim_missed_jobs': 0,
+        'completion_over_target': completion_over_target,
+        'steady_over_target': steady_over_target,
+        'job0_over_target': 0.0,
+        'completed_job_durs': completed_job_durs,
+        'sched_job_entries': sched_job_entries,
+        'ch_sched_durs': ch_sched_durs,
+        'ch_jobs_meeting_qos_pct': ch_jobs_meeting_qos_pct,
+        'jobs_completed_count': jobs_completed_count,
+        'sched_total_count': sched_total_count,
+        'unfinished_expired_count': unfinished_expired_count,
+        'jobs_met_qos': jobs_met_qos,
+        'jobs_meeting_qos_pct': jobs_meeting_qos_pct,
+        'perjob_qos_pct': perjob_qos_pct,
+        'perjob_worst_over_target': perjob_worst_over_target,
+        'missing_job_indices_list': missing_job_indices_list,
+        'worst_job_over_target': worst_job_over_target,
+        'p95_job_over_target': p95_job_over_target,
+        'deadline_miss': deadline_miss,
+        'pim_slowdown': pim_slowdown,
+        'ch_pim_reqs': ch_pim_reqs,
+        'ch_host_reqs': ch_host_reqs,
+        'ch_win_host_reqs': ch_win_host_reqs,
+        'ch_acts': ch_acts,
+        'ch_pim_acts': ch_pim_acts,
+        'ch_pres': ch_pres,
+        'ch_preas': ch_preas,
+        'ch_pim_row_preas': ch_pim_row_preas,
+        'ch_ref_preas': ch_ref_preas,
+        'ch_rds': ch_rds,
+        'ch_wrs': ch_wrs,
+        'ch_prea_stalls': ch_prea_stalls,
+        'ch_stall_refresh': ch_stall_refresh,
+        'ch_stall_prea_rpab': ch_stall_prea_rpab,
+        'ch_stall_tras_drain': ch_stall_tras_drain,
+        'ch_stall_qos_blp_gated': ch_stall_qos_blp_gated,
+        'ch_stall_turn_drain': ch_stall_turn_drain,
+        'ch_stall_bank_timing': ch_stall_bank_timing,
+        'ch_stall_idle': ch_stall_idle,
+        'ch_bws': _ch_f('PIM_BW_GBps'),
+        'ch_host_bws': _ch_f('Host_BW_GBps'),
+        'ch_win_host_bws': _ch_f('Win_Host_BW_GBps'),
+        'ch_host_lat_ns': _ch_f('Host_Lat_ns'),
+        'ch_pim_lat_ns': _ch_f('PIM_Lat_ns'),
+        'ch_pim_cas': ch_pim_cas,
+        'ch_host_cas': ch_host_cas,
+        'ch_host_lines': ch_host_lines,
+        'ch_host_burst_hit_rates': ch_host_burst_hit_rates,
+        'ch_hit_rates': ch_hit_rates,
+    }
+
+
 def build_trace_mixes(traces, cores=16):
     n = len(traces)
     if n < cores:
@@ -2100,7 +2434,11 @@ def main():
     pim_only_cfg = os.path.join(pim_only_src_dir, '_cfgs', f"{cfg_prefix}exp_pim_only.cfg")
     pim_only_stats_file = resolve_stats_path(pim_only_src_dir, "exp_pim_only.stats", for_write=False)
     local_pim_only_exists = os.path.exists(resolve_stats_path(results_dir, "exp_pim_only.stats", for_write=False))
-    if args.reparse or baseline_src_dir is not None or (args.reuse_existing and local_pim_only_exists):
+    baseline_csv_exists = (baseline_src_dir is not None) and os.path.exists(
+        resolve_csv_path(baseline_src_dir, "compass_evaluation_metrics.csv")
+    )
+    can_run_local_pim_only = (not os.path.exists(pim_only_stats_file)) and (not args.reparse) and baseline_csv_exists
+    if (args.reparse or baseline_src_dir is not None or (args.reuse_existing and local_pim_only_exists)) and not can_run_local_pim_only:
         if not os.path.exists(pim_only_stats_file):
             print(f"Error: Expected existing PIM-Only stats at '{pim_only_stats_file}'")
             sys.exit(1)
@@ -2116,9 +2454,10 @@ def main():
         idle_trace_path = os.path.join(stage_cwd, 'idle_host.trace')
         with open(idle_trace_path, 'w') as f:
             f.write("1000000000 0\n")
+        pim_only_cfg_write = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_pim_only.cfg") if baseline_src_dir is not None else pim_only_cfg
         create_config(
             base_cfg,
-            pim_only_cfg,
+            pim_only_cfg_write,
             pim=True,
             policy='FR-FCFS',
             pim_work=pim_work,
@@ -2130,10 +2469,10 @@ def main():
             pim_scope=args.pim_scope,
             random_seed=args.random_seed,
         )
-        pim_only_clk = read_cfg_clock(pim_only_cfg)
+        pim_only_clk = read_cfg_clock(pim_only_cfg_write)
         pim_only_stats_file = resolve_stats_path(results_dir, "exp_pim_only.stats", for_write=True)
         print_clock_banner(pim_only_clk, target_time=target_time, prefix=" exp=pim_only")
-        pim_only_cmd = [exec_bin, pim_only_cfg, "--mode=cpu", "--stats", pim_only_stats_file, idle_trace_path]
+        pim_only_cmd = [exec_bin, pim_only_cfg_write, "--mode=cpu", "--stats", pim_only_stats_file, idle_trace_path]
         pim_only_ret = subprocess.run(pim_only_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=stage_cwd)
         if pim_only_ret.returncode != 0:
             print("Error running PIM-Only reference:")
@@ -2293,15 +2632,10 @@ def main():
             cfg_file = os.path.join(exp_src_dir, '_cfgs', f"{cfg_prefix}exp_{key}.cfg")
             stats_file = resolve_stats_path(exp_src_dir, f"exp_{key}{mix_tag}.stats", for_write=False)
 
-            if not os.path.exists(stats_file):
-                print(f"Error: Expected existing stats at '{stats_file}'")
-                sys.exit(1)
             legacy_cfg = os.path.join(configs_dir, f"{cfg_prefix}exp_{key}.cfg")
             local_cfg = os.path.join(run_cfgs_dir, f"{cfg_prefix}exp_{key}.cfg")
             use_cfg = cfg_file if os.path.exists(cfg_file) else (local_cfg if os.path.exists(local_cfg) else (legacy_cfg if os.path.exists(legacy_cfg) else base_cfg))
             run_clk = read_cfg_clock(use_cfg)
-            if args.reparse or use_baseline_src or (args.reuse_existing and (m_idx, mix_tag, mix_traces, exp, cfg_file, stats_file) not in pending_jobs):
-                print(f"[REUSE] Loaded {name} stats from '{stats_file}'")
 
             job_log_paths = []
             for ch in range(run_clk['channels']):
@@ -2312,20 +2646,46 @@ def main():
                 elif os.path.exists(p_single):
                     job_log_paths.append(p_single)
 
-            parsed_stats = parse_stats(stats_file)
-            metrics = analyze_run(
-                parsed_stats,
-                target_time=target_time,
-                num_cores=len(mix_traces),
-                num_channels=run_clk['channels'],
-                tck_ns=run_clk['tck_ns'],
-                pim_only_completion=pim_only_completion,
-                pim_work=exp['work'] if exp['work'] > 0 else pim_work,
-                host_line_bursts=run_clk.get('host_line_bursts', 2),
-                job_log_paths=job_log_paths if len(job_log_paths) == run_clk['channels'] else None,
-                pim_duty_cycle=run_clk.get('pim_duty_cycle', 0.83),
-                pim_streaming=run_clk.get('pim_streaming', True),
-            )
+            if not os.path.exists(stats_file):
+                if use_baseline_src and os.path.exists(resolve_csv_path(baseline_src_dir, "compass_evaluation_metrics.csv")):
+                    print(f"[REUSE-CSV] Loaded {name} metrics from '{baseline_src_dir}/_csvs' (.stats absent)")
+                    metrics = load_baseline_metrics_from_csvs(
+                        baseline_src_dir,
+                        key=key,
+                        m_idx=m_idx,
+                        num_mixes=len(mixes),
+                        target_time=target_time,
+                        num_cores=len(mix_traces),
+                        num_channels=run_clk['channels'],
+                        tck_ns=run_clk['tck_ns'],
+                        pim_only_completion=pim_only_completion,
+                        pim_work=exp['work'] if exp['work'] > 0 else pim_work,
+                        host_line_bursts=run_clk.get('host_line_bursts', 2),
+                        job_log_paths=job_log_paths if len(job_log_paths) == run_clk['channels'] else None,
+                        pim_duty_cycle=run_clk.get('pim_duty_cycle', 0.83),
+                        pim_streaming=run_clk.get('pim_streaming', True),
+                    )
+                else:
+                    print(f"Error: Expected existing stats at '{stats_file}'")
+                    sys.exit(1)
+            else:
+                if args.reparse or use_baseline_src or (args.reuse_existing and (m_idx, mix_tag, mix_traces, exp, cfg_file, stats_file) not in pending_jobs):
+                    print(f"[REUSE] Loaded {name} stats from '{stats_file}'")
+
+                parsed_stats = parse_stats(stats_file)
+                metrics = analyze_run(
+                    parsed_stats,
+                    target_time=target_time,
+                    num_cores=len(mix_traces),
+                    num_channels=run_clk['channels'],
+                    tck_ns=run_clk['tck_ns'],
+                    pim_only_completion=pim_only_completion,
+                    pim_work=exp['work'] if exp['work'] > 0 else pim_work,
+                    host_line_bursts=run_clk.get('host_line_bursts', 2),
+                    job_log_paths=job_log_paths if len(job_log_paths) == run_clk['channels'] else None,
+                    pim_duty_cycle=run_clk.get('pim_duty_cycle', 0.83),
+                    pim_streaming=run_clk.get('pim_streaming', True),
+                )
             print(
                 f"[ADDR-CHECK] exp={key}: addr_overflow_requests={metrics['addr_overflow_requests']}, "
                 f"rank_cv={metrics['rank_cv_pct']:.2f}%, bg_cv={metrics['bg_cv_pct']:.2f}%"

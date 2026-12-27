@@ -1,0 +1,14 @@
+{
+  "timestamp": "2026-12-27T08:45:49.165875",
+  "git_commit": "e3a66d51",
+  "pim_scope": "channel",
+  "random_seed": 2,
+  "expected_limit_insts": 2000000,
+  "rerun_keys": [
+    "stblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2006/target1.25",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/tight_125x_baselines/spec2006/stblc_n16_p256",
+  "n_limit": 16,
+  "p_limit": 256
+}

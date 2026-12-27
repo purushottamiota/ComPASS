@@ -1,10 +1,9 @@
 {
   "status": "complete",
-  "backfilled_seed0": true,
-  "kind": "eblc_experiment",
-  "git_commit": "5ce5602",
-  "out_dir": "C:\\Users\\purushottam\\Desktop\\memory_project\\ramulator\\results\\seed0\\eblc\\tight_125x_baselines\\spec2026\\atblc_p256",
-  "baseline_dir": "ramulator/results/spec2026/target1.25",
+  "timestamp": "2026-12-27T08:51:21.005552",
+  "git_commit": "e3a66d51",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/tight_125x_baselines/spec2026/atblc_p256",
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2026/target1.25",
   "signature": {
     "suite": "spec2026",
     "mix": "all",

@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T08:25:13.625288",
+  "git_commit": "e3a66d51",
+  "pim_scope": "eblc_rank",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2026/target2.15",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/spec2026/target2.15/warm_off/eblc_scope_eblc_rank_blp_qos_p256_gb00_prea_adapt_dec"
+}
