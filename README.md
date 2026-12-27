@@ -303,7 +303,7 @@ python3 parameter_sweep.py --suite spec2026
 ComPASS/
 ├── docs/                                   # Technical documentation, baselines & calibration reports
 │   ├── baseline_reproduction.md            # Verified baselines, command & per-channel tables, mismatch causes
-│   ├── eblc_hardware_cost_and_overhead.md  # Compact RTL (278 b/ch, 139 B) vs. literal C++ & 36,931-epoch replay
+│   ├── eblc_hardware_cost_and_overhead.md  # Compact RTL (278 b/ch, 139 B) vs. literal C++ & 228,487-epoch replay
 │   ├── eblc_lending_design_and_results.md  # E-BLC lending architecture, bug fixes, parity & sweep results
 │   ├── eblc_qos_control_design_and_results.md # E-BLC QoS/slack control, calibration & 3-seed headline results
 │   ├── eblc_prea_lookahead_design_and_results.md # E-BLC Config F PREA lookahead design, cost & ablations
