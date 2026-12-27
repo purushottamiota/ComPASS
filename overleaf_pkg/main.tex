@@ -152,21 +152,24 @@ E-BLC coordinates three orthogonal modules across two timing domains (Fig.~\ref{
 
 \begin{figure}[t]
 \centering
+\resizebox{\columnwidth}{!}{%
 \begin{tikzpicture}[font=\scriptsize, >=Stealth,
-    blk/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, fill=blue!8},
-    ctl/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, fill=green!10}]
-  \node[blk, minimum width=2.4cm] (blp) at (0, 1.15) {Rank-Scoped BLP\\(\texttt{is\_blp\_bypass})};
-  \node[blk, minimum width=2.4cm] (prea) at (2.8, 1.15) {\texttt{PREA}-Lookahead\\($n_{\text{RAS}}$ drain/veto)};
-  \node[ctl, minimum width=5.2cm] (qos) at (1.4, 0.0) {Fixed-Point Slack QoS \& Elastic $P$ (Q0.16/Q4.12, $P\le 256$)};
-  \node[draw, rounded corners=2pt, fill=orange!15, minimum width=1.6cm, minimum height=1.85cm, align=center] (arb) at (5.3, 0.58) {CA/DQ\\Arbiter\\(800 MHz)};
+    blk/.style={draw, rounded corners=2pt, align=center, minimum height=7.0mm, inner sep=2pt, fill=blue!8},
+    ctl/.style={draw, rounded corners=2pt, align=center, minimum height=7.0mm, inner sep=2pt, fill=green!10}]
+  \node[blk, minimum width=2.4cm] (blp) at (0, 1.05) {Rank-Scoped BLP\\(\texttt{is\_blp\_bypass})};
+  \node[blk, minimum width=2.4cm] (prea) at (2.8, 1.05) {\texttt{PREA}-Lookahead\\($n_{\text{RAS}}$ drain/veto)};
+  \node[ctl, minimum width=5.2cm] (qos) at (1.4, 0.0) {Fixed-Point Slack QoS \& Elastic $P$\\(Q0.16/Q4.12, $P\le 256$, once/$t_{\text{REFI}}$)};
+  \node[draw, rounded corners=2pt, fill=orange!15, minimum width=1.6cm, minimum height=1.75cm, align=center] (arb) at (5.45, 0.525) {CA/DQ\\Arbiter\\(800 MHz)};
   \draw[->] (blp) -- (prea);
   \draw[->] (prea.east) -- (arb.west |- prea.east);
   \draw[->] (qos.north -| blp.south) -- node[left, font=\tiny] {\texttt{at\_risk}} (blp.south);
   \draw[->] (qos.north -| prea.south) -- node[right, font=\tiny] {\texttt{at\_risk}} (prea.south);
   \draw[->] (qos.east) -- (arb.west |- qos.east);
-\end{tikzpicture}
+\end{tikzpicture}%
+}
 \caption{E-BLC block diagram separating per-cycle CK arbitration (top) from once-per-$t_{\text{REFI}}$ fixed-point QoS control (bottom).}
 \label{fig:block}
+\vspace{-2mm}
 \end{figure}
 
 \subsection{Rank-Scoped Non-PREA BLP}
