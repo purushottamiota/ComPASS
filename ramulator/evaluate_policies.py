@@ -150,7 +150,7 @@ def print_clock_banner(clock_info, target_time=None, prefix=""):
         )
 
 
-def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_decouple_base_n=None, eblc_blp=None, eblc_qos=None, eblc_qos_warm_start=None, eblc_qos_max_p_mult=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None, random_seed=None):
+def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_work=65536, target_time=100000, blc_lambda=0.01, pim_only=False, n_limit=None, p_limit=None, blc_step=None, pim_readq_cap=None, cpu_tick=None, mem_tick=None, pim_scope=None, eblc_lending=None, eblc_adaptive_lending=None, eblc_decouple_base_n=None, eblc_blp=None, eblc_qos=None, eblc_qos_warm_start=None, eblc_qos_max_p_mult=None, eblc_prea_look=None, eblc_max_turn_lend=None, eblc_max_epoch_lend=None, eblc_prea_look_max_age=None, eblc_prea_look_min_dwell=None, eblc_prea_look_cool_win=None, eblc_prea_look_max_pim_veto=None, eblc_qos_thresh_low=None, eblc_qos_thresh_recover=None, eblc_qos_thresh_high_exit=None, eblc_qos_thresh_high=None, eblc_qos_ema_alpha=None, protect_actq_banks=None, expected_limit_insts=None, random_seed=None, blc_target_margin=None):
     with open(base_cfg_path, 'r') as f:
         content = f.read()
 
@@ -280,6 +280,8 @@ def create_config(base_cfg_path, out_cfg_path, pim=False, policy="FR-FCFS", pim_
         new_lines.append(f" pim_target_time = {target_time}")
     if 'blc_lambda' not in seen:
         new_lines.append(f" blc_lambda = {blc_lambda}")
+    if blc_target_margin is not None and 'blc_target_margin' not in seen:
+        new_lines.append(f" blc_target_margin = {float(blc_target_margin)}")
     if n_limit is not None and 'n_limit' not in seen:
         new_lines.append(f" n_limit = {n_limit}")
     if p_limit is not None and 'p_limit' not in seen:
@@ -1849,6 +1851,7 @@ def build_run_signature(args, eff_cpu_tick, eff_mem_tick, expected_insts_in_forc
         'pim_scope': args.pim_scope,
         'n_limit': args.n_limit,
         'p_limit': args.p_limit,
+        'blc_target_margin': args.blc_target_margin,
         'pim_readq_cap': args.pim_readq_cap,
         'include_sharedq_100': bool(args.include_sharedq_100),
         'protect_actq_banks': args.protect_actq_banks,
@@ -1864,6 +1867,7 @@ def build_run_signature(args, eff_cpu_tick, eff_mem_tick, expected_insts_in_forc
         args.pim_scope != 'channel',
         args.n_limit is not None,
         args.p_limit is not None,
+        args.blc_target_margin is not None,
         args.protect_actq_banks is not None,
         args.pim_readq_cap is not None,
         args.include_sharedq_100,
@@ -1904,6 +1908,8 @@ def build_run_signature(args, eff_cpu_tick, eff_mem_tick, expected_insts_in_forc
         parts.append(f"n{args.n_limit}")
     if args.p_limit is not None:
         parts.append(f"p{args.p_limit}")
+    if args.blc_target_margin is not None:
+        parts.append(f"m{int(round(args.blc_target_margin * 100))}")
     if args.pim_readq_cap is not None:
         parts.append(f"rcap{int(round(args.pim_readq_cap * 100))}")
     if args.include_sharedq_100:
@@ -2075,6 +2081,7 @@ def main():
     parser.add_argument('--baseline-dir', default=None, help='Reuse already-run PIM-Only and baseline policies (.stats / _pim_jobs) from this read-only directory; only run E-BLC into --out-dir')
     parser.add_argument('--n-limit', type=int, default=None, help='Override initial/static host turn quota n_limit on BLC schedulers (ST-BLC, AT-BLC, E-BLC)')
     parser.add_argument('--p-limit', type=int, default=None, help='Override PIM turn quota p_limit on BLC schedulers (ST-BLC, AT-BLC, E-BLC)')
+    parser.add_argument('--blc-target-margin', type=float, default=None, help='Override BLC progress target fraction of pim_target_time (default: 0.90)')
     parser.add_argument('--pim-scope', choices=['channel', 'rank', 'eblc_rank'], default='channel', help='PIM mode tracking scope for generated configs (default: channel)')
     parser.add_argument('--protect-actq-banks', choices=['on', 'off'], default=None, help='Explicitly set protect_actq_banks on BLC schedulers (for rank control ablations; omitted by default)')
     parser.add_argument('--rerun-keys', nargs='+', default=None, help='When --baseline-dir is set, force re-running these policy keys into --out-dir (e.g. --rerun-keys atblc eblc)')
@@ -2351,6 +2358,7 @@ def main():
             'name': 'Throughput Balancer (AT-BLC)'
                     + (f" [N={args.n_limit}]" if (args.n_limit is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else '')
                     + (f" [P={args.p_limit}]" if (args.p_limit is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else '')
+                    + (f" [margin={args.blc_target_margin:.2f}]" if (args.blc_target_margin is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else '')
                     + (f" [protect_actq={args.protect_actq_banks}]" if (args.protect_actq_banks is not None and (baseline_src_dir is None or 'atblc' in rerun_keys_set)) else ''),
             'key': 'atblc',
             'pim': True,
@@ -2358,6 +2366,7 @@ def main():
             'work': pim_work,
             'n_limit': args.n_limit,
             'p_limit': args.p_limit,
+            'blc_target_margin': args.blc_target_margin,
             'protect_actq_banks': args.protect_actq_banks,
         },
     ]
@@ -2533,6 +2542,7 @@ def main():
                 create_config(
                     base_cfg, cfg_file, pim=exp['pim'], policy=exp['policy'],
                     pim_work=exp['work'], target_time=target_time, blc_lambda=0.01,
+                    blc_target_margin=exp.get('blc_target_margin'),
                     n_limit=exp.get('n_limit'), p_limit=exp.get('p_limit'),
                     pim_readq_cap=exp.get('pim_readq_cap'),
                     cpu_tick=args.cpu_tick, mem_tick=args.mem_tick, pim_scope=args.pim_scope,

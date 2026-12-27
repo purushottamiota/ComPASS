@@ -187,3 +187,9 @@ Aggregated across random page-mapping seeds `{0, 1, 2}` in [`ramulator/results/a
 
 - **`1.50x–3.00x` (`24/24` regime-seed cells):** **`100.0%` Job & Channel QoS** (`Wrst/T <= 0.9948x` global max across all 3 seeds), eliminating `AT-BLC`'s `93.9 ± 2.6%` miss rate at `SPEC CPU2026 1.50x`, with **`+4.84%`** arithmetic-mean host IPC gain across the 8 regimes (peaking at **`+11.07 ± 0.16%`** on `6M SPEC CPU2006 2.15x`), `35.9%–42.6%` fewer `Mode_PREA`s, and `0 Useless_ACTs`.
 - **`1.25x` Tight SLA (`66.4%` eff. duty, `AT-BLC P=64` = `0.0%` QoS):** Cold-start **`warm_off_gb02`** restores **`98.7 ± 2.2%` Job (`99.7%` Ch) QoS** on `SPEC CPU2006` and **`98.0 ± 1.7%` Job (`99.5%` Ch) QoS** on `SPEC CPU2026` (`Wrst/T <= 1.0042x`, `-76.2%–-76.3%` `Mode_PREA`s); optional `warm_on_gb04` lifts `SPEC CPU2026 1.25x` to `100.0%` (`29/30` cells at `100%`) as shown in §6.5 sensitivity.
+
+### 3.9 Seed 0 Iso-Margin Control (`AT-BLC` at `0.98T`, `1.25x–3.00x`)
+
+Evaluated under `ramulator/results/seed0/eblc/atblc_098t/` (`--blc-target-margin 0.98`):
+- **At `1.25x`:** `AT-BLC (0.98T)` remains stuck at **`0.0%` QoS** (`5.2643` / `34.9432` IPC, `Wrst/T = 1.1975x / 1.2679x`), proving the `1.25x` failure is a structural `P=64` ceiling rather than margin slack.
+- **At `1.50x–3.00x`:** `AT-BLC (0.98T)` drops below `100%` QoS on `SPEC2006 2.15x` (`95.8%`, `Wrst/T = 1.0068x`) and `SPEC2026 1.50x / 1.75x` (`95.7%` / `93.8%`), while `E-BLC (warm_off_gb02)` achieves `100.0%` QoS on all `8/8` cells alongside `+3.87%` arithmetic-mean IPC (`+9.98%` on `2.15x` SPEC2006, `+6.99%` on `1.75x` SPEC2006, `+3.55%` on `1.75x` SPEC2026).

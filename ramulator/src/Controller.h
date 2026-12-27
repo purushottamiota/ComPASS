@@ -382,6 +382,7 @@ public:
     vector<pair<int, long>> turn_started_host_lines;
     double last_epoch_delta = 0.0;
     double blc_lambda = 0.01;
+    double blc_target_margin = 0.90;
     double pim_readq_cap = 0.50;
     bool eblc_lending = false;
     bool eblc_adaptive_lending = false;
@@ -1667,7 +1668,10 @@ public:
             if (configs["pim_work"] != "") work = stol(configs["pim_work"]);
             total_pim_work = work;
             if (configs["pim_target_time"] != "") target_time_T = stol(configs["pim_target_time"]);
-            effective_target_T = (long)(0.90 * target_time_T);
+            if (configs["blc_target_margin"] != "") {
+                blc_target_margin = max(0.01, min(1.0, stod(configs["blc_target_margin"])));
+            }
+            effective_target_T = (long)(blc_target_margin * target_time_T);
             int ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
             int banks = channel->spec->org_entry.count[int(T::Level::Bank)];
             int num_rows = channel->spec->org_entry.count[int(T::Level::Row)];

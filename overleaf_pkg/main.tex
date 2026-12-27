@@ -41,7 +41,7 @@
 \begin{abstract}
 Concurrent execution of latency-sensitive host CPU workloads and bandwidth-intensive Processing-in-Memory (PIM) kernels on shared LPDDR5-PIM channels exposes a fundamental tension between host throughput and PIM deadline compliance. State-of-the-art JEDEC-compatible balancers such as ComPASS AT-BLC alternate host and PIM turns across channel-wide all-bank precharges (\texttt{PREA}) using fixed-quota progress pacing ($P=64$, $0.90T$ target). On dual-rank LPDDR5-6400, this channel-wide mode lock serializes independent ranks, wipes open host rows on every turn switch, and fails under tight deadlines ($0\%$ QoS at $1.25\times$ PIM-only time; $93.9\%$ on SPEC CPU2026 $1.50\times$).
 
-We present \textbf{E-BLC}, a host-only memory-controller scheduling architecture that requires zero DRAM-die, pin, or command-ISA changes beyond ComPASS. E-BLC coordinates four orthogonal mechanisms: (1) rank-scoped non-\texttt{PREA} bank-level parallelism (BLP) with activation-queue bank protection, (2) $O(1)$ bounded \texttt{PREA}-lookahead that drains open-row host reads during mandatory $t_{\text{RAS}}$ waits, (3) fixed-point Q0.16/Q4.12 slack-aware QoS pacing with elastic row-aligned PIM turn escalation ($P \in \{64, 128, 256\}$), and (4) decoupled adaptive row-hit lending that prevents closed-loop quota cancellation. Across 3-seed JESD209-5C LPDDR5-6400 simulations spanning SPEC CPU2006 and SPEC CPU2026 ($1.25\times$--$3.00\times$ targets), E-BLC achieves $100.0\%$ Job and Channel QoS across all $24/24$ regime-seed cells in $1.50\times$--$3.00\times$, improves arithmetic-mean host IPC across those eight regimes by $+4.84\%$ over AT-BLC (up to $+11.07\%$ on 6M SPEC CPU2006 $2.15\times$), cuts \texttt{Mode\_PREA} commands by $35.9\%$--$76.3\%$, reduces \texttt{Useless\_ACTs} to zero across all evaluated sweeps, and lifts $1.25\times$ Job QoS from $0.0\%$ to $98.0\%$--$98.7\%$ (cold-start) with $188\text{ B}$ of incremental RTL state across four channels.
+We present \textbf{E-BLC}, a host-only memory-controller scheduling architecture that requires zero DRAM-die, pin, or command-ISA changes beyond ComPASS. E-BLC coordinates four orthogonal mechanisms: (1) rank-scoped non-\texttt{PREA} bank-level parallelism (BLP) with activation-queue bank protection, (2) $O(1)$ bounded \texttt{PREA}-lookahead that drains open-row host reads during mandatory $t_{\text{RAS}}$ waits, (3) fixed-point Q0.16/Q4.12 slack-aware QoS pacing with elastic row-aligned PIM turn escalation ($P \in \{64, 128, 256\}$), and (4) decoupled adaptive row-hit lending that prevents closed-loop quota cancellation. Across 3-seed JESD209-5C LPDDR5-6400 simulations spanning SPEC CPU2006 and SPEC CPU2026 ($1.25\times$--$3.00\times$ targets), E-BLC achieves $100.0\%$ Job and Channel QoS across all $24/24$ regime-seed cells in $1.50\times$--$3.00\times$, improves arithmetic-mean host IPC across those eight regimes by $+4.84\%$ over AT-BLC (up to $+11.07\%$ on 6M SPEC CPU2006 $2.15\times$), cuts \texttt{Mode\_PREA} commands by $35.9\%$--$76.3\%$, reduces \texttt{Useless\_ACTs} to zero across all evaluated sweeps, and lifts $1.25\times$ Job QoS from $0.0\%$ to $98.0\%$--$98.7\%$ under cold-start resets (trading $-1.28\%$ / $-11.04\%$ host IPC on SPEC CPU2006 / SPEC CPU2026 relative to AT-BLC's QoS-failing baseline) with $188\text{ B}$ of incremental controller state across four channels.
 \end{abstract}
 
 \section{Introduction}
@@ -58,7 +58,7 @@ We design \textbf{E-BLC} (Elastic Bank-Level Concurrent scheduling), a host-only
 \begin{itemize}
     \item \textbf{Quantitative stall decomposition (\S\ref{sec:motivation}):} Using a fixed periodic PIM release model on JESD209-5C~\cite{jedec2023lpddr5} LPDDR5-6400, we decompose AT-BLC's extra DRAM cycles into 7 mutually exclusive stall categories and show via rank-scope controls that per-rank mode tracking alone is insufficient.
     \item \textbf{Unified E-BLC architecture (\S\ref{sec:design}):} We integrate rank-scoped non-\texttt{PREA} BLP, bounded \texttt{PREA}-lookahead, fixed-point Q0.16/Q4.12 slack-aware QoS with elastic $P \in \{64, 128, 256\}$, and decoupled adaptive lending into a single configuration across all $1.25\times$--$3.00\times$ targets.
-    \item \textbf{Auditable hardware cost (\S\ref{sec:hwcost}):} E-BLC adds $376\text{ bits/channel}$ ($188\text{ B}$ across 4 channels) of compact RTL state, zero floating-point units, and zero extra DRAM-die or pin state.
+    \item \textbf{Auditable hardware cost (\S\ref{sec:hwcost}):} E-BLC adds $376\text{ bits/channel}$ ($188\text{ B}$ across 4 channels) of incremental controller state, zero floating-point units, and zero extra DRAM-die or pin state.
     \item \textbf{Multi-seed cross-suite evaluation (\S\ref{sec:eval}):} Across 3 random page-mapping seeds on SPEC CPU2006 and SPEC CPU2026, E-BLC achieves $100.0\%$ QoS on all $24/24$ regime-seed cells in $1.50\times$--$3.00\times$, $+4.84\%$ arithmetic-mean host IPC across those 8 regimes over AT-BLC (up to $+11.07\%$ at 6M SPEC CPU2006 $2.15\times$), $35.9\%$--$76.3\%$ fewer \texttt{Mode\_PREA}s, and $98.0\%$--$98.7\%$ cold-start QoS at $1.25\times$.
 \end{itemize}
 
@@ -91,7 +91,7 @@ Modern mobile LPDDR5-6400 channels follow JESD209-5C~\cite{jedec2023lpddr5}, org
 \end{figure}
 
 \subsection{Prior Host--PIM Co-Execution Schedulers}
-Shared-queue schedulers (FR-FCFS~\cite{rixner2000frfcfs}, PAR-BS~\cite{mutlu2008parbs}, TCM~\cite{kim2010tcm}) interleave host and PIM requests in a unified 64-entry read queue. Capping PIM occupancy at $50\%$ starves PIM deadlines, while a $100\%$ cap collapses active host bandwidth to $0.02\text{ GB/s}$. ComPASS~\cite{compass2025} isolates PIM micro-requests in a 2-entry \texttt{pim\_q} and alternates host ($N$ bursts) and PIM ($P=64$ bursts) turns. Its adaptive variant, AT-BLC, adjusts $N \in [16, 128]$ once per $t_{\text{REFI}}$ ($12{,}480\text{ WCK} = 3.90\,\mu\text{s}$) by comparing current PIM progress $r_{\text{cur}}$ against a fixed $0.90T$ trajectory ($\delta = (r_{\text{cur}} - r_{\text{exp}})/r_{\text{exp}}$, step $d=8$, deadband $\lambda=0.01$, gated by $\text{host\_util} > 0.50$).
+Shared-queue schedulers (FR-FCFS~\cite{rixner2000frfcfs}, PAR-BS~\cite{mutlu2008parbs}, TCM~\cite{kim2010tcm}) interleave host and PIM requests in a unified 64-entry read queue. Capping PIM occupancy at $50\%$ starves PIM deadlines, while a $100\%$ cap collapses active host bandwidth to $0.02\text{ GB/s}$. ComPASS~\cite{compass2025} isolates PIM micro-requests in a 2-entry \texttt{pim\_q} and alternates host ($N$ bursts) and PIM ($P=64$ bursts) turns via its Static Throughput Balancer (ST-BLC, fixed $N{:}P$). Its Adaptive Throughput Balancer (AT-BLC) adjusts $N \in [16, 128]$ once per $t_{\text{REFI}}$ ($12{,}480\text{ WCK} = 3.90\,\mu\text{s}$) by comparing current PIM progress $r_{\text{cur}}$ against a fixed $0.90T$ trajectory ($\delta = (r_{\text{cur}} - r_{\text{exp}})/r_{\text{exp}}$, step $d=8$, deadband $\lambda=0.01$, gated by $\text{host\_util} > 0.50$).
 
 \section{Motivation}
 \label{sec:motivation}
@@ -123,7 +123,7 @@ Prior evaluations often launch the next PIM job immediately after the previous j
 \end{figure}
 
 \subsection{7-Category DRAM Stall Decomposition}
-Fig.~\ref{fig:stalls} decomposes AT-BLC's extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ into mutually exclusive categories:
+Fig.~\ref{fig:stalls} decomposes AT-BLC's extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ under our 7-category stall taxonomy; because \texttt{Stall\_QoS\_BLP\_Gated} is identically zero for AT-BLC, Fig.~\ref{fig:stalls} plots the 6 non-zero categories:
 \begin{itemize}
     \item \textbf{Bank Timing \& Row Re-Activations ($48.6\%$--$63.1\%$):} Channel-wide mode locks destroy open host rows every turn switch, inflating host activates and causing $3.4\text{k}$--$67.3\text{k}$ \texttt{Useless\_ACTs} on SPEC CPU2006 ($58.3\text{k}$--$67.3\text{k}$ at 6M $2.15\times$--$3.00\times$) and $7.0\text{k}$--$7.4\text{k}$ at 6M on SPEC CPU2026.
     \item \textbf{Mode-Switch \texttt{PREA} Turnaround ($30.4\%$--$33.8\%$):} Post-\texttt{PREA} $n_{\text{RPab}}$ stalls ($18.4\%$--$21.1\%$) and pre-\texttt{PREA} $t_{\text{RAS}}/t_{\text{WR}}/t_{\text{RTP}}$ drains ($10.9\%$--$13.6\%$) consume roughly one-third of extra DRAM cycles ($389\text{k}$ Mode PREAs on SPEC CPU2006 $1.25\times$).
@@ -133,27 +133,27 @@ Fig.~\ref{fig:stalls} decomposes AT-BLC's extra DRAM cycles over Host-Standalone
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig3_stall_breakdown.pdf}
-\caption{Decomposition of AT-BLC extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ (Seed 0).}
+\caption{Decomposition of AT-BLC extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ (Seed 0; 6 non-zero categories since \texttt{Stall\_QoS\_BLP\_Gated} $=0$ for AT-BLC).}
 \label{fig:stalls}
 \end{figure}
 
 \subsection{Why Rank Scope Alone and Static \texorpdfstring{$P$}{P} Fail}
-Enabling per-rank mode tracking without cross-rank overlap (\texttt{AT-BLC rank}) slightly \emph{reduces} 6M SPEC CPU2006 $2.15\times$ IPC on Seed 0 from $11.0889$ to $11.0314$ ($38.66\% \to 38.98\%$ slowdown), demonstrating that scope change alone is insufficient. Meanwhile, Fig.~\ref{fig:static_p} exposes the static-$P$ dilemma across 3 seeds at $1.25\times$: AT-BLC ($P=64$) fails $1.25\times$ ($0\%$ QoS), static $P=128$ still misses $1.25\times$ ($94.87\%$ mean QoS on SPEC CPU2006 / $92.93\%$ on SPEC CPU2026) while regressing Seed 0 6M SPEC CPU2026 $2.15\times$ IPC by $-3.24\%$, and static $P=256$ recovers $100\%$ QoS only at a $-15.5\%$ 3-seed SPEC CPU2026 $1.25\times$ IPC penalty vs. AT-BLC ($P=64$) ($-8.50\%$ at Seed 0 6M $2.15\times$).
+Enabling per-rank mode tracking without cross-rank overlap (\texttt{AT-BLC rank}) slightly \emph{reduces} 6M SPEC CPU2006 $2.15\times$ IPC on Seed 0 from $11.0889$ to $11.0314$ ($38.66\% \to 38.98\%$ slowdown), demonstrating that scope change alone is insufficient. Meanwhile, Fig.~\ref{fig:static_p} exposes the static-$P$ trade-off across $1.25\times$--$3.00\times$: no single static $P$ works well across all regimes. At $1.25\times$ (3-seed mean), AT-BLC ($P=64$) fails deadlines ($0\%$ QoS), static $P=128$ and static \texttt{ST-BLC N16/P128} (fixing $N=16, P=128$) still miss $1.25\times$ ($94.87\%$/$97.43\%$ QoS on SPEC CPU2006 and $92.93\%$ on SPEC CPU2026, while capping $N=16$ severely degrades host throughput on looser $1.75\times$--$3.00\times$ targets), and static $P=256$ edges E-BLC on SPEC CPU2006 $1.25\times$ alone ($67.33\%$ vs. $67.57\%$ slowdown) at the cost of a $-15.5\%$ 3-seed IPC loss on SPEC CPU2026 $1.25\times$ and $-8.50\%$/$-7.95\%$ at Seed 0 6M SPEC CPU2026 $2.15\times$/$3.00\times$.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig4_static_p_pareto.pdf}
-\caption{3-seed static $P \in \{64,128,256\}$ vs. E-BLC (\texttt{gb02}) at $1.25\times$: no static $P$ simultaneously meets tight deadlines and preserves host throughput.}
+\caption{3-seed static $P \in \{64,128,256\}$ vs. E-BLC (\texttt{gb02}) at $1.25\times$: no single static $(N, P)$ setting satisfies tight deadlines while preserving host throughput across $1.25\times$--$3.00\times$.}
 \label{fig:static_p}
 \end{figure}
 
 \subsection{Closed-Loop Cancellation of Naive Lending}
-Adding demand-driven row-hit lending directly on top of AT-BLC triggers feedback cancellation: on 6M SPEC CPU2006 $2.15\times$ (Seed 0), lending $24{,}444$ bursts causes AT-BLC's $0.90T$ loop to pull Channel-0 \texttt{base\_N} down from $46.02$ to $38.96$ ($-7.06$ bursts), neutralizing the extended turns so mean host turn length shifts by only $+0.22$ bursts ($36.12 \to 36.34$) and host IPC stalls at $11.2059$ ($+1.06\%$). Decoupling lent cycles from the QoS rate denominator eliminates this quota cancellation and unlocks $+11.25\%$ host IPC in E-BLC ($12.3367$, Fig.~\ref{fig:base_n}).
+Adding demand-driven row-hit lending directly on top of AT-BLC triggers feedback cancellation: on 6M SPEC CPU2006 $2.15\times$ (Seed 0), lending $24{,}444$ bursts causes AT-BLC's $0.90T$ loop to pull Channel-0 \texttt{base\_N} down from $46.02$ to $38.96$ ($-7.06$ bursts), neutralizing the extended turns so mean host turn length shifts by only $+0.22$ bursts ($36.12 \to 36.34$) and host IPC stalls at $11.2059$ ($+1.06\%$). Decoupling lent cycles from the QoS rate denominator eliminates this quota cancellation and prevents over-lending regressions so row-hit lending composes safely with BLP, \texttt{PREA}-Lookahead, and QoS in the full E-BLC stack ($12.3367$ IPC, $+11.25\%$ overall over AT-BLC, Fig.~\ref{fig:base_n}).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig5_base_n_timeline.pdf}
-\caption{Iso-6M closed-loop cancellation on SPEC CPU2006 $2.15\times$ (Seed 0): coupled lending pulls Ch0 \texttt{base\_N} down ($46.02 \to 38.96$) and neutralizes $24{,}444$ lent bursts ($+1.06\%$ IPC), whereas decoupling unlocks $+11.25\%$ IPC in E-BLC (\texttt{gb02}).}
+\caption{Iso-6M closed-loop cancellation on SPEC CPU2006 $2.15\times$ (Seed 0): coupled lending pulls Ch0 \texttt{base\_N} down ($46.02 \to 38.96$) and neutralizes $24{,}444$ lent bursts ($+1.06\%$ IPC), whereas decoupling enables safe lending composition within the full E-BLC (\texttt{gb02}) stack ($+11.25\%$ combined IPC gain).}
 \label{fig:base_n}
 \end{figure}
 
@@ -222,7 +222,7 @@ When a host turn ends with a queued same-mode row hit, E-BLC extends the turn in
 
 \subsection{Hardware Implementation and Cost}
 \label{sec:hwcost}
-Table~\ref{tab:hwcost} summarizes E-BLC's incremental hardware state over AT-BLC under our headline cold-start configuration (\texttt{warm\_off\_gb02}, which omits the 2-bit cross-job boost multiplier carry). Compact RTL requires $376\text{ bits/channel}$ ($188\text{ B}$ across 4 channels, $<5\%$ of host read/write/activation-queue entry metadata assuming $\ge 50\text{ bits/entry}$) and zero FPUs: all Q0.16/Q4.12 divisions share a single 35-bit unsigned restoring divider executing in $\approx 275\text{ WCK}$ cycles once per $12{,}480$-cycle $t_{\text{REFI}}$ ($\approx 2.2\%$ duty cycle, completely off the $800\text{ MHz}$ CK arbitration path).
+Table~\ref{tab:hwcost} summarizes E-BLC's incremental controller state over AT-BLC under our headline cold-start configuration (\texttt{warm\_off\_gb02}, defined in \S\ref{sec:design}--\S\ref{sec:eval}). Implementing this state requires $376\text{ bits/channel}$ ($188\text{ B}$ across 4 channels, $<5\%$ of host read/write/activation-queue entry metadata assuming $\ge 50\text{ bits/entry}$) and zero FPUs: all Q0.16/Q4.12 divisions share a single 35-bit unsigned restoring divider executing in $\approx 275\text{ WCK}$ cycles once per $12{,}480$-cycle $t_{\text{REFI}}$ ($\approx 2.2\%$ duty cycle, completely off the $800\text{ MHz}$ CK arbitration path).
 
 \begin{table}[t]
 \centering
@@ -248,7 +248,7 @@ PREA-Lookahead & 71 b (8.9 B) & Per-cycle CK \\
 
 \section{Experimental Methodology}
 \label{sec:method}
-We evaluate E-BLC in cycle-accurate Ramulator~\cite{kim2016ramulator} configured with JESD209-5C~\cite{jedec2023lpddr5} LPDDR5-6400 timings aligned against Ramulator~2.1~\cite{luo2024ramulator2} (Table~\ref{tab:sys}). Random 4\,KB physical page mapping is swept across 3 deterministic seeds $\{0,1,2\}$. Tight targets ($1.25\times$--$1.75\times$) run at 2M instructions/core, while loose targets ($2.15\times$, $3.00\times$) elevate the limit to 6M instructions/core so every regime executes $12$--$29$ completed PIM jobs ($\ge 10$ jobs). Following standard multi-seed practice, we report 3-seed $\text{mean} \pm \text{std}$ for headline throughput/QoS/command tables and trade-off plots, global worst-case ($\max$) across all 3 seeds for tail deadline ratios ($\text{Wrst}/T$) alongside exact invariant totals across all 180 runs, and Seed 0 for cycle-level timelines, stall decomposition, stepwise ablations, $6\text{M } P=128/256$ ceilings, and intensity/$3.2\text{ GHz}$ sensitivity studies. We also evaluate \texttt{AT-BLC (rank)}, a rank-scoped control extending ComPASS~\cite{compass2025}'s channel-wide scope to per-rank \texttt{CS0}/\texttt{CS1} mode tracking. Paired exact Wilcoxon signed-rank tests (Holm-corrected) compare E-BLC against AT-BLC across cores/benchmarks.
+We evaluate E-BLC in cycle-accurate Ramulator 1.0~\cite{kim2016ramulator} with JESD209-5C~\cite{jedec2023lpddr5} and Ramulator~2.1~\cite{luo2024ramulator2} LPDDR5-6400 timing rules backported (Table~\ref{tab:sys}). Rank-to-rank switching on the shared DQ bus enforces $n_{\text{BL}}+n_{\text{RTRS}}=10\text{ WCK}$ on same-direction sibling-rank bursts ($\text{RD}\leftrightarrow\text{RD}$, $\text{WR}\leftrightarrow\text{WR}$), $48\text{ WCK}$ on $\text{RD}\to\text{WR}$, and $8\text{ WCK}$ on $\text{WR}\to\text{RD}$ per JESD209-5C Table~377. Meanwhile, the shared per-channel CA/DQ bus issues at most one command per channel tick across both ranks, constraining cross-rank BLP interleaving strictly to idle CA/DQ slots. Random 4\,KB physical page mapping is swept across 3 deterministic seeds $\{0,1,2\}$. Tight targets ($1.25\times$--$1.75\times$) run at 2M instructions/core, while loose targets ($2.15\times$, $3.00\times$) elevate the limit to 6M instructions/core so every regime executes $12$--$29$ completed PIM jobs ($\ge 10$ jobs). Following standard multi-seed practice, we report 3-seed $\text{mean} \pm \text{std}$ for headline throughput/QoS/command tables and trade-off plots, global worst-case ($\max$) across all 3 seeds for tail deadline ratios ($\text{Wrst}/T$) alongside exact invariant totals across all 180 runs, and Seed 0 for cycle-level timelines, stall decomposition, stepwise ablations, $6\text{M } P=128/256$ ceilings, and intensity/$3.2\text{ GHz}$ sensitivity studies. We also evaluate \texttt{AT-BLC (rank)}, a rank-scoped control extending ComPASS~\cite{compass2025}'s channel-wide scope to per-rank \texttt{CS0}/\texttt{CS1} mode tracking. Paired exact Wilcoxon signed-rank tests (Holm-corrected) compare E-BLC against AT-BLC across cores/benchmarks.
 
 \begin{table}[t]
 \centering
@@ -263,7 +263,7 @@ We evaluate E-BLC in cycle-accurate Ramulator~\cite{kim2016ramulator} configured
 \midrule
 Host Processor & 16 OoO cores, 4-wide, 128-ROB, 2.40\,GHz (3:4; 3.20\,GHz sens.) \\
 Memory & LPDDR5-6400 (8Gb$\times$16), 4 ch, 2 ranks/ch, 16 banks/rank (8\,GiB) \\
-Timings (WCK) & $t_{\text{CK}}=0.3125$\,ns, $n_{\text{CL}}=68$, $n_{\text{RCD}}=60$, $n_{\text{RPab}}=68$, $n_{\text{RAS}}=136$ \\
+Timings (WCK) & $t_{\text{WCK}}=0.3125$\,ns ($3200\text{ MHz}$; $t_{\text{CK}}=1.25$\,ns @ $800\text{ MHz}$ CK), $n_{\text{CL}}=68$, $n_{\text{RCD}}=60$, $n_{\text{RPab}}=68$, $n_{\text{RAS}}=136$ \\
 Queues & 64-rd, 64-wr, 32-actq, 2-pim\_q; RoBaRaCoCh; 3 seeds $\{0,1,2\}$ \\
 PIM Workload & 65,536 reqs/ch/job, duty $0.83$, PIM-Only $= 709{,}928$ ticks \\
 Targets & $\{1.25\times, 1.50\times, 1.75\times\}$ (2M) and $\{2.15\times, 3.00\times\}$ (6M) \\
@@ -277,7 +277,7 @@ Host Suites & SPEC CPU2006 (16-core mix0 + Low/Med/High) \& SPEC CPU2026 (26 rat
 \label{sec:eval}
 
 \subsection{PIM QoS Across Target Multipliers}
-Fig.~\ref{fig:qos} and Table~\ref{tab:headline} present 3-seed aggregated results for unified cold-start E-BLC (\texttt{warm\_off\_gb02}). Across all $24/24$ moderate-to-loose regime-seed cells ($1.50\times$--$3.00\times$), E-BLC achieves $100.0\%$ Job and Channel QoS ($\text{Wrst}/T \le 0.9948\times$), eliminating AT-BLC's $93.9 \pm 2.6\%$ miss rate on SPEC CPU2026 $1.50\times$. At $1.25\times$—where AT-BLC ($P=64$) gets $0.0\%$ QoS—E-BLC restores $98.7 \pm 2.2\%$ Job ($99.7\%$ Ch) QoS on SPEC CPU2006 and $98.0 \pm 1.7\%$ Job ($99.5\%$ Ch) QoS on SPEC CPU2026 ($\text{Wrst}/T \le 1.0042\times$).
+Fig.~\ref{fig:qos} and Table~\ref{tab:headline} present 3-seed aggregated results for unified E-BLC under our headline cold-start configuration (\texttt{warm\_off\_gb02}: \texttt{warm\_off} resets cross-job boost state between PIM jobs, and \texttt{gb02} denotes the $2\%$ early-warning slack guard band). Across all $24/24$ moderate-to-loose regime-seed cells ($1.50\times$--$3.00\times$), E-BLC achieves $100.0\%$ Job and Channel QoS ($\text{Wrst}/T \le 0.9948\times$), eliminating AT-BLC's $6.1 \pm 2.6\%$ miss rate ($93.9 \pm 2.6\%$ QoS) on SPEC CPU2026 $1.50\times$. At $1.25\times$—where AT-BLC ($P=64$) gets $0.0\%$ QoS—E-BLC restores $98.7 \pm 2.2\%$ Job ($99.7\%$ Ch) QoS on SPEC CPU2006 and $98.0 \pm 1.7\%$ Job ($99.5\%$ Ch) QoS on SPEC CPU2026 ($\text{Wrst}/T \le 1.0042\times$).
 
 \begin{figure}[t]
 \centering
@@ -299,27 +299,55 @@ Across all $8$ moderate-to-loose regimes ($1.50\times$--$3.00\times$, Fig.~\ref{
 \end{figure}
 
 \subsection{Component Ablation and Scope Isolation}
-Fig.~\ref{fig:ablation} isolates each mechanism on Seed 0. Adding \texttt{protect\_actq\_banks} to AT-BLC (rank) eliminates \texttt{Useless\_ACTs} ($59{,}680 \to 0$ at $2.15\times$; $18{,}502 \to 0$ at $1.50\times$) with only a $-0.32\%$ to $+1.14\%$ IPC shift across 1.50$\times$--2.15$\times$ controls. The bulk of E-BLC's speedup comes from cross-rank BLP, \texttt{PREA}-Lookahead (which reduces \texttt{PIM\_Row\_PREAs} by $94.0\%$ vs. AT-BLC rank, $5{,}813 \to 346$, and by $90.4\%$ vs. AT-BLC ch at 6M SPEC CPU2006 $2.15\times$), slack-aware QoS, and decoupled adaptive lending.
+Fig.~\ref{fig:ablation} isolates each E-BLC mechanism step-by-step on Seed 0 (\texttt{SPEC CPU2006} $1.50\times$ at 2M and $2.15\times$ at 6M). Adding \texttt{protect\_actq\_banks} to \texttt{AT-BLC (rank)} eliminates \texttt{Useless\_ACTs} ($18{,}502 \to 0$ at $1.50\times$; $59{,}680 \to 0$ at $2.15\times$). Enabling \texttt{+BLP} delivers the primary host IPC jump ($11.12 \to 12.07$ at $2.15\times$; $6.97 \to 7.84$ at $1.50\times$), but \texttt{+BLP} without \texttt{QoS} collapses $1.50\times$ PIM QoS to $0.0\%$. Layering \texttt{+QoS} restores $94.1\%$ QoS at $1.50\times$ ($7.05$ IPC) and boosts $2.15\times$ to $12.38$ IPC; adding \texttt{+PREA-Look} brings $1.50\times$ to $100.0\%$ QoS ($7.16$ IPC) and cuts \texttt{PIM\_Row\_PREAs} by $94.0\%$ ($5{,}813 \to 346$ vs. AT-BLC rank) / $90.4\%$ ($3{,}618 \to 346$ vs. AT-BLC ch at $2.15\times$, $12.44$ IPC). Finally, unified \texttt{E-BLC (gb02)} retains adaptive lending and $2\%$ guard-band safety across all $1.25\times$--$3.00\times$ regimes ($12.34$ IPC at $2.15\times$, $6.97$ at $1.50\times$, $100.0\%$ QoS).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig10_ablation_waterfall.pdf}
-\caption{Scope and mechanism isolation on SPEC CPU2006 $1.50\times$ (2M) and $2.15\times$ (6M), Seed 0 ($\text{UA} = \texttt{Useless\_ACTs}$).}
+\caption{Stepwise scope and mechanism ablation on SPEC CPU2006 $1.50\times$ (2M) and $2.15\times$ (6M), Seed 0 ($\text{UA} = \texttt{Useless\_ACTs}$; red bar indicates $0.0\%$ QoS when BLP runs without QoS control).}
 \label{fig:ablation}
 \end{figure}
 
 \subsection{Command Overhead and Stall Reduction}
-Fig.~\ref{fig:prea} shows that E-BLC cuts \texttt{Mode\_PREA} commands by $35.9\%$--$42.6\%$ on $1.50\times$--$3.00\times$ and $76.2\%$--$76.3\%$ on $1.25\times$, with exact zero \texttt{Useless\_ACTs} and zero \texttt{Addr\_Overflow\_Reqs} across all 180 E-BLC runs. Under tight deadlines ($1.25\times$--$1.50\times$), \texttt{Stall\_QoS\_BLP\_Gated} emerges as the deliberate shared-DQ/CA safety ceiling.
+Fig.~\ref{fig:prea} compares 3-seed DRAM stall breakdowns and Table~\ref{tab:headline} reports \texttt{Mode\_PREA} cuts: E-BLC reduces \texttt{Mode\_PREA} commands by $35.9\%$--$42.6\%$ on $1.50\times$--$3.00\times$ and $76.2\%$--$76.3\%$ on $1.25\times$, with exact zero \texttt{Useless\_ACTs} and zero \texttt{Addr\_Overflow\_Reqs} across all 180 E-BLC runs. Under tight deadlines ($1.25\times$--$1.50\times$), \texttt{Stall\_QoS\_BLP\_Gated} emerges as the deliberate shared-DQ/CA safety ceiling.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig11_prea_and_stalls.pdf}
-\caption{3-seed \texttt{Mode\_PREA} reduction and residual stall breakdown (AT-BLC vs. E-BLC \texttt{gb02}).}
+\caption{3-seed 7-category DRAM stall breakdown (AT-BLC vs. E-BLC \texttt{warm\_off\_gb02}).}
 \label{fig:prea}
 \end{figure}
 
 \subsection{Sensitivity Studies}
-Fig.~\ref{fig:sens}(a) shows that E-BLC's IPC gain over AT-BLC (rank) scales monotonically with host memory intensity—$+4.56\%$ (Low, 8M), $+13.85\%$ (Med, 2M), and $+17.66\%$ (High, 2M)—and holds $+11.81\%$ at $3.20\text{ GHz}$ (1:1), all at $100\%$ QoS. Fig.~\ref{fig:sens}(b) summarizes the 3-seed guard-band and warm-start Pareto frontier: \texttt{warm\_off\_gb00} reaches $+5.79\%$ arithmetic-mean $1.50\times$--$3.00\times$ IPC but slips to $98.0\%$ on SPEC CPU2006 $1.50\times$ (1 sub-epoch miss at $1.0011\times$) and $91.9\%$ on SPEC CPU2026 $1.25\times$; \texttt{warm\_off\_gb02} (headline) locks $24/24$ cells in $1.50\times$--$3.00\times$ at $100.0\%$ QoS and $+4.84\%$ IPC; and \texttt{warm\_on\_gb04} pushes SPEC CPU2026 $1.25\times$ to $100.0\%$ QoS ($29/30$ cells at $100\%$, global max $\text{Wrst}/T = 1.0023\times$) at $+4.77\%$ mean $1.50\times$--$3.00\times$ IPC.
+Fig.~\ref{fig:sens}(a) evaluates SPEC CPU2006 $2.15\times$ (Seed 0) across host intensity tiers and CPU clock scaling: E-BLC's IPC gain over AT-BLC (rank) scales monotonically with host memory intensity—$+4.56\%$ (Low, 8M), $+13.85\%$ (Med, 2M), and $+17.66\%$ (High, 2M)—and holds $+11.81\%$ at $3.20\text{ GHz}$ (1:1), all at $100\%$ QoS. Fig.~\ref{fig:sens}(b) summarizes the 3-seed guard-band and warm-start Pareto frontier: \texttt{warm\_off\_gb00} reaches $+5.79\%$ arithmetic-mean $1.50\times$--$3.00\times$ IPC but slips to $98.0\%$ on SPEC CPU2006 $1.50\times$ (1 sub-epoch miss at $1.0011\times$) and $91.9\%$ on SPEC CPU2026 $1.25\times$; \texttt{warm\_off\_gb02} (headline) locks $24/24$ cells in $1.50\times$--$3.00\times$ at $100.0\%$ QoS and $+4.84\%$ IPC; and \texttt{warm\_on\_gb04} (carrying cross-job boost state with a $4\%$ guard band) pushes SPEC CPU2026 $1.25\times$ to $100.0\%$ QoS ($29/30$ cells at $100\%$, global max $\text{Wrst}/T = 1.0023\times$) at $+4.77\%$ mean $1.50\times$--$3.00\times$ IPC.
+
+\textbf{Iso-Margin Guard-Band Control (\texttt{AT-BLC} at $0.98T$).} To isolate whether E-BLC's speedups merely stem from operating closer to the deadline than AT-BLC's $0.90T$ margin, Table~\ref{tab:margin098} compares Seed 0 \texttt{AT-BLC} ($0.90T$ vs.\ $0.98T$) against \texttt{E-BLC} (\texttt{warm\_off\_gb02}) across $1.25\times$--$3.00\times$. Tightening AT-BLC to $0.98T$ still yields $0.0\%$ QoS at $1.25\times$ (proving a structural $P=64$ deficit) and causes deadline violations in $3/8$ moderate-to-loose regimes ($95.8\%$ at SPEC CPU2006 $2.15\times$; $95.7\%$ / $93.8\%$ at SPEC CPU2026 $1.50\times$ / $1.75\times$) because AT-BLC lacks E-BLC's EMA+cumulative rate projection, PD damping, and $N_{\min}$/$P$-boost guards. Even relative to \texttt{AT-BLC (0.98T)}, E-BLC delivers $100.0\%$ QoS across all $8/8$ ($1.50\times$--$3.00\times$) cells alongside $+3.87\%$ arithmetic-mean host IPC (up to $+9.98\%$ on $2.15\times$ SPEC CPU2006 and $+6.99\%$ on $1.75\times$), confirming that most of E-BLC's gain arises from cross-rank BLP, \texttt{PREA}-Lookahead, and safe decoupled lending rather than slack consumption.
+
+\begin{table}[t]
+\centering
+\caption{Seed 0 Iso-Margin Control: \texttt{AT-BLC} ($0.90T$ vs.\ $0.98T$) vs.\ \texttt{E-BLC} (\texttt{warm\_off\_gb02}).}
+\label{tab:margin098}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Suite} & \textbf{Tgt} & \textbf{AT ($0.90T$)} & \textbf{QoS} & \textbf{AT ($0.98T$)} & \textbf{QoS ($\text{Wrst}/T$)} & \textbf{E-BLC} & \textbf{$\Delta$ vs $0.98T$} \\
+\midrule
+S06 & $1.25\times$ & 5.2643 & 0.0\% & 5.2643 & 0.0\% ($1.198\times$) & 5.2221 & $-0.80\%$ (100\% QoS) \\
+S06 & $1.50\times$ & 6.9854 & 100\% & 7.0458 & 100\% ($0.995\times$) & 6.9652 & $-1.14\%$ (100\% QoS) \\
+S06 & $1.75\times$ & 8.0995 & 100\% & 8.0906 & 100\% ($0.994\times$) & \textbf{8.6560} & \textbf{+6.99\%} (100\% QoS) \\
+S06 & $2.15\times$ & 11.0889 & 100\% & 11.2176 & \textbf{95.8\%} ($1.007\times$) & \textbf{12.3367} & \textbf{+9.98\%} (100\% QoS) \\
+S06 & $3.00\times$ & 13.0139 & 100\% & 13.0163 & 100\% ($0.990\times$) & \textbf{13.8160} & \textbf{+6.14\%} (100\% QoS) \\
+S26 & $1.25\times$ & 34.9432 & 0.0\% & 34.9432 & 0.0\% ($1.268\times$) & 31.2046 & $-10.70\%$ (97.0\% QoS) \\
+S26 & $1.50\times$ & 35.8480 & 95.5\% & 36.8702 & \textbf{95.7\%} ($1.007\times$) & \textbf{37.4157} & \textbf{+1.48\%} (100\% QoS) \\
+S26 & $1.75\times$ & 38.1562 & 100\% & 38.5583 & \textbf{93.8\%} ($1.012\times$) & \textbf{39.9265} & \textbf{+3.55\%} (100\% QoS) \\
+S26 & $2.15\times$ & 40.1380 & 100\% & 40.2921 & 100\% ($0.994\times$) & \textbf{41.1840} & \textbf{+2.21\%} (100\% QoS) \\
+S26 & $3.00\times$ & 41.9293 & 100\% & 41.9844 & 100\% ($0.990\times$) & \textbf{42.7194} & \textbf{+1.75\%} (100\% QoS) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
 \begin{figure}[t]
 \centering

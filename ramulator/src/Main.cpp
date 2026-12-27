@@ -428,6 +428,8 @@ int main(int argc, const char *argv[])
         configs.set("blc_step", val);
       } else if (strcmp(flag, "--blc-lambda") == 0) {
         configs.set("blc_lambda", val);
+      } else if (strcmp(flag, "--blc-target-margin") == 0) {
+        configs.set("blc_target_margin", val);
       } else if (strcmp(flag, "--pim-readq-cap") == 0) {
         configs.set("pim_readq_cap", val);
       } else if (strcmp(flag, "--target-time") == 0) {
