@@ -11,6 +11,14 @@
 
 \hypersetup{colorlinks=true,linkcolor=blue!70!black,citecolor=blue!70!black,urlcolor=blue!70!black}
 
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}
+  \hfill\mbox{}\par
+  \mbox{}\hfill\begin{@IEEEauthorhalign}
+}
+\makeatother
+
 \title{E-BLC: Elastic Bank-Level Concurrent Memory Scheduling for\\Deadline-Aware Host--PIM Co-Execution on LPDDR5-PIM}
 
 \author{
@@ -25,12 +33,12 @@
   \IEEEauthorblockN{Ruchir Sharma}
   \IEEEauthorblockA{\textit{IIT Guwahati}\\
   ruchir.sharma@iitg.ac.in}
-  \and
+  \linebreakand
   \IEEEauthorblockN{Aryan Gupta}
   \IEEEauthorblockA{\textit{IIT Guwahati}\\
   aryang1018@iitg.ac.in}
   \and
-  \IEEEauthorblockN{Phrangboklang Lyngdoh}
+  \IEEEauthorblockN{Phrangboklang Lyngton Thangkhiew}
   \IEEEauthorblockA{\textit{IIT Guwahati}\\
   phrangboklang@iitg.ac.in}
 }
@@ -299,12 +307,12 @@ Across all $8$ moderate-to-loose regimes ($1.50\times$--$3.00\times$, Fig.~\ref{
 \end{figure}
 
 \subsection{Component Ablation and Scope Isolation}
-Fig.~\ref{fig:ablation} isolates each E-BLC mechanism step-by-step on Seed 0 (\texttt{SPEC CPU2006} $1.50\times$ at 2M and $2.15\times$ at 6M). Adding \texttt{protect\_actq\_banks} to \texttt{AT-BLC (rank)} eliminates \texttt{Useless\_ACTs} ($18{,}502 \to 0$ at $1.50\times$; $59{,}680 \to 0$ at $2.15\times$). Enabling \texttt{+BLP} delivers the primary host IPC jump ($11.12 \to 12.07$ at $2.15\times$; $6.97 \to 7.84$ at $1.50\times$), but \texttt{+BLP} without \texttt{QoS} collapses $1.50\times$ PIM QoS to $0.0\%$. Layering \texttt{+QoS} restores $94.1\%$ QoS at $1.50\times$ ($7.05$ IPC) and boosts $2.15\times$ to $12.38$ IPC; adding \texttt{+PREA-Look} brings $1.50\times$ to $100.0\%$ QoS ($7.16$ IPC) and cuts \texttt{PIM\_Row\_PREAs} by $94.0\%$ ($5{,}813 \to 346$ vs. AT-BLC rank) / $90.4\%$ ($3{,}618 \to 346$ vs. AT-BLC ch at $2.15\times$, $12.44$ IPC). Finally, unified \texttt{E-BLC (gb02)} retains adaptive lending and $2\%$ guard-band safety across all $1.25\times$--$3.00\times$ regimes ($12.34$ IPC at $2.15\times$, $6.97$ at $1.50\times$, $100.0\%$ QoS).
+Fig.~\ref{fig:ablation} presents a cumulative 7-step ablation on Seed 0 (\texttt{SPEC CPU2006} $1.75\times$ at 2M and $2.15\times$ at 6M). Merely switching \texttt{AT-BLC} from channel scope to rank scope slightly lowers IPC ($8.10 \to 8.02$ at $1.75\times$; $11.09 \to 11.03$ at $2.15\times$) due to cross-rank \texttt{actq} hazards, whereas adding \texttt{protect\_actq\_banks} eliminates all \texttt{Useless\_ACTs} ($22{,}020 \to 0$ at $1.75\times$; $59{,}680 \to 0$ at $2.15\times$). Enabling rank-scoped \texttt{+BLP} delivers the primary host IPC jump ($8.01 \to 8.68$ at $1.75\times$; $11.12 \to 12.07$ at $2.15\times$). Layering \texttt{+PREA-Look} yields $8.72$ IPC at $1.75\times$ while holding $2.15\times$ at $12.03$ under fixed $0.90T$ pacing; composing \texttt{+QoS (gb02)} unlocks slack-aware $N_{\text{limit}}$ scaling at $2.15\times$ ($12.03 \to 12.39$ IPC) and slashes \texttt{PIM\_Row\_PREAs} by $87.4\%$ ($2{,}630 \to 332$, or $-94.3\%$ vs.\ \texttt{AT-BLC rank} at $5{,}813$). Finally, unified \texttt{E-BLC (+Lending)} maintains $100.0\%$ QoS across all $1.25\times$--$3.00\times$ targets ($8.66$ at $1.75\times$; $12.34$ at $2.15\times$). Separately at tighter $1.50\times$ (2M), enabling \texttt{+BLP} without \texttt{QoS} collapses PIM QoS to $0.0\%$ ($7.84$ IPC), confirming that \texttt{QoS} and \texttt{PREA-Look} are essential to restore $100.0\%$ QoS ($7.16$ IPC) while preserving safe gains.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig10_ablation_waterfall.pdf}
-\caption{Stepwise scope and mechanism ablation on SPEC CPU2006 $1.50\times$ (2M) and $2.15\times$ (6M), Seed 0 ($\text{UA} = \texttt{Useless\_ACTs}$; red bar indicates $0.0\%$ QoS when BLP runs without QoS control).}
+\caption{Cumulative 7-step scope and mechanism ablation on SPEC CPU2006 $1.75\times$ (2M) and $2.15\times$ (6M), Seed 0 ($\text{UA} = \texttt{Useless\_ACTs}$; $\text{RP} = \texttt{PIM\_Row\_PREAs}$).}
 \label{fig:ablation}
 \end{figure}
 
@@ -321,29 +329,29 @@ Fig.~\ref{fig:prea} compares 3-seed DRAM stall breakdowns and Table~\ref{tab:hea
 \subsection{Sensitivity Studies}
 Fig.~\ref{fig:sens}(a) evaluates SPEC CPU2006 $2.15\times$ (Seed 0) across host intensity tiers and CPU clock scaling: E-BLC's IPC gain over AT-BLC (rank) scales monotonically with host memory intensity—$+4.56\%$ (Low, 8M), $+13.85\%$ (Med, 2M), and $+17.66\%$ (High, 2M)—and holds $+11.81\%$ at $3.20\text{ GHz}$ (1:1), all at $100\%$ QoS. Fig.~\ref{fig:sens}(b) summarizes the 3-seed guard-band and warm-start Pareto frontier: \texttt{warm\_off\_gb00} reaches $+5.79\%$ arithmetic-mean $1.50\times$--$3.00\times$ IPC but slips to $98.0\%$ on SPEC CPU2006 $1.50\times$ (1 sub-epoch miss at $1.0011\times$) and $91.9\%$ on SPEC CPU2026 $1.25\times$; \texttt{warm\_off\_gb02} (headline) locks $24/24$ cells in $1.50\times$--$3.00\times$ at $100.0\%$ QoS and $+4.84\%$ IPC; and \texttt{warm\_on\_gb04} (carrying cross-job boost state with a $4\%$ guard band) pushes SPEC CPU2026 $1.25\times$ to $100.0\%$ QoS ($29/30$ cells at $100\%$, global max $\text{Wrst}/T = 1.0023\times$) at $+4.77\%$ mean $1.50\times$--$3.00\times$ IPC.
 
-\textbf{Iso-Margin Guard-Band Control (\texttt{AT-BLC} at $0.98T$).} To isolate whether E-BLC's speedups merely stem from operating closer to the deadline than AT-BLC's $0.90T$ margin, Table~\ref{tab:margin098} compares Seed 0 \texttt{AT-BLC} ($0.90T$ vs.\ $0.98T$) against \texttt{E-BLC} (\texttt{warm\_off\_gb02}) across $1.25\times$--$3.00\times$. Tightening AT-BLC to $0.98T$ still yields $0.0\%$ QoS at $1.25\times$ (proving a structural $P=64$ deficit) and causes deadline violations in $3/8$ moderate-to-loose regimes ($95.8\%$ at SPEC CPU2006 $2.15\times$; $95.7\%$ / $93.8\%$ at SPEC CPU2026 $1.50\times$ / $1.75\times$) because AT-BLC lacks E-BLC's EMA+cumulative rate projection, PD damping, and $N_{\min}$/$P$-boost guards. Even relative to \texttt{AT-BLC (0.98T)}, E-BLC delivers $100.0\%$ QoS across all $8/8$ ($1.50\times$--$3.00\times$) cells alongside $+3.87\%$ arithmetic-mean host IPC (up to $+9.98\%$ on $2.15\times$ SPEC CPU2006 and $+6.99\%$ on $1.75\times$), confirming that most of E-BLC's gain arises from cross-rank BLP, \texttt{PREA}-Lookahead, and safe decoupled lending rather than slack consumption.
+\textbf{Iso-Margin Guard-Band Control (\texttt{AT-BLC} at $0.98T$).} To isolate whether E-BLC's speedups merely stem from operating closer to the deadline than AT-BLC's $0.90T$ margin, Table~\ref{tab:margin098} compares 3-seed \texttt{AT-BLC} ($0.90T$ vs.\ $0.98T$) against \texttt{E-BLC} (\texttt{warm\_off\_gb02}) across $1.25\times$--$3.00\times$ (reporting mean~$\pm$~std across Seeds~$\{0,1,2\}$ and global-max $\text{Wrst}/T$). Tightening AT-BLC's margin to $0.98T$ leaves $1.25\times$ stuck at $0.0\%$ QoS (proving a structural $P=64$ deficit) and introduces two new QoS violations across seeds (SPEC CPU2006 $2.15\times$: $97.2 \pm 2.4\%$, $\text{Wrst}/T=1.007\times$; SPEC CPU2026 $1.75\times$: $93.8 \pm 0.0\%$, $\text{Wrst}/T=1.021\times$) while retaining AT-BLC's existing SPEC CPU2026 $1.50\times$ miss ($92.8 \pm 2.5\%$ vs.\ $93.9 \pm 2.6\%$ at $0.90T$) because AT-BLC lacks E-BLC's EMA+cumulative rate projection, PD damping, and $N_{\min}$/$P$-boost guards. Across all $24/24$ feasible ($1.50\times$--$3.00\times$) cells, E-BLC locks $100.0\%$ QoS while retaining a $+3.96\%$ 8-regime arithmetic-mean IPC gain over \texttt{AT-BLC (0.98T)} ($+3.44\%$ across the $5$ iso-QoS regimes where \texttt{AT-BLC (0.98T)} achieves $100\%$ QoS across all seeds, and up to $+10.08 \pm 0.09\%$ on 6M SPEC CPU2006 $2.15\times$), confirming that E-BLC's speedups stem from cross-rank BLP, \texttt{PREA}-Lookahead, and safe decoupled lending rather than slack consumption.
 
 \begin{table}[t]
 \centering
-\caption{Seed 0 Iso-Margin Control: \texttt{AT-BLC} ($0.90T$ vs.\ $0.98T$) vs.\ \texttt{E-BLC} (\texttt{warm\_off\_gb02}).}
+\caption{3-Seed Iso-Margin Control: \texttt{AT-BLC} ($0.90T$ vs.\ $0.98T$) vs.\ \texttt{E-BLC} (\texttt{warm\_off\_gb02}); mean~$\pm$~std over Seeds~$\{0,1,2\}$, global-max $\text{Wrst}/T$.}
 \label{tab:margin098}
 \scriptsize
-\setlength{\tabcolsep}{3pt}
+\setlength{\tabcolsep}{2.5pt}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}llcccccc@{}}
 \toprule
-\textbf{Suite} & \textbf{Tgt} & \textbf{AT ($0.90T$)} & \textbf{QoS} & \textbf{AT ($0.98T$)} & \textbf{QoS ($\text{Wrst}/T$)} & \textbf{E-BLC} & \textbf{$\Delta$ vs $0.98T$} \\
+\textbf{Suite} & \textbf{Tgt} & \textbf{AT ($0.90T$)} & \textbf{QoS$_{0.90}$} & \textbf{AT ($0.98T$)} & \textbf{QoS$_{0.98}$ (Wrst/$T$)} & \textbf{E-BLC} & \textbf{$\Delta$ vs $0.98T$ (EB QoS)} \\
 \midrule
-S06 & $1.25\times$ & 5.2643 & 0.0\% & 5.2643 & 0.0\% ($1.198\times$) & 5.2221 & $-0.80\%$ (100\% QoS) \\
-S06 & $1.50\times$ & 6.9854 & 100\% & 7.0458 & 100\% ($0.995\times$) & 6.9652 & $-1.14\%$ (100\% QoS) \\
-S06 & $1.75\times$ & 8.0995 & 100\% & 8.0906 & 100\% ($0.994\times$) & \textbf{8.6560} & \textbf{+6.99\%} (100\% QoS) \\
-S06 & $2.15\times$ & 11.0889 & 100\% & 11.2176 & \textbf{95.8\%} ($1.007\times$) & \textbf{12.3367} & \textbf{+9.98\%} (100\% QoS) \\
-S06 & $3.00\times$ & 13.0139 & 100\% & 13.0163 & 100\% ($0.990\times$) & \textbf{13.8160} & \textbf{+6.14\%} (100\% QoS) \\
-S26 & $1.25\times$ & 34.9432 & 0.0\% & 34.9432 & 0.0\% ($1.268\times$) & 31.2046 & $-10.70\%$ (97.0\% QoS) \\
-S26 & $1.50\times$ & 35.8480 & 95.5\% & 36.8702 & \textbf{95.7\%} ($1.007\times$) & \textbf{37.4157} & \textbf{+1.48\%} (100\% QoS) \\
-S26 & $1.75\times$ & 38.1562 & 100\% & 38.5583 & \textbf{93.8\%} ($1.012\times$) & \textbf{39.9265} & \textbf{+3.55\%} (100\% QoS) \\
-S26 & $2.15\times$ & 40.1380 & 100\% & 40.2921 & 100\% ($0.994\times$) & \textbf{41.1840} & \textbf{+2.21\%} (100\% QoS) \\
-S26 & $3.00\times$ & 41.9293 & 100\% & 41.9844 & 100\% ($0.990\times$) & \textbf{42.7194} & \textbf{+1.75\%} (100\% QoS) \\
+S06 & $1.25\times$ & $5.30\!\pm\!0.04$ & 0.0\% & $5.30\!\pm\!0.04$ & 0.0\% ($1.198\times$) & $5.23\!\pm\!0.02$ & $-1.28\!\pm\!0.45\%$ ($98.7\%$) \\
+S06 & $1.50\times$ & $6.99\!\pm\!0.03$ & 100\% & $7.02\!\pm\!0.05$ & 100\% ($0.996\times$) & $7.02\!\pm\!0.06$ & $-0.02\!\pm\!0.98\%$ (100\%) \\
+S06 & $1.75\times$ & $8.03\!\pm\!0.06$ & 100\% & $8.06\!\pm\!0.05$ & 100\% ($0.994\times$) & \textbf{8.65$\pm$0.02} & \textbf{+7.35$\pm$0.48\%} (100\%) \\
+S06 & $2.15\times$ & $11.09\!\pm\!0.00$ & 100\% & $11.19\!\pm\!0.03$ & \textbf{97.2$\pm$2.4\%} ($1.007\times$) & \textbf{12.32$\pm$0.02} & \textbf{+10.08$\pm$0.09\%} (100\%) \\
+S06 & $3.00\times$ & $12.99\!\pm\!0.03$ & 100\% & $12.99\!\pm\!0.02$ & 100\% ($0.994\times$) & \textbf{13.77$\pm$0.04} & \textbf{+6.02$\pm$0.16\%} (100\%) \\
+S26 & $1.25\times$ & $34.95\!\pm\!0.05$ & 0.0\% & $34.95\!\pm\!0.05$ & 0.0\% ($1.268\times$) & $31.09\!\pm\!0.10$ & $-11.04\!\pm\!0.31\%$ ($98.0\%$) \\
+S26 & $1.50\times$ & $35.86\!\pm\!0.04$ & 93.9\% & $37.02\!\pm\!0.13$ & \textbf{92.8$\pm$2.5\%} ($1.015\times$) & \textbf{37.40$\pm$0.15} & \textbf{+1.05$\pm$0.52\%} (100\%) \\
+S26 & $1.75\times$ & $38.17\!\pm\!0.04$ & 100\% & $38.62\!\pm\!0.05$ & \textbf{93.8$\pm$0.0\%} ($1.021\times$) & \textbf{39.93$\pm$0.01} & \textbf{+3.39$\pm$0.15\%} (100\%) \\
+S26 & $2.15\times$ & $40.16\!\pm\!0.03$ & 100\% & $40.35\!\pm\!0.05$ & 100\% ($0.999\times$) & \textbf{41.15$\pm$0.03} & \textbf{+1.98$\pm$0.20\%} (100\%) \\
+S26 & $3.00\times$ & $41.91\!\pm\!0.02$ & 100\% & $41.98\!\pm\!0.02$ & 100\% ($0.990\times$) & \textbf{42.76$\pm$0.04} & \textbf{+1.86$\pm$0.10\%} (100\%) \\
 \bottomrule
 \end{tabular}%
 }

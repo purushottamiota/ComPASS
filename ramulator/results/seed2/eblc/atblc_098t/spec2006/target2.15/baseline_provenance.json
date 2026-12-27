@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T12:01:12.523953",
+  "git_commit": "858d7416",
+  "pim_scope": "channel",
+  "random_seed": 2,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "atblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/spec2006/target2.15",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed2/eblc/atblc_098t/spec2006/target2.15"
+}
