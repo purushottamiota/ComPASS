@@ -5,7 +5,8 @@
 
 This repository contains the end-to-end implementation, architectural extensions, experimental validation, and evaluation suite for the **ComPASS** architecture across two cycle-level simulators:
 1. **Samsung PIMSimulator**: Cycle-level PIM architecture modeling multi-bank `PIM-ACT` simultaneous activation, 35-optype ISA encoding (Table 1), PREA-aware scheduling (§5.1), $352\text{ ns}$ mode-switch overhead elimination, and Architecture-Aware Optimization (AAO) timing sensitivity calibration (`aao_sensitivity.py`).
-2. **Ramulator**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with periodic PIM micro-request streams (`pim_duty_cycle = 0.83`) over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default = `8 GiB` + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS` and `Batch (PAR-BS)` over a `64`-entry shared queue (`<= 50%` PIM cap), strict turn `ST-BLC` / `AT-BLC` (fixed `0.90T`, `d = 8`, `lambda = 0.01`), and `E-BLC`, with corrected address mapping (`addr_map_fix`, `64 B` split bursts), deterministic 4 KB random page translation (`srand(0)`), uniform ComPASS §4.1/§5.1 `PIM-ACT` + channel-wide `Command::PREA` enforcement (mode-switch `PREA` isolated from row-boundary and refresh `PREA`), system-level and per-channel per-job QoS tracking (`Jobs_Meeting_QoS_Pct`, `Ch_Jobs_Meeting_QoS_Pct`, `pim_job_log`, `pim_only = 709,928` ticks vs. dynamic `2.15× PIM-Only = 1,526,345`-tick SLA at `2.40 GHz` / `3:4`), tighter-target QoS sweeps (`1.75×`, `1.50×`, `1.25×`), and unified `0.3125 ns` clock accounting.
+2. **Ramulator**: Cycle-accurate memory simulator configured with 16 out-of-order CPU cores running **SPEC CPU2006** and **SPEC CPU2026** workloads co-executing with periodic PIM micro-request streams (`pim_duty_cycle = 0.83`) over 4-channel / 2-rank **LPDDR5-6400** DRAM (`LPDDR5_8Gb_x16` default = `8 GiB` + Micron/Rayson `LPDDR5_12Gb_x16`), featuring `FR-FCFS` and `Batch (PAR-BS)` over a `64`-entry shared queue (`<= 50%` PIM cap), strict turn `ST-BLC` / `AT-BLC` (fixed `0.90T`, `d = 8`, `lambda = 0.01`), and **E-BLC (`warm_off_gb02`, `P <= 256`)**, with multi-seed (`--random-seed {0,1,2}`) 4 KB random page translation, corrected address mapping (`addr_map_fix`, `64 B` split bursts), uniform ComPASS §4.1/§5.1 `PIM-ACT` + `Command::PREA` accounting, auto `6M`-instruction loose-target (`>= 2.0x`) windows (`2M` on `1.25x–1.75x`) ensuring `>= 10` PIM jobs, and unified `0.3125 ns` WCK clock accounting (`PIM-Only = 709,928` ticks at `2.40 GHz` / `3:4`).
+3. **Overleaf Paper Package (`overleaf_pkg/` & `eblc_overleaf_project.zip`)**: Compilable IEEEtran manuscript presenting E-BLC's 4 orthogonal mechanisms (`Rank-Scoped BLP` with `protect_actq_banks`, `PREA`-Lookahead, fixed-point `Q0.16`/`Q4.12` slack-aware QoS with elastic `P ∈ {64,128,256}`, and decoupled adaptive lending) at **`376 bits/ch` (`188 B` across 4 channels)** incremental RTL state, evaluated across 3 random seeds in `ramulator/results/aggregated_3seed_gb02/`.
 
 
 ---
@@ -84,7 +85,8 @@ This repository contains the end-to-end implementation, architectural extensions
 - **PIM-RD/PIM-WR Types & Realistic Queueing**:
   - **FR-FCFS & Batch**: Host and PIM requests share `readq` (`64` entries, with `<= 50%` / `<= 32` PIM occupancy cap).
   - **ST-BLC, AT-BLC & E-BLC**: PIM requests route to dedicated 2-entry `pim_q`, with mode-switch `PREA` (`ModePRA`), PIM row-boundary `PREA` (`RowPRA`), and refresh `PREA` (`RefPRA`) tracked separately per channel.
-- **ComPASS Baseline Protocol (§4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all policies (`pim_scope = channel`), deterministic `translation = Random` (`srand(0)`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation (`PIM_Start = 567,749` SPEC2006 / `172,341` SPEC2026), and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,526,345` ticks = `0.4770 ms` vs. `709,928`-tick `PIM-Only` at `2.40 GHz` / `3:4` under JESD209-5C timings).
+- **ComPASS Baseline Protocol (§4.1/§5.1, §5.4)**: Enforces uniform channel-wide `PIM-ACT` (`+4`-tick `tRCD` decode penalty + row-boundary `Command::PREA`) across all baseline policies (`pim_scope = channel`), deterministic `translation = Random` (`--random-seed {0,1,2}`, `0` address overflows), `Core::receive` `coreid` isolation, ComPASS Table 2 symmetric `32 B` turn quotas (`N = 64 ∈ [16, 128]`, `P = 64`, `blc_step = 8`, `blc_lambda = 0.01`, fixed `0.90T`), periodic PIM release (`pim_duty_cycle = 0.83`), forced host-only `FR-FCFS` warmup isolation, and dynamic `pim_target_time = 2.15 × PIM-Only` (`1,526,345` ticks = `0.4770 ms` vs. `709,928`-tick `PIM-Only` at `2.40 GHz` / `3:4` under JESD209-5C timings).
+- **E-BLC Architecture (`376 bits/ch`, `188 B` across 4 channels, zero FPUs)**: Integrates (1) rank-scoped non-`PREA` BLP with `protect_actq_banks` (`0 Useless_ACTs` across all 180 sweep runs), (2) `O(1)` `PREA`-Lookahead (`t_RAS` open-row host read drain + bounded Mode-`PREA` veto), (3) fixed-point `Q0.16`/`Q4.12` slack-aware QoS (`gb02`: `0.02/0.05/0.06/0.08`, cold-start `warm=off`, elastic row-aligned `P ∈ {64,128,256}`), and (4) decoupled adaptive row-hit lending (`{0,32,64}` cap, 2-epoch cooldown) with `0` extra DRAM-die or pin state beyond ComPASS (see [docs/eblc_hardware_cost_and_overhead.md](docs/eblc_hardware_cost_and_overhead.md)).
 - **Baseline Summary (see [docs/baseline_reproduction.md](docs/baseline_reproduction.md))**:
   - Deadlines are evaluated against the **fixed periodic arrival schedule** (`s0 + j * period`, counting expired unfinished tail jobs `*` as misses). Under **SPEC CPU2006 (`2.15x`, `2.40 GHz / 3:4`)**, `FR-FCFS (50%)` (`39.65%` slowdown, `1.355x` worst, `0.0%` QoS), `Batch (50%)` (`50.31%`, `1.250x`, `0.0%` QoS), and `ST-BLC` (`38.31%` lowest raw slowdown, `1.173x` worst, `0.0%` QoS) all miss every completed PIM job, whereas **`AT-BLC`** is the only baseline policy meeting **`100.0%` QoS** (`0.900x` steady, `0.910x` worst) at `40.93%` slowdown (`11,381.0` PREAs/job).
   - Under **SPEC CPU2026 (`2.15x`, `2.40 GHz / 3:4`, 2-mix avg)**, `FR-FCFS` (`16.08%` slowdown, `1.048x` worst, `75.0%` QoS, missing `mix0:sched[3,4]; mix1:sched[2]`), `Batch` (`19.93%`, `1.062x` worst, `83.3%` QoS, missing `mix0:sched[3,4]`), and `ST-BLC` (`13.58%` slowdown, `1.095x` worst, `30.0%` QoS, missing `mix0:sched[1,2,3,4,5]; mix1:sched[1,2]`) fail worst-job QoS; **`AT-BLC`** delivers the lowest slowdown (**`12.87%`** vs `13.58%` `ST-BLC`) with **`100.0%` QoS** (`0.906x` steady / `0.916x` worst, `0` misses). Tighter-target QoS sweeps (`1.75x`, `1.50x`, `1.25x`) are in `ramulator/results/spec2026/qos_target_sweep/`. (`E-BLC` hooks in `Controller.h` default all flags `off`, match `AT-BLC` bit-for-bit via `--eblc-parity-check`, and are gated behind `--include-eblc`.)
@@ -156,7 +158,24 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 | **ST-BLC (`N=64, P=64`)** | `39.2032` | `13.58%` | `0.8136x` (`0.7792x`) | `18.73` (**`15.32`**) | `0.251` | `16.71` (`24.73ns`) | `58,902` (`11,669.2`) | `1,610,092` (`1.055x`) | `1.095x` (`30.0%`) | `990,334` |
 | **AT-BLC (Adaptive)** | **`39.5019`** | **`12.87%`** | **`0.8197x`** (**`0.7847x`**) | **`18.82`** (`11.94`) | **`0.238`** | `19.44` (**`24.69ns`**) | **`56,650`** (**`11,397.6`**) | **`1,382,226`** (**`0.906x`**) | **`0.916x`** (**`100.0%`**) | **`986,333`** |
 
-*(Note: Unified `E-BLC` hooks in `Controller.h` keep all `eblc_*` flags `off` by default and can be enabled separately via `--include-eblc` or `--baseline-dir`. `E-BLC` rank BLP (`ramulator/results/eblc/eblc_blp/blp_verification_report.md`), iso-JEDEC cross-mode `*_off` / BLP ablations (`ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/README.md`), decoupled-`base_N` / tight-deadline `1.25x` QoS validation (`ramulator/results/eblc/decoupled_and_tight_qos/README.md`, `docs/eblc_lending_design_and_results.md`), and the final unified `gb04` `100.00%` QoS matrix (`ramulator/results/eblc/unified_gb04_qos/unified_gb04_report.md`) are verified against the current JESD209-5C baselines. Legacy pre-JESD209-5C `700,102`-tick folders (`archive_pre_jedec_coupled_lending/`, `qos_study/`, `prea_lookahead_study/`) were removed from `main` and archived under Git tag `archive-pre-jedec-studies`.)*
+*(Note: Historical single-seed `2M` baseline tables above are preserved from [docs/baseline_reproduction.md](docs/baseline_reproduction.md). Below are the current 3-seed JESD209-5C `E-BLC` headline results (`2M` on `1.25x–1.75x`, `6M` on `2.15x–3.00x` so every cell executes `>= 10` PIM jobs), aggregated across seeds `{0, 1, 2}` in [`ramulator/results/aggregated_3seed_gb02/headline_3seed_summary.md`](ramulator/results/aggregated_3seed_gb02/headline_3seed_summary.md). Legacy pre-JESD209-5C `700,102`-tick folders were archived under Git tag `archive-pre-jedec-studies`.)*
+
+#### (D) 3-Seed Headline E-BLC Evaluation (`warm=off`, `gb02`, `P <= 256`, `mean ± std`)
+
+| Suite | Target | Seeds (`n`) | AT-BLC IPC | E-BLC IPC | `ΔIPC%` | `WstCore (AT → EB)` | `Job QoS% (AT → EB)` | `Ch QoS% (EB)` | `Mode PREA` Cut |
+|---|---:|:---:|---:|---:|---:|:---:|:---:|:---:|---:|
+| **`SPEC2006`** | `1.25x` (`2M`) | `3` | `5.2973 ± 0.0432` | `5.2296 ± 0.0231` | `-1.28 ± 0.45%` | `80.5% → 74.2%` | `0.0% → 98.7 ± 2.2%` | `99.7 ± 0.6%` | `-76.2 ± 0.2%` |
+| **`SPEC2006`** | `1.50x` (`2M`) | `3` | `6.9850 ± 0.0271` | `7.0176 ± 0.0578` | `+0.47 ± 0.66%` | `67.8% → 68.1%` | `100.0% → 100.0%` | `100.0%` | `-42.6 ± 0.1%` |
+| **`SPEC2006`** | `1.75x` (`2M`) | `3` | `8.0331 ± 0.0575` | **`8.6519 ± 0.0168`** | **`+7.71 ± 0.74%`** | `61.6% → 58.2%` | `100.0% → 100.0%` | `100.0%` | `-37.2 ± 0.5%` |
+| **`SPEC2006`** | `2.15x` (`6M`) | `3` | `11.0877 ± 0.0012` | **`12.3152 ± 0.0191`** | **`+11.07 ± 0.16%`** | `55.7% → 45.7%` | `100.0% → 100.0%` | `100.0%` | `-38.1 ± 0.4%` |
+| **`SPEC2006`** | `3.00x` (`6M`) | `3` | `12.9878 ± 0.0342` | **`13.7724 ± 0.0400`** | **`+6.04 ± 0.15%`** | `45.3% → 36.1%` | `100.0% → 100.0%` | `100.0%` | `-40.9 ± 0.3%` |
+| **`SPEC2026`** | `1.25x` (`2M`) | `3` | `34.9450 ± 0.0510` | `31.0864 ± 0.1029` | `-11.04 ± 0.31%` | `83.7% → 76.0%` | `0.0% → 98.0 ± 1.7%` | `99.5 ± 0.4%` | `-76.3 ± 0.2%` |
+| **`SPEC2026`** | `1.50x` (`2M`) | `3` | `35.8601 ± 0.0427` | **`37.4040 ± 0.1458`** | **`+4.31 ± 0.53%`** | `69.9% → 69.5%` | `93.9 ± 2.6% → 100.0%` | `100.0%` | `-35.9 ± 0.4%` |
+| **`SPEC2026`** | `1.75x` (`2M`) | `3` | `38.1657 ± 0.0427` | **`39.9268 ± 0.0123`** | **`+4.61 ± 0.15%`** | `63.4% → 60.5%` | `100.0% → 100.0%` | `100.0%` | `-37.9 ± 0.8%` |
+| **`SPEC2026`** | `2.15x` (`6M`) | `3` | `40.1634 ± 0.0308` | **`41.1509 ± 0.0288`** | **`+2.46 ± 0.14%`** | `52.3% → 47.9%` | `100.0% → 100.0%` | `100.0%` | `-38.0 ± 0.2%` |
+| **`SPEC2026`** | `3.00x` (`6M`) | `3` | `41.9093 ± 0.0226` | **`42.7621 ± 0.0406`** | **`+2.03 ± 0.13%`** | `39.0% → 34.7%` | `100.0% → 100.0%` | `100.0%` | `-39.1 ± 0.2%` |
+
+*(Arithmetic-mean host IPC gain across the 8 moderate-to-loose regimes `1.50x–3.00x`: **`+4.84%`** over AT-BLC, with `100.0%` Job & Channel QoS on all `24/24` cells and `0 Useless_ACTs` across all 180 sweep runs; global worst-case `Wrst/T <= 0.9948x` across `1.50x–3.00x` and `<= 1.0042x` at `1.25x`.)*
 
 #### (C) Target-Multiplier QoS Sweep (`SPEC CPU2006` & `SPEC CPU2026`, `2.40 GHz / 3:4`, `PIM-Only = 709,928` ticks)
 
@@ -179,7 +198,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 ### Parameter Sweeps (Figure 10–11, $N \times P$, $d \times \lambda$, & Target Tightness)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,526,345`-tick target on both `SPEC CPU2006` and `SPEC CPU2026`; `parameter_sweep.py` uses `build_trace_mixes` and `create_config` from `evaluate_policies.py`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
 - **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`9.5241` IPC, `Stdy/Tgt = 0.9001x`, `Max/Tgt = 0.9096x` in `spec2006/target2.15/`).
-- **Results Layout:** `ramulator/results/spec2006/{target3.0,target2.15,target1.75,target1.5,target1.25,parameter_sweep,sensitivity_3.2ghz,sharedq_100pct,grid_dl,intensity_low,intensity_medium,intensity_high}/`, `ramulator/results/spec2026/{target3.0,target2.15,target1.75,target1.5,target1.25,qos_target_sweep,parameter_sweep}/`, `ramulator/results/eblc/unified_gb04_qos/` (final `5ce5602` `100.00%` QoS matrix across `1.25x–3.00x` × 4 lending modes + hardware cost), `ramulator/results/eblc/canonical_709928_5b85ec80/` (`709,928` canonical `gb00` summary), `ramulator/results/eblc/eblc_blp/` (JESD209-5C rank BLP & decoupled-`base_N` BLP+lending verification), `ramulator/results/eblc/jedec_blp_and_coupled_lending_ablation/` (JESD209-5C 200-run cross-mode `*_off` / BLP & superseded coupled-lending ablation), and `ramulator/results/eblc/decoupled_and_tight_qos/` (JESD209-5C 74-run decoupled-`base_N` matrix & `1.25x` cold/warm QoS study). Legacy pre-JESD209-5C `700,102`-tick folders (`archive_pre_jedec_coupled_lending/`, `qos_study/`, `prea_lookahead_study/`) are archived under Git tag `archive-pre-jedec-studies`.
+- **Results Layout:** Nested by random page-mapping seed under `ramulator/results/seed{0,1,2}/` (see [`ramulator/results/RESULTS_INDEX.md`](ramulator/results/RESULTS_INDEX.md) and `seed0/seed0_inventory.csv`), plus cross-seed aggregations in `ramulator/results/aggregated_3seed_gb02/` (headline `warm=off, gb02, P<=256` summary, Wilcoxon tests, and figures) and `ramulator/results/aggregated_3seed/` (`warm_start` / guard-band sweeps). Legacy pre-JESD209-5C `700,102`-tick folders (`archive_pre_jedec_coupled_lending/`, `qos_study/`, `prea_lookahead_study/`) are archived under Git tag `archive-pre-jedec-studies`.
 
 ---
 
@@ -225,21 +244,27 @@ cd ramulator
 # 1. Compile Ramulator
 make -j$(nproc)
 
-# 2. Run 5-policy baseline evaluation suite (+ optional --include-eblc) and generate CSVs (outputs to results/spec2006/target2.15/)
+# 2. Run 5-policy baseline evaluation suite (outputs auto-route to results/seed0/spec2006/target2.15/)
 python3 evaluate_policies.py
 
-# Optional: relaxed QoS target (3.0x), host-intensity mixes, parity check, E-BLC run, or stats reparse
-python3 evaluate_policies.py --target-multiplier 3.0
-python3 evaluate_policies.py --mix low   # or medium | high
+# Optional: run specific target multipliers, seeds {0,1,2}, host-intensity mixes, or parity check
+python3 evaluate_policies.py --target-multiplier 3.0 --random-seed 1
+python3 evaluate_policies.py --mix low --random-seed 0
 python3 evaluate_policies.py --eblc-parity-check
-python3 evaluate_policies.py --include-eblc --eblc-lending on --eblc-decouple-base-n on --baseline-dir results/spec2006/target2.15 --out-dir results/eblc/decoupled_and_tight_qos/decoupled_lending/spec2006/2.15/base_ch_s32
-python3 evaluate_policies.py --include-eblc --eblc-qos on --eblc-blp on --eblc-lending on --eblc-adaptive-lending on --eblc-decouple-base-n on --eblc-prea-look on --pim-scope eblc_rank --baseline-dir results/spec2006/target2.15 --out-dir results/eblc/decoupled_and_tight_qos/decoupled_lending/spec2006/2.15/full_adapt
-python3 evaluate_policies.py --target-multiplier 1.25 --include-eblc --eblc-lending off --eblc-blp on --eblc-qos on --eblc-prea-look on --eblc-qos-max-p-mult 4 --pim-scope eblc_rank --baseline-dir results/spec2006/target1.25 --out-dir results/eblc/decoupled_and_tight_qos/tight_qos_1.25x/spec2006/full_cold_p256
-python3 evaluate_policies.py --reparse --out-dir results/spec2006/target2.15
+
+# Headline E-BLC (warm_off_gb02, P <= 256) example using existing seed baseline
+python3 evaluate_policies.py --target-multiplier 2.15 --random-seed 0 --include-eblc \
+  --eblc-blp on --eblc-qos on --eblc-prea-look on --eblc-lending on --eblc-adaptive-lending on \
+  --eblc-decouple-base-n on --eblc-qos-max-p-mult 4 --eblc-qos-thresh-low 0.02 \
+  --eblc-qos-thresh-recover 0.05 --eblc-qos-thresh-high-exit 0.06 --eblc-qos-thresh-high 0.08 \
+  --pim-scope eblc_rank --baseline-dir results/seed0/spec2006/target2.15
+
+# Aggregate all 3 seeds and generate paper figures/tables
+python3 aggregate_3seed.py --warm-start-mode off --gb gb02 --out-dir results/aggregated_3seed_gb02
 
 # 3. Generate publication-quality comparison charts (PNG and PDF)
-python3 plot_results.py
-python3 generate_separate_plots.py
+python3 plot_results.py results/seed0/spec2006/target2.15
+python3 generate_separate_plots.py results/seed0/spec2006/target2.15
 
 # 4. Run 1D & 2D N x P parameter sweeps and d x lambda grid
 python3 parameter_sweep.py
@@ -261,9 +286,9 @@ python3 evaluate_policies.py --suite spec2026 --target-multiplier 1.5
 python3 evaluate_policies.py --suite spec2026 --target-multiplier 1.25
 
 # Generate separated plots and tighter-target QoS sweep charts
-python3 plot_results.py results/spec2026/target2.15
-python3 generate_separate_plots.py results/spec2026/target2.15 --label SPEC2026-26Bench
-python3 plot_qos_target_sweep.py
+python3 plot_results.py results/seed0/spec2026/target2.15
+python3 generate_separate_plots.py results/seed0/spec2026/target2.15 --label SPEC2026-26Bench
+python3 plot_qos_target_sweep.py --base-dir results/seed0/spec2026
 
 # Optional: run 2D (N x P) parameter sweep on SPEC2026
 python3 parameter_sweep.py --suite spec2026
@@ -278,15 +303,18 @@ python3 parameter_sweep.py --suite spec2026
 ComPASS/
 ├── docs/                                   # Technical documentation, baselines & calibration reports
 │   ├── baseline_reproduction.md            # Verified baselines, command & per-channel tables, mismatch causes
+│   ├── eblc_hardware_cost_and_overhead.md  # Compact RTL (376 b/ch, 188 B) vs. literal C++ & 36,931-epoch replay
 │   ├── eblc_lending_design_and_results.md  # E-BLC lending architecture, bug fixes, parity & sweep results
-│   ├── eblc_qos_control_design_and_results.md # E-BLC QoS/slack control, calibration & cross-regime results
+│   ├── eblc_qos_control_design_and_results.md # E-BLC QoS/slack control, calibration & 3-seed headline results
 │   ├── eblc_prea_lookahead_design_and_results.md # E-BLC Config F PREA lookahead design, cost & ablations
 │   ├── lpddr5_and_simulation_specs.md      # Unified LPDDR5-6400 (8Gb/12Gb), clock-domain & queue specifications
 │   ├── aao_calibration_and_sensitivity.md  # Standard vs assumed AAO timings & sensitivity analysis
 │   ├── deviations.md                       # HBM2-PIM & LPDDR5-PIM protocol deviations, PREA-aware & scope analysis
 │   ├── modeling_design_decisions.md        # Consolidated Ramulator & ComPASS modeling design decisions
 │   ├── modelling_bug_fixes_and_reasons.md  # Simulator & scheduler correction log
-│   └── prior_work_eblc_comparison.md       # E-BLC vs prior-work scheduler comparison
+│   └── prior_work_eblc_comparison.md       # E-BLC vs prior-work scheduler comparison (incl. COSM, Dash, PIM-Cloud)
+├── overleaf_pkg/                           # LaTeX source & publication figures for E-BLC paper (`main.tex`, `references.bib`)
+├── eblc_overleaf_project.zip               # Upload-ready Overleaf ZIP bundle of `overleaf_pkg/`
 ├── experiment/                             # Single-command experiment & trace-classification harness
 │   ├── README.md                           # Experiment harness usage guide
 │   ├── run_experiment.py                   # Parameterized Ramulator runner, QoS & CSV logger
@@ -319,32 +347,20 @@ ComPASS/
     ├── trace_generator/src/
     │   ├── gettrace.cpp                    # Pin 3.30 L3-filtered trace generator (-skip_insts / -max_lines)
     │   └── spec2026_tracegen.sh            # Parallel SPEC CPU2026 batch trace generator
-    ├── evaluate_policies.py                # 5-policy baseline evaluator (--include-eblc, --baseline-dir, --eblc-parity-check, --reparse)
+    ├── aggregate_3seed.py                  # Cross-seed (0,1,2) aggregator, Wilcoxon/Holm tests & paper figure/table builder
+    ├── evaluate_policies.py                # 5-policy + E-BLC evaluator (--random-seed, --include-eblc, --baseline-dir, --eblc-parity-check)
     ├── generate_separate_plots.py          # Separated baseline & contribution 4-panel plot generator
     ├── parameter_sweep.py                  # 1D & 2D (N x P) and d x lambda grid sweep script (--suite spec2006 | spec2026)
     ├── plot_qos_target_sweep.py            # Tighter-target QoS sweep chart generator (2.15x -> 1.25x)
     ├── plot_results.py                     # High-resolution chart plotting script (PDF & PNG)
-    └── results/                            # Categorized outputs by benchmark suite & QoS target
-        └── eblc/
-            ├── unified_gb04_qos/           # Final 5ce5602 100.00% QoS matrix (1.25x-3.00x x 4 lending modes + hardware cost)
-            ├── canonical_709928_5b85ec80/  # JESD209-5C canonical gb00 102-run summary
-            ├── eblc_blp/                   # JESD209-5C E-BLC rank BLP, protect_actq ablation, parity & BLP+lending report
-            ├── jedec_blp_and_coupled_lending_ablation/ # JESD209-5C *_off & BLP references; coupled lending rows superseded (README.md)
-            └── decoupled_and_tight_qos/    # JESD209-5C 74-run decoupled base_N matrix & 1.25x cold/warm QoS study (README.md)
-            # (Legacy 700,102-tick folders archived under Git tag `archive-pre-jedec-studies`)
-        ├── spec2006/
-        │   ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2006 (2.15x) summary, CSVs, stats & plots
-        │   ├── target3.0/                  # Primary 2.4 GHz (3:4) SPEC2006 (3.0x) summary, CSVs, stats & plots
-        │   ├── parameter_sweep/            # Primary 2.4 GHz (3:4) 1D & 2D (N x P) sweep stats, CSVs & heatmaps
-        │   ├── sensitivity_3.2ghz/         # Secondary 3.2 GHz (1:1) sensitivity & 1:1 regression + 50% vs 100%
-        │   ├── sharedq_100pct/             # 50% vs 100% shared readq occupancy comparison @ 2.4 GHz
-        │   ├── grid_dl/                    # AT-BLC d x lambda sensitivity grid CSV @ 2.4 GHz
-        │   └── intensity_{low,medium,high}/# Host-intensity tier mixes @ 2.4 GHz
-        └── spec2026/
-            ├── target2.15/                 # Primary 2.4 GHz (3:4) SPEC2026 (2.15x) summary, multi-mix CSVs, stats & plots
-            ├── target1.75/                 # Tighter-target 1.75x (47.4% eff. duty) CSVs, pim_jobs_ch*.csv & stats
-            ├── target1.5/                  # Tighter-target 1.50x (55.3% eff. duty) CSVs, pim_jobs_ch*.csv & stats
-            ├── target1.25/                 # Tighter-target 1.25x (66.4% eff. duty, N_min floor) CSVs & stats
-            ├── qos_target_sweep/           # Cross-target QoS & iso-QoS summary CSV and PDF/PNG plots
-            └── parameter_sweep/            # SPEC2026 1D & 2D (N x P) sweep stats, CSVs & heatmaps
+    └── results/                            # Categorized outputs nested by random seed & cross-seed aggregations
+        ├── RESULTS_INDEX.md                # Full directory inventory across seed0, seed1, seed2
+        ├── aggregated_3seed_gb02/          # Final 3-seed warm=off, gb02 headline summary, Wilcoxon CSV & paper figures
+        ├── aggregated_3seed/               # Guard-band (gb00/02/04) and warm-start Pareto aggregations
+        ├── seed0/                          # Seed 0 baselines, E-BLC ablations, tight ceilings & intensity/3.2GHz controls
+        │   ├── eblc/                       # decoupled_and_tight_qos, unified_gb04_qos, eblc_blp, tight_125x_baselines, sensitivity
+        │   ├── spec2006/                   # target{1.25,1.5,1.75} (2M), target{2.15,3.0} (6M), sweeps, intensity_*, sensitivity_3.2ghz
+        │   └── spec2026/                   # target{1.25,1.5,1.75} (2M), target{2.15,3.0} (6M), qos_target_sweep, parameter_sweep
+        ├── seed1/                          # Seed 1 baselines & E-BLC evaluation sweeps
+        └── seed2/                          # Seed 2 baselines & E-BLC evaluation sweeps
 ```

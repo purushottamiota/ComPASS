@@ -43,7 +43,8 @@ All queue depths, timing bounds, and controller parameters below come directly f
    - Service rates use **unsigned `Q0.16`** (`16b`, step $2^{-16} \approx 1.53 \times 10^{-5}$, range `[0, 0.999985]`). Across all `347,853` deduplicated QoS epochs, `qos_rate` lies strictly in `[0.025641, 0.084776]` req/WCK.
    - Slack ratios use **signed `Q4.12` with saturation clamping** (`16b`, step $2^{-12} \approx 2.44 \times 10^{-4}$, clamp range `[-8.0, +7.9998]` = `[-32768, +32767]`). Saturation prevents wrap-around on extreme low-rate transient epochs (e.g., if `d_issued = 1` in Epoch 1 over `epoch_dt = 12,480`, `rate_q = 5`, `pred_rem ≈ 859M`, giving raw `slack/T ≈ -968`, which cleanly saturates to `-8.0` / `at_risk`). Observed `qos_slack_ratio` across `347,853` deduplicated epochs lies in `[-1.057270, +0.544995]`, while threshold granularity is `0.005–0.03` (`20×–120×` coarser than 1 LSB).
 5. **Programmable CSRs vs. hardwired constants:**
-   - Default thresholds (`0.00, 0.03, 0.04, 0.06`), `qos_ema_alpha = 0.25`, caps, and lookahead knobs can be hardwired (`0b` per-channel). If exposed as software-programmable CSRs shared across all `4` channels, they require **`119 bits` (`14.9 B`)**: `4 × 16b` QoS thresholds (`64b`) + `8b` `ema_alpha` + `15b` lending/`P`-cap/warm-start (`5b max_turn_lend + 7b max_epoch_lend + 2b max_p_mult + 1b warm_start`) + `26b` PREA-lookahead knobs (`10b max_age + 8b min_dwell + 4b cool_win + 4b max_pim_veto`) + `6b` mode enables (`blp, qos, lending, adapt, decouple, prea_look`).
+   - Headline `warm_off_gb02` thresholds (`0.02, 0.05, 0.06, 0.08`, i.e., `82, 205, 246, 328` in `Q4.12`), `qos_ema_alpha = 0.25`, caps, `warm_start = off`, and lookahead knobs can be hardwired (`0b` per-channel). If exposed as software-programmable CSRs shared across all `4` channels, they require **`118 bits` (`14.8 B`)**: `4 × 16b` QoS thresholds (`64b`) + `8b` `ema_alpha` + `14b` lending/`P`-cap (`5b max_turn_lend + 7b max_epoch_lend + 2b max_p_mult`) + `26b` PREA-lookahead knobs (`10b max_age + 8b min_dwell + 4b cool_win + 4b max_pim_veto`) + `6b` mode enables (`blp, qos, lending, adapt, decouple, prea_look`) (`+1b` `warm_start` if warm-start toggling is exposed).
+   - Under `warm_off_gb02` (`eblc_qos_warm_start = off`), `prev_job_boost_mult` (`2b`, read only under `eblc_qos_warm_start && prev_job_p_boosted` at [Controller.h L1958, L2075](../ramulator/src/Controller.h#L1958-L2075)) is unused and omitted (**`0b`**), while `cur_job_p_boosted` + `prev_job_p_boosted` (`2b`) remain active (`L2338`: `min_epochs = prev_job_p_boosted ? 2 : 3`). (Enabling runtime `warm_on` adds those `+2b/ch` = `378 b/ch` / `189 B`.)
 
 ---
 
@@ -62,8 +63,8 @@ Assumptions: `R = 2` ranks/channel, `B = 16` banks/rank (`8Gb_x16`: `32,768` row
 | | `qos_smoothed_rate` (`L411`) | Unsigned `Q0.16` | **`16`** | `16` |
 | | `last_qos_slack_ratio` (`L415`) | Signed `Q4.12` (clamped `[-8.0, +7.9998]`) | **`16`** | `16` |
 | | `qos_epoch_cnt` (`L413`) | `8b` saturating epoch counter (covers `3.18M` WCK; only `>= 1,2,3` tested) | **`8`** | `8` |
-| | FSM / boost flags (`L412,416–422,460`) | `rate_valid`(1) + `tier`(2) + `at_risk`(1) + `p_boost_act`(1) + `p_mult`(2) + `cur_bst`(1) + `prev_bst`(1) + `prev_mult`(2) + `turn_P_limit`(2, `{64,128,256}`) | **`13`** | `13` |
-| *Subtotal (QoS + `P`)* | | | **94 (11.8 B)** | **94 (11.8 B)** |
+| | FSM / boost flags (`L412,416–421,460`) | `rate_valid`(1) + `tier`(2) + `at_risk`(1) + `p_boost_act`(1) + `p_mult`(2) + `cur_bst`(1) + `prev_bst`(1) + `turn_P_limit`(2, `{64,128,256}`); `prev_job_boost_mult`(2b) omitted under `warm_off` (`+2b` if `warm_on`) | **`11`** | `13` |
+| *Subtotal (QoS + `P`)* | | | **92 (11.5 B)** | **94 (11.8 B)** |
 | **3. Decoupled Lending** | `eblc_elastic_quota` (`L451`) | `0..16` (`eblc_max_turn_lend = 16`, steps of `2`; `4b` if stored as `0..8` lines) | **`5`** | `5` |
 | | `turn_lent_consumed` (`L458`) | `0..16` (`4b` if stored in line units) | **`5`** | `5` |
 | | `turn_base_N` (`L459`) | `16..128` ($\lceil \log_2 129 \rceil = 8$) | **`8`** | `8` |
@@ -79,11 +80,11 @@ Assumptions: `R = 2` ranks/channel, `B = 16` banks/rank (`8Gb_x16`: `32,768` row
 | | Veto / defer state (`L400–402`) | `veto_bursts` (`4b`, `0..15`) + `defer_active` (`1b`) + `defer_age_timer` (`10b`, `0..1023`) | **`15`** | `15` |
 | | Redundant bank map (`L406–407`) | `prea_host_bank_cnt[2][16]` (`32 × 8b = 256b`) + `bank_bmp[2]` (`2 × 16b = 32b`); replaced in RTL by `prea_host_rd_rank_cnt[rk] > 0` | **`0`** | `288` |
 | *Subtotal (PREA-Look)* | | | **71 (8.9 B)** | **359 (44.9 B)** |
-| **TOTAL (1 Channel)** | **Incremental over `AT-BLC`** | | **378 bits (47.25 B)** | **730 bits (91.25 B)** |
-| **TOTAL (4 Channels)** | **Full LPDDR5-6400 Controller** | `4 × per-channel state` | **1,512 bits (189 B)** | **2,920 bits (365 B)** |
+| **TOTAL (1 Channel)** | **Incremental over `AT-BLC`** *(headline `warm_off_gb02`)* | | **376 bits (47.0 B)** | **730 bits (91.25 B)** |
+| **TOTAL (4 Channels)** | **Full LPDDR5-6400 Controller** | `4 × per-channel state` | **1,504 bits (188 B)** | **2,920 bits (365 B)** |
 
-- **12Gb_x16 variant (`49,152` rows):** `rank_active_pim_row` expands from `16b` to `17b` per rank (`+17b` BLP delta), totaling `379b` / ch (`1,516b` = `189.5 B` across 4 channels).
-- **Contextualization vs. baseline controller queues:** Each channel already maintains `64 readq + 64 writeq + 32 actq + 2 pim_q = 162` entries; at `>= 50` bits/entry just for physical row/bank/rank/column/valid/type/batch fields (excluding data buffers and `4 KB` ComPASS `PIMRequestGenerator::data_buffer`), queue storage alone exceeds `8,100 bits` (`> 1 KB`/ch) + `32,768 bits` (`4 KB`/ch) PIM buffer = `> 40 Kb`/ch. **`378 bits/channel` represents `< 5%` of queue metadata alone and `< 1%` of combined queue + ComPASS buffer state.**
+- **12Gb_x16 variant (`49,152` rows):** `rank_active_pim_row` expands from `16b` to `17b` per rank (`+17b` BLP delta), totaling `377b` / ch (`1,508b` = `188.5 B` across 4 channels).
+- **Contextualization vs. baseline controller queues:** Each channel already maintains `64 readq + 64 writeq + 32 actq + 2 pim_q = 162` entries; at `>= 50` bits/entry just for physical row/bank/rank/column/valid/type/batch fields (excluding data buffers and `4 KB` ComPASS `PIMRequestGenerator::data_buffer`), queue storage alone exceeds `8,100 bits` (`> 1 KB`/ch) + `32,768 bits` (`4 KB`/ch) PIM buffer = `> 40 Kb`/ch. **`376 bits/channel` represents `< 5%` of queue metadata alone and `< 1%` of combined queue + ComPASS buffer state.**
 
 ---
 
@@ -125,8 +126,8 @@ A key architectural property of `E-BLC` is isolating DRAM command arbitration fr
 | E-BLC Component | Key Incremental State (per Channel) | Compact RTL (bits / B) | Literal C++ (bits / B) | Logic & Timing Path |
 |---|---|---:|---:|---|
 | **Rank-Scoped BLP** | `rank_in_pim_mode` (`+1b`), `rank_active_pim_row` (`+16b`), `is_blp_bypass` tag (`98b` `readq+actq+pim_q` / `162b` incl. `writeq`) | **115 b** (14.4 B) | 179 b (22.4 B) | 2-bit rank-mask XOR/AND + `1b` tag mux (per-cycle) |
-| **Slack QoS + `P`-Boost** | `job_sched_elapsed` (`24b`), `prev_epoch_pim_issued` (`17b`), `qos_smoothed_rate` (`16b` Q0.16), `last_qos_slack_ratio` (`16b` Q4.12), `qos_epoch_cnt` (`8b`), FSM/boost (`13b`) | **94 b** (11.8 B) | 94 b (11.8 B) | Shift-add EMA (`α=0.25`), thresholds, `1` shared `35b` iterative divider (`~2.2%` duty cycle / `3.9 µs`) |
+| **Slack QoS + `P`-Boost** | `job_sched_elapsed` (`24b`), `prev_epoch_pim_issued` (`17b`), `qos_smoothed_rate` (`16b` Q0.16), `last_qos_slack_ratio` (`16b` Q4.12), `qos_epoch_cnt` (`8b`), FSM/boost (`11b` under `warm_off`; `13b` w/ `warm_on`) | **92 b** (11.5 B) | 94 b (11.8 B) | Shift-add EMA (`α=0.25`), thresholds, `1` shared `35b` iterative divider (`~2.2%` duty cycle / `3.9 µs`) |
 | **Decoupled Lending** | `elastic_quota` (`5b`), `lent_consumed` (`5b`), `turn_base_N` (`8b`), `epoch_lent_bursts` (`7b`), adapt/cooldown (`4b`), `job/epoch_lent_ticks` (`22b+14b`), decoupled EMA/slack (`33b`) | **98 b** (12.3 B) | 98 b (12.3 B) | Small `5b–8b` adders/comparators (turn-end & per-`tREFI`) |
 | **PREA-Lookahead** | `rd`/`wr`/`actq` rank counters (`40b`), `2×8b` `nRAS=136` countdown timers (`16b`), veto/defer FSM & age (`15b`); literal adds redundant `bank_cnt[2][16]` + `bank_bmp[2]` (`+288b`) | **71 b** (8.9 B) | 359 b (44.9 B) | Up/down counters, zero-check NORs, `8b` compare (per-cycle) |
-| **Total (1 Channel)** | **Incremental storage over AT-BLC** | **378 bits (47.25 B)** | **730 bits (91.25 B)** | **Zero FPUs; `0` DRAM-chip bits/pins** |
-| **Total (4 Channels)** | **Full LPDDR5-6400 Controller** *(excl. `119b / ~15 B` optional shared CSRs)* | **1,512 bits (189 B)** | **2,920 bits (365 B)** | `< 5%` of host request-queue metadata alone (`> 8 Kb`/ch) |
+| **Total (1 Channel)** | **Incremental storage over AT-BLC** *(headline `warm_off_gb02`)* | **376 bits (47.0 B)** | **730 bits (91.25 B)** | **Zero FPUs; `0` DRAM-chip bits/pins** |
+| **Total (4 Channels)** | **Full LPDDR5-6400 Controller** *(excl. `118b / 14.8 B` optional shared CSRs)* | **1,504 bits (188 B)** | **2,920 bits (365 B)** | `< 5%` of host request-queue metadata alone (`> 8 Kb`/ch) |

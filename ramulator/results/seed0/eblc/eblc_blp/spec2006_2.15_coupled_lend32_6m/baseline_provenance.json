@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T10:40:12.465971",
+  "git_commit": "5605b259",
+  "pim_scope": "channel",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2006/target2.15",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/eblc_blp/spec2006_2.15_coupled_lend32_6m"
+}
