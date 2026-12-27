@@ -198,7 +198,7 @@ Evaluated across **all 26 SPEC CPU2026 rate (`*_r`) benchmarks** (`intrate` + `f
 ### Parameter Sweeps (Figure 10–11, $N \times P$, $d \times \lambda$, & Target Tightness)
 - **1D & 2D $N \times P$ Sweep (`2.40 GHz`):** Swept $N, P \in \{16, 32, 64, 96, 128\}$ across `ST-BLC` and `AT-BLC` (50 configurations against the `1,526,345`-tick target on both `SPEC CPU2006` and `SPEC CPU2026`; `parameter_sweep.py` uses `build_trace_mixes` and `create_config` from `evaluate_policies.py`), recording per-configuration `Mean_Host_Turn_Bursts` and `Mean_PIM_Turn_Reqs`.
 - **$d \times \lambda$ Sensitivity Grid (`spec2006/grid_dl/`):** Swept $d \in \{4, 8, 16\} \times \lambda \in \{0.001, 0.01, 0.05\}$ on `AT-BLC`, confirming $d = 8, \lambda = 0.01$ (`9.5241` IPC, `Stdy/Tgt = 0.9001x`, `Max/Tgt = 0.9096x` in `spec2006/target2.15/`).
-- **Results Layout:** Nested by random page-mapping seed under `ramulator/results/seed{0,1,2}/` (see [`ramulator/results/RESULTS_INDEX.md`](ramulator/results/RESULTS_INDEX.md) and `seed0/seed0_inventory.csv`), plus cross-seed aggregations in `ramulator/results/aggregated_3seed_gb02/` (headline `warm=off, gb02, P<=256` summary, Wilcoxon tests, and figures) and `ramulator/results/aggregated_3seed/` (`warm_start` / guard-band sweeps). Legacy pre-JESD209-5C `700,102`-tick folders (`archive_pre_jedec_coupled_lending/`, `qos_study/`, `prea_lookahead_study/`) are archived under Git tag `archive-pre-jedec-studies`.
+- **Results Layout:** Nested by random page-mapping seed under `ramulator/results/seed{0,1,2}/` (see [`ramulator/results/RESULTS_INDEX.md`](ramulator/results/RESULTS_INDEX.md) and `seed0/seed0_inventory.csv`), plus cross-seed aggregations in `ramulator/results/aggregated_3seed_gb02_nolend/` (headline `warm=off, gb02, 3-mechanism no-lending, P<=256` summary, guard-band matrix, Wilcoxon tests, and figures), `ramulator/results/aggregated_3seed_gb02/` (`4-mechanism lending-on` comparison), and `ramulator/results/aggregated_3seed/` (`warm_start` / guard-band sweeps). Legacy pre-JESD209-5C `700,102`-tick folders (`archive_pre_jedec_coupled_lending/`, `qos_study/`, `prea_lookahead_study/`) are archived under Git tag `archive-pre-jedec-studies`.
 
 ---
 
@@ -252,15 +252,15 @@ python3 evaluate_policies.py --target-multiplier 3.0 --random-seed 1
 python3 evaluate_policies.py --mix low --random-seed 0
 python3 evaluate_policies.py --eblc-parity-check
 
-# Headline E-BLC (warm_off_gb02, P <= 256) example using existing seed baseline
+# Headline E-BLC (3-mechanism Branch A: warm_off_gb02_nolend, P <= 256) using existing seed baseline
 python3 evaluate_policies.py --target-multiplier 2.15 --random-seed 0 --include-eblc \
-  --eblc-blp on --eblc-qos on --eblc-prea-look on --eblc-lending on --eblc-adaptive-lending on \
-  --eblc-decouple-base-n on --eblc-qos-max-p-mult 4 --eblc-qos-thresh-low 0.02 \
+  --eblc-blp on --eblc-qos on --eblc-prea-look on --eblc-lending off --eblc-adaptive-lending off \
+  --eblc-decouple-base-n off --eblc-qos-warm-start off --eblc-qos-max-p-mult 4 --eblc-qos-thresh-low 0.02 \
   --eblc-qos-thresh-recover 0.05 --eblc-qos-thresh-high-exit 0.06 --eblc-qos-thresh-high 0.08 \
   --pim-scope eblc_rank --baseline-dir results/seed0/spec2006/target2.15
 
 # Aggregate all 3 seeds and generate paper figures/tables
-python3 aggregate_3seed.py --warm-start-mode off --gb gb02 --out-dir results/aggregated_3seed_gb02
+python3 aggregate_3seed.py --warm off --gb gb02 --nolend --out-dir results/aggregated_3seed_gb02_nolend
 
 # 3. Generate publication-quality comparison charts (PNG and PDF)
 python3 plot_results.py results/seed0/spec2006/target2.15
@@ -303,7 +303,7 @@ python3 parameter_sweep.py --suite spec2026
 ComPASS/
 ├── docs/                                   # Technical documentation, baselines & calibration reports
 │   ├── baseline_reproduction.md            # Verified baselines, command & per-channel tables, mismatch causes
-│   ├── eblc_hardware_cost_and_overhead.md  # Compact RTL (376 b/ch, 188 B) vs. literal C++ & 36,931-epoch replay
+│   ├── eblc_hardware_cost_and_overhead.md  # Compact RTL (278 b/ch, 139 B) vs. literal C++ & 36,931-epoch replay
 │   ├── eblc_lending_design_and_results.md  # E-BLC lending architecture, bug fixes, parity & sweep results
 │   ├── eblc_qos_control_design_and_results.md # E-BLC QoS/slack control, calibration & 3-seed headline results
 │   ├── eblc_prea_lookahead_design_and_results.md # E-BLC Config F PREA lookahead design, cost & ablations

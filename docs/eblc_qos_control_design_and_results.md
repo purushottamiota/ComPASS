@@ -168,7 +168,7 @@ Unified `gb04` evaluation (`PIM-Only = 709,928`, zero stale data, `AT-BLC (rank)
   - `SPEC2006 3.00x`: `gb04_off` **`13.8007` IPC (`+6.55%`)** / `gb04_adp` `13.7604` (`+6.23%`) vs. `AT-BLC(rank)` `12.9529` (`16/16` cores improved, `Holm p_adj = 1.83e-4`).
   - `SPEC2026 2.15x`: `gb04_adp` **`41.1121` IPC (`+1.63%`)** / `gb04_off` `40.9726` (`+1.29%`) vs. `AT-BLC(rank)` `40.4525` (`23/26` & `25/26` benchmarks improved, `Holm p_adj <= 2.98e-6`).
   - `SPEC2026 3.00x`: `gb04_off` **`42.7459` IPC (`+1.19%`)** / `gb04_adp` `42.7329` (`+1.16%`) vs. `AT-BLC(rank)` `42.2428` (`23/26` & `24/26` improved, `Holm p_adj <= 4.77e-6`).
-- **Hardware Cost:** Under our final cold-start headline profile (`warm_off_gb02`, `eblc_qos_warm_start = off`), incremental E-BLC storage is **`376 bits/ch` (`47.0 B/ch`, `188 B` across 4 channels)** in compact RTL (`730 bits/ch` literal C++ layout; enabling runtime `warm_on` adds `+2b/ch` = `378 b/ch` / `189 B`); see [`docs/eblc_hardware_cost_and_overhead.md`](./eblc_hardware_cost_and_overhead.md).
+- **Hardware Cost (4-Mech Intermediate Profile):** Under the 4-mechanism lending-enabled `warm_off_gb02` profile (`eblc_qos_warm_start = off`), incremental E-BLC storage was `376 bits/ch` (`188 B` across 4 channels; `+2b/ch` = `189 B` under `warm_on`). Omitting lending in §3.10 reduces this to **`278 bits/ch` (`139 B` across 4 channels)**; see [`docs/eblc_hardware_cost_and_overhead.md`](./eblc_hardware_cost_and_overhead.md).
 
 ### 3.7 `6M`-Instruction Loose-Target (`2.15x`, `3.0x`) `eblc_qos` Update (`gb00` Profile)
 

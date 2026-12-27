@@ -65,26 +65,12 @@ Assumptions: `R = 2` ranks/channel, `B = 16` banks/rank (`8Gb_x16`: `32,768` row
 | | `qos_epoch_cnt` (`L413`) | `8b` saturating epoch counter (covers `3.18M` WCK; only `>= 1,2,3` tested) | **`8`** | `8` |
 | | FSM / boost flags (`L412,416–421,460`) | `rate_valid`(1) + `tier`(2) + `at_risk`(1) + `p_boost_act`(1) + `p_mult`(2) + `cur_bst`(1) + `prev_bst`(1) + `turn_P_limit`(2, `{64,128,256}`); `prev_job_boost_mult`(2b) omitted under `warm_off` (`+2b` if `warm_on`) | **`11`** | `13` |
 | *Subtotal (QoS + `P`)* | | | **92 (11.5 B)** | **94 (11.8 B)** |
-| **3. Decoupled Lending** | `eblc_elastic_quota` (`L451`) | `0..16` (`eblc_max_turn_lend = 16`, steps of `2`; `4b` if stored as `0..8` lines) | **`5`** | `5` |
-| | `turn_lent_consumed` (`L458`) | `0..16` (`4b` if stored in line units) | **`5`** | `5` |
-| | `turn_base_N` (`L459`) | `16..128` ($\lceil \log_2 129 \rceil = 8$) | **`8`** | `8` |
-| | `epoch_lent_bursts` (`L457`) | `0..64` ($\lceil \log_2 65 \rceil = 7$) | **`7`** | `7` |
-| | `adaptive_epoch_lend` + `lend_cooldown` (`L454–455`) | `2b` encoded `{0, 32, 64}` + `2b` cooldown `{0, 1, 2}` | **`4`** | `4` |
-| | `job_lent_ticks` (`L368`) | `22b` covers up to `4.19M` WCK across `3.0×` job | **`22`** | `22` |
-| | `epoch_lent_ticks` (`L369`) | `14b` covers `0..12,480` (`nREFI`) | **`14`** | `14` |
-| | Decoupled EMA/trend (`L428–430`) | `base_qos_smoothed_rate` (`16b Q0.16`) + `valid` (`1b`) + `prev_base_slack_ratio` (`16b signed Q4.12`) | **`33`** | `33` |
-| *Subtotal (Lending)* | | | **98 (12.3 B)** | **98 (12.3 B)** |
-| **4. PREA Lookahead** | `prea_host_{rd,wr}_rank_cnt[2]` (`L403–404`) | `2 × 7b` (`readq = 64`) + `2 × 7b` (`writeq = 64`) | **`28`** | `28` |
-| | `prea_host_actq_cnt[2]` (`L405`) | `2 × 6b` (`actq = 32` cap; physically `<= 16`/rank fits `5b` = `10b`) | **`12`** | `12` |
-| | `prea_rank_last_host_act_clk[2]` (`L409`) | `2 × 8b` saturating down-counters for `nRAS = 136` WCK | **`16`** | `16` |
-| | Veto / defer state (`L400–402`) | `veto_bursts` (`4b`, `0..15`) + `defer_active` (`1b`) + `defer_age_timer` (`10b`, `0..1023`) | **`15`** | `15` |
-| | Redundant bank map (`L406–407`) | `prea_host_bank_cnt[2][16]` (`32 × 8b = 256b`) + `bank_bmp[2]` (`2 × 16b = 32b`); replaced in RTL by `prea_host_rd_rank_cnt[rk] > 0` | **`0`** | `288` |
-| *Subtotal (PREA-Look)* | | | **71 (8.9 B)** | **359 (44.9 B)** |
-| **TOTAL (1 Channel)** | **Incremental over `AT-BLC`** *(headline `warm_off_gb02`)* | | **376 bits (47.0 B)** | **730 bits (91.25 B)** |
-| **TOTAL (4 Channels)** | **Full LPDDR5-6400 Controller** | `4 × per-channel state` | **1,504 bits (188 B)** | **2,920 bits (365 B)** |
+| *Optional (Unused in Branch A):* `3. Decoupled Lending` | `eblc_elastic_quota`, `turn_lent_consumed`, `turn_base_N`, `epoch_lent_bursts`, `adaptive_epoch_lend` + cooldown, `job/epoch_lent_ticks`, decoupled EMA/trend (`L368–369, 428–430, 451–459`) | *`+98`* (*`+12.3 B`*) | *`+98`* (*`+12.3 B`*) |
+| **TOTAL (1 Channel)** | **Headline 3-Mech Branch A (`warm_off_gb02`, lending disabled)** | **278 bits (34.75 B)** | **632 bits (79.0 B)** |
+| **TOTAL (4 Channels)** | **Full LPDDR5-6400 Controller** *(adding optional lending = 376 b/ch, 188 B)* | **1,112 bits (139 B)** | **2,528 bits (316 B)** |
 
-- **12Gb_x16 variant (`49,152` rows):** `rank_active_pim_row` expands from `16b` to `17b` per rank (`+17b` BLP delta), totaling `377b` / ch (`1,508b` = `188.5 B` across 4 channels).
-- **Contextualization vs. baseline controller queues:** Each channel already maintains `64 readq + 64 writeq + 32 actq + 2 pim_q = 162` entries; at `>= 50` bits/entry just for physical row/bank/rank/column/valid/type/batch fields (excluding data buffers and `4 KB` ComPASS `PIMRequestGenerator::data_buffer`), queue storage alone exceeds `8,100 bits` (`> 1 KB`/ch) + `32,768 bits` (`4 KB`/ch) PIM buffer = `> 40 Kb`/ch. **`376 bits/channel` represents `< 5%` of queue metadata alone and `< 1%` of combined queue + ComPASS buffer state.**
+- **12Gb_x16 variant (`49,152` rows):** `rank_active_pim_row` expands from `16b` to `17b` per rank (`+17b` BLP delta vs. `16b` on 8Gb), totaling `279b` / ch (`1,116b` = `139.5 B` across 4 channels; or `377b` / `188.5 B` if optional lending is included).
+- **Contextualization vs. baseline controller queues:** Each channel already maintains `64 readq + 64 writeq + 32 actq + 2 pim_q = 162` entries; at `>= 50` bits/entry just for physical row/bank/rank/column/valid/type/batch fields (excluding data buffers and `4 KB` ComPASS `PIMRequestGenerator::data_buffer`), queue storage alone exceeds `8,100 bits` (`> 1 KB`/ch) + `32,768 bits` (`4 KB`/ch) PIM buffer = `> 40 Kb`/ch. **`278 bits/channel` represents `< 3.5%` of queue metadata alone and `< 0.7%` of combined queue + ComPASS buffer state.**
 
 ---
 
@@ -115,7 +101,7 @@ A key architectural property of `E-BLC` is isolating DRAM command arbitration fr
 |---|---|---|---|
 | **(a) Per-Cycle CA Arbitration Path** | Every CA clock (`800 MHz` CK / `1.25 ns` in LPDDR5; modeled at `3.2 GHz` WCK in Ramulator v1.0) | `2`-bit `rank_in_pim_mode` XOR/AND gates, `qos_at_risk` `1b` mux (`N_limit` vs `N_min`), per-rank `rd`/`wr`/`actq` zero-check NORs, `nRAS` `8b` countdown decrement + compare (`<= nRAS - nRTP`), `is_blp_bypass` `1b` tag mux, queue scan (`readq`/`pim_q` shared with baseline `FR-FCFS`) | **Zero wide multipliers/dividers;** adds only `O(1)` 1–2 gate levels alongside existing `AT-BLC` `find_best_req()` / `is_ready()` checks |
 | **(b) Turn-Boundary Logic** | Every `N`/`P` turn switch (~`50–300` WCK) | Small `5b–8b` adders/comparators (`eblc_elastic_quota <= 16`, `epoch_lent_bursts <= cap`, `P` boost `2b` shift mux `{1×, 2×, 4×}`) | Off CA selection critical path (sets next-turn register state) |
-| **(c) Per-`tREFI` Control Loop** | Once per `12,480` WCK (`3.90 µs`) | Shift-add EMA (`α = 0.25`), `1` shared `35b` unsigned restoring divider + sign bit (`Q0.16` / `Q4.12`), `8b` `N_limit` clamp/step adder, threshold comparators | **Completely off critical path** (`~270–280` cycles = `~2.2%` divider duty cycle once per `3.9 µs`); **zero FPUs** |
+| **(c) Per-`tREFI` Control Loop** | Once per `12,480` WCK (`3.90 µs`) | Shift-add EMA (`α = 0.25`), `1` shared `35b` unsigned restoring divider + sign bit (`Q0.16` / `Q4.12`), `8b` `N_limit` clamp/step adder, threshold comparators | **Completely off critical path** (`~140` WCK = `~1.1%` divider duty cycle once per `3.9 µs`; `~275` WCK / `~2.2%` if optional lending enabled); **zero FPUs** |
 
 ---
 
