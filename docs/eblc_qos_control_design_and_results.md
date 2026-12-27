@@ -199,3 +199,22 @@ Sweeping `warm_off_gb02` with lending disabled (`--eblc-lending off --eblc-adapt
 - **8-Regime Feasible Mean (`1.50x–3.00x`, `24/24` cells at `100.0%` QoS, global max `Wrst/T <= 0.9939x`):** **`+4.94%`** arithmetic-mean IPC over `AT-BLC (0.90T)` (vs. `+4.84%` with lending on; `+4.07%` over `AT-BLC (0.98T)`, `+3.57%` across the 5 iso-QoS regimes), peaking at **`+11.35 ± 0.51%`** (`12.3465` IPC) on `6M SPEC CPU2006 2.15x` and **`+6.60 ± 0.16%`** (`13.8453` IPC) on `6M SPEC CPU2006 3.00x`.
 - **1.25x Tight SLA:** Identical `98.7 ± 2.2%` (`SPEC2006`) and `98.0 ± 1.7%` (`SPEC2026`), `Wrst/T <= 1.0042x`.
 - **Hardware State Savings (`-26.1%`):** Drops `98 b/ch`, reducing incremental controller state from `376 b/ch` (`188 B`) to **`278 b/ch` (`139 B` across 4 channels)**, zero FPUs.
+
+### 3.11 Complete Guard-Band (`gb00`/`gb02`/`gb04`) & Seed 0 Ablation/Sensitivity Parity
+
+Aggregated in [`ramulator/results/aggregated_3seed_gb02_nolend/guardband_lending_on_vs_off_complete.csv`](../ramulator/results/aggregated_3seed_gb02_nolend/guardband_lending_on_vs_off_complete.csv) across all 3 seeds (`{0, 1, 2}`):
+
+| Guard Band | Warm Start | Mode | `S06 1.25x` QoS (`Wrst max`) | `S26 1.25x` QoS (`Wrst max`) | Feas `24` QoS (`Wrst max`) | Feas `ΔIPC` vs `0.90T` | Feas `ΔIPC` vs `0.98T` |
+|---|---|---|---|---|---|---|---|
+| `gb00` | `off` | `4-Mech (lend=on)` | `97.43 ± 2.22%` (`1.0045x`) | `91.92 ± 3.50%` (`1.0052x`) | `23/24` (`1.0011x`) | `+5.79%` | `+4.91%` |
+| `gb00` | `off` | **`3-Mech (lend=off)`** | `97.43 ± 2.22%` (`1.0045x`) | `91.92 ± 3.50%` (`1.0052x`) | `23/24` (`1.0011x`) | **`+5.87%`** | **`+4.99%`** |
+| `gb00` | `on` | `4-Mech (lend=on)` | `92.31 ± 0.00%` (`1.0035x`) | `86.07 ± 5.96%` (`1.0051x`) | `22/24` (`1.0009x`) | `+5.92%` | `+5.04%` |
+| `gb02` | `off` | `4-Mech (lend=on)` | `98.72 ± 2.22%` (`1.0024x`) | `97.98 ± 1.75%` (`1.0042x`) | `24/24` (`0.9948x`) | `+4.84%` | `+3.96%` |
+| **`gb02`** | **`off`** | **`3-Mech (lend=off, Hdl)`** | `98.72 ± 2.22%` (`1.0024x`) | `97.98 ± 1.75%` (`1.0042x`) | **`24/24` (`0.9939x`)** | **`+4.94%`** | **`+4.07%`** |
+| `gb02` | `on` | `4-Mech (lend=on)` | `96.15 ± 3.85%` (`1.0057x`) | `97.98 ± 1.75%` (`1.0053x`) | `24/24` (`0.9951x`) | `+5.03%` | `+4.15%` |
+| `gb04` | `off` | `4-Mech (lend=on)` | `100.00 ± 0.00%` (`0.9972x`) | `98.99 ± 1.75%` (`1.0060x`) | `24/24` (`0.9936x`) | `+4.48%` | `+3.61%` |
+| `gb04` | `off` | **`3-Mech (lend=off)`** | `100.00 ± 0.00%` (`0.9972x`) | `98.99 ± 1.75%` (`1.0060x`) | **`24/24` (`0.9935x`)** | **`+4.60%`** | **`+3.73%`** |
+| `gb04` | `on` | `4-Mech (lend=on)` | `98.72 ± 2.22%` (`1.0023x`) | `100.00 ± 0.00%` (`0.9977x`) | `24/24` (`0.9944x`) | `+4.77%` | `+3.90%` |
+
+- **Seed 0 `PREA-Lookahead` ablation (`ramulator/results/seed0/eblc/ablation_noprea/`):** Under `gb02` + `lending=off`, `BLP+QoS (prea_look=off)` hits `100.0%` QoS on `SPEC2006` (`1.25x–3.00x`) and `SPEC2026` (`1.50x–3.00x`), while `+PREA-Look` adds `+0.31%` (`12.3555 -> 12.3938`) at `6M SPEC2006 2.15x` and `+0.43%` (`13.8135 -> 13.8727`, cutting `Mode_PREAs` `96,610 -> 94,829`) at `6M SPEC2006 3.00x` (`+0.37%` at `SPEC2026 1.25x`).
+- **Seed 0 `3-Mech` intensity & `3.2 GHz` parity (`ramulator/results/seed0/eblc/intensity_and_clock_sensitivity/*_gb02_nolend/`):** vs. `AT-BLC (rank)` at `100.0%` QoS: `+3.82%` (Low 8M), `+13.78%` (Med 2M), `+17.11%` (High 2M), and `+11.93%` (`3.2 GHz` `1:1`).

@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T14:12:13.721405",
+  "git_commit": "7887c2e8",
+  "pim_scope": "eblc_rank",
+  "random_seed": 0,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2006/target3.0",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/ablation_noprea/spec2006/target3.0"
+}

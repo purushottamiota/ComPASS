@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T14:08:39.902006",
+  "git_commit": "7887c2e8",
+  "pim_scope": "eblc_rank",
+  "random_seed": 0,
+  "expected_limit_insts": 2000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/spec2006/intensity_medium",
+  "out_dir": "/mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/seed0/eblc/intensity_and_clock_sensitivity/intensity_medium_gb02_nolend"
+}
