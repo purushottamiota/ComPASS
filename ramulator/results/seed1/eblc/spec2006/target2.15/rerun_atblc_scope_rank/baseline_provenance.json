@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T05:20:15.628303",
+  "git_commit": "f18e2c29",
+  "pim_scope": "rank",
+  "random_seed": 1,
+  "expected_limit_insts": 6000000,
+  "rerun_keys": [
+    "atblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/seed1/spec2006/target2.15",
+  "out_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/seed1/eblc/spec2006/target2.15/rerun_atblc_scope_rank"
+}

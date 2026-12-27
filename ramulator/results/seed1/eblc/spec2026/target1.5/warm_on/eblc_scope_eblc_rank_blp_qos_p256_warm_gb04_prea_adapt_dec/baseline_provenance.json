@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-27T05:53:13.241663",
+  "git_commit": "f18e2c29",
+  "pim_scope": "eblc_rank",
+  "random_seed": 1,
+  "expected_limit_insts": 2000000,
+  "rerun_keys": [
+    "eblc"
+  ],
+  "baseline_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/seed1/spec2026/target1.5",
+  "out_dir": "/mnt/c/Users/Ruchi/OneDrive/Desktop/CS5290-Paper/ComPASS/ramulator/results/seed1/eblc/spec2026/target1.5/warm_on/eblc_scope_eblc_rank_blp_qos_p256_warm_gb04_prea_adapt_dec"
+}
