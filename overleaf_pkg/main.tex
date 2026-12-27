@@ -181,21 +181,38 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
 \centering
 \resizebox{\columnwidth}{!}{%
 \begin{tikzpicture}[>=Stealth,
-    seg/.style={draw=black!70, line width=0.4pt, font=\scriptsize, anchor=west, minimum height=5.2mm, inner sep=1pt, align=center}]
-  \node[anchor=east, font=\scriptsize\bfseries] at (0, 0.95) {AT-BLC:};
-  \node[seg, fill=orange!30, minimum width=1.9cm] at (0.1, 0.95) {R0: PIM};
-  \node[seg, fill=red!20,    minimum width=1.45cm] at (2.0, 0.95) {$t_{\text{RAS}}$ wait};
-  \node[seg, fill=gray!30,   minimum width=1.35cm] at (3.45, 0.95) {Ch \texttt{PREA}};
-  \node[seg, fill=blue!20,   minimum width=2.2cm] at (4.8, 0.95) {R0/R1: Host};
+    seg/.style={draw=black!70, line width=0.4pt, font=\scriptsize, anchor=west, minimum height=5.8mm, inner sep=1pt, align=center}]
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.05, 1.38) {AT-BLC};
+  \node[anchor=east, font=\tiny] at (-0.02, 1.70) {R0:};
+  \node[seg, fill=blue!18,   minimum width=1.55cm] at (0.00, 1.70) {Host};
+  \node[seg, fill=red!20,    minimum width=1.65cm] at (1.55, 1.70) {$t_{\text{RAS}}$ wait};
+  \node[seg, fill=gray!30,   minimum width=1.35cm] at (3.20, 1.70) {Ch \texttt{PREA}};
+  \node[seg, fill=orange!30, minimum width=2.35cm] at (4.55, 1.70) {R0: PIM};
 
-  \node[anchor=east, font=\scriptsize\bfseries] at (0, 0.25) {E-BLC:};
-  \node[seg, fill=orange!30, minimum width=1.9cm] at (0.1, 0.25) {R0: PIM};
-  \node[seg, fill=green!25,  minimum width=1.85cm] at (2.0, 0.25) {$t_{\text{RAS}}$ RD Drain};
-  \node[seg, fill=gray!30,   minimum width=1.25cm] at (3.85, 0.25) {R0 \texttt{PREA}};
-  \node[seg, fill=blue!20,   minimum width=1.9cm] at (5.1, 0.25) {R1: BLP + Host};
+  \node[anchor=east, font=\tiny] at (-0.02, 1.05) {R1:};
+  \node[seg, fill=blue!18,   minimum width=1.55cm] at (0.00, 1.05) {Host};
+  \node[seg, fill=red!12,    minimum width=1.65cm] at (1.55, 1.05) {Stalled};
+  \node[seg, fill=gray!30,   minimum width=1.35cm] at (3.20, 1.05) {\texttt{PREA}\\(wipe)};
+  \node[seg, fill=red!12,    minimum width=2.35cm] at (4.55, 1.05) {Stalled (mode lock)};
+
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.05, -0.02) {E-BLC};
+  \node[anchor=east, font=\tiny] at (-0.02, 0.30) {R0:};
+  \node[seg, fill=blue!18,   minimum width=1.55cm] at (0.00, 0.30) {Host};
+  \node[seg, fill=green!25,  minimum width=1.65cm] at (1.55, 0.30) {$t_{\text{RAS}}$\\RD Drain};
+  \node[seg, fill=gray!30,   minimum width=1.35cm] at (3.20, 0.30) {R0 \texttt{PREA}};
+  \node[seg, fill=orange!30, minimum width=2.35cm] at (4.55, 0.30) {R0: PIM};
+
+  \node[anchor=east, font=\tiny] at (-0.02, -0.35) {R1:};
+  \node[seg, fill=blue!18,   minimum width=1.55cm] at (0.00, -0.35) {Host};
+  \node[seg, fill=blue!22,   minimum width=1.65cm] at (1.55, -0.35) {Host / BLP};
+  \node[seg, fill=cyan!18,   minimum width=1.35cm] at (3.20, -0.35) {Open Row};
+  \node[seg, fill=teal!22,   minimum width=2.35cm] at (4.55, -0.35) {Host BLP Bypass};
+
+  \draw[dashed, black!55, line width=0.45pt] (3.20, -0.72) -- (3.20, 2.08);
+  \node[font=\tiny, anchor=south] at (3.20, 2.06) {Aligned \texttt{PREA} (no slip)};
 \end{tikzpicture}%
 }
-\caption{Cycle-level contrast: E-BLC overlaps sibling-rank host bursts and $t_{\text{RAS}}$-drain reads during mode-switch windows.}
+\caption{Cycle-level per-rank contrast during a Host$\to$PIM transition on R0: \texttt{PREA}-Lookahead drains open-row host reads on R0 inside its mandatory $t_{\text{RAS}}$ wait without delaying \texttt{R0 PREA}, while rank-scoped BLP keeps R1 open and serving host bursts during R0's PIM phase.}
 \label{fig:timeline}
 \end{figure}
 
@@ -280,7 +297,7 @@ Across all $8$ moderate-to-loose regimes ($1.50\times$--$3.00\times$, Fig.~\ref{
 \end{figure}
 
 \subsection{Component Ablation and Scope Isolation}
-Fig.~\ref{fig:ablation} presents the cumulative 6-step ablation on Seed 0 (\texttt{SPEC CPU2006} $1.75\times$ at 2M and $2.15\times$ at 6M). Merely switching \texttt{AT-BLC} from channel scope to rank scope slightly lowers IPC ($8.10 \to 8.02$ at $1.75\times$; $11.09 \to 11.03$ at $2.15\times$) due to cross-rank \texttt{actq} hazards, whereas adding \texttt{protect\_actq\_banks} eliminates all \texttt{Useless\_ACTs} ($22{,}020 \to 0$ at $1.75\times$; $59{,}680 \to 0$ at $2.15\times$). Enabling rank-scoped \texttt{+BLP} delivers the primary host IPC jump ($8.01 \to 8.68$ at $1.75\times$; $11.12 \to 12.07$ at $2.15\times$). Layering \texttt{+PREA-Look} yields $8.72$ IPC at $1.75\times$ while holding $2.15\times$ at $12.03$ under fixed $0.90T$ pacing; composing \texttt{E-BLC (+QoS)} unlocks slack-aware $N_{\text{limit}}$ scaling at $2.15\times$ ($12.03 \to 12.39$ IPC) and slashes \texttt{PIM\_Row\_PREAs} by $87.4\%$ ($2{,}630 \to 332$, or $-94.3\%$ vs.\ \texttt{AT-BLC rank} at $5{,}813$) while locking $100.0\%$ QoS across all $1.50\times$--$3.00\times$ targets ($8.69$ IPC at $1.75\times$; $12.39$ at $2.15\times$, vs.\ $8.68$ and $12.36$ without \texttt{PREA}-Lookahead, which adds $+0.31\%$ / $+0.43\%$ at 6M SPEC CPU2006 $2.15\times$ / $3.00\times$). Enabling optional adaptive row-hit lending on top shifts 3-seed feasible host IPC by $-0.09\%$ ($1.75\times$: $-0.36\%$; $2.15\times$: $-0.25\%$; $3.00\times$: $-0.53\%$ on SPEC CPU2006) at $+98\text{ b/ch}$ state cost, so E-BLC omits lending entirely. Separately at tighter $1.50\times$ (2M), enabling \texttt{+BLP} without \texttt{QoS} collapses PIM QoS to $0.0\%$ ($7.84$ IPC), confirming that \texttt{QoS} is essential to restore $100.0\%$ QoS ($6.96$ IPC on Seed 0; $7.01$ 3-seed mean) while preserving cross-rank gains.
+Fig.~\ref{fig:ablation} presents the cumulative 6-step ablation on Seed 0 (\texttt{SPEC CPU2006} $1.75\times$ at 2M and $2.15\times$ at 6M). Merely switching \texttt{AT-BLC} from channel scope to rank scope slightly lowers IPC ($8.10 \to 8.02$ at $1.75\times$; $11.09 \to 11.03$ at $2.15\times$) due to cross-rank \texttt{actq} hazards, whereas adding \texttt{protect\_actq\_banks} eliminates all \texttt{Useless\_ACTs} ($22{,}020 \to 0$ at $1.75\times$; $59{,}680 \to 0$ at $2.15\times$). Enabling rank-scoped \texttt{+BLP} delivers the primary host IPC jump ($8.01 \to 8.68$ at $1.75\times$; $11.12 \to 12.07$ at $2.15\times$). Layering \texttt{+PREA-Look} under fixed $0.90T$ pacing masks its gain ($8.72$ IPC at $1.75\times$; $12.03$ at $2.15\times$); composing \texttt{E-BLC (+QoS)} unlocks slack-aware $N_{\text{limit}}$ scaling at $2.15\times$ ($12.03 \to 12.39$ IPC) and slashes \texttt{PIM\_Row\_PREAs} by $87.4\%$ ($2{,}630 \to 332$, or $-94.3\%$ vs.\ \texttt{AT-BLC rank} at $5{,}813$) while locking $100.0\%$ QoS across all $1.50\times$--$3.00\times$ targets. Directly isolating \texttt{BLP+QoS} $\to$ \texttt{Full (no-lending)} confirms that once paired with slack-aware \texttt{QoS}, \texttt{PREA}-Lookahead overlaps $15{,}169$ / $5{,}577$ $t_{\text{RAS}}$ host reads and trims \texttt{PIM\_Row\_PREAs} by $13.8\%$ ($385 \to 332$) and $35.3\%$ ($153 \to 99$) on 6M SPEC CPU2006 $2.15\times$ / $3.00\times$ ($+0.31\%$ / $+0.43\%$ IPC; $12.39$ vs.\ $12.36$ at $2.15\times$) with zero QoS regressions via \texttt{qos\_at\_risk} veto gating (and remains within $\pm 0.3\%$ IPC on SPEC CPU2026). Enabling optional adaptive row-hit lending on top shifts 3-seed feasible host IPC by $-0.09\%$ ($1.75\times$: $-0.36\%$; $2.15\times$: $-0.25\%$; $3.00\times$: $-0.53\%$ on SPEC CPU2006) at $+98\text{ b/ch}$ state cost, so E-BLC omits lending entirely. Separately at tighter $1.50\times$ (2M), enabling \texttt{+BLP} without \texttt{QoS} collapses PIM QoS to $0.0\%$ ($7.84$ IPC), confirming that \texttt{QoS} is essential to restore $100.0\%$ QoS ($6.96$ IPC on Seed 0; $7.01$ 3-seed mean) while preserving cross-rank gains.
 
 \begin{figure}[t]
 \centering
