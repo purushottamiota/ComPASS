@@ -58,7 +58,7 @@ Prior JEDEC-compatible co-execution controllers, notably ComPASS~\cite{compass20
 
 We design \textbf{E-BLC} (Elastic Bank-Level Concurrent scheduling), a host-only memory controller that addresses all three bottlenecks while requiring zero DRAM-die, pin, or command-ISA changes beyond ComPASS~\cite{compass2025}. Our contributions are:
 \begin{itemize}
-    \item \textbf{Quantitative stall decomposition (\S\ref{sec:motivation}):} Using a fixed periodic PIM release model on JESD209-5C~\cite{jedec2023lpddr5} LPDDR5-6400, we decompose AT-BLC's extra DRAM cycles into 7 mutually exclusive stall categories and show via rank-scope controls that per-rank mode tracking alone is insufficient.
+    \item \textbf{Quantitative stall decomposition (\S\ref{sec:motivation}):} Using a fixed periodic PIM release model on JESD209-5C~\cite{jedec2023lpddr5} LPDDR5-6400, we decompose AT-BLC's extra DRAM cycles into 6 baseline DRAM stall categories and show via rank-scope controls that per-rank mode tracking alone is insufficient.
     \item \textbf{Unified E-BLC architecture (\S\ref{sec:design}):} We integrate rank-scoped non-\texttt{PREA} BLP, bounded \texttt{PREA}-lookahead, and fixed-point Q0.16/Q4.12 slack-aware QoS with elastic $P \in \{64, 128, 256\}$ into a single configuration across all $1.25\times$--$3.00\times$ targets.
     \item \textbf{Auditable hardware cost (\S\ref{sec:hwcost}):} E-BLC adds $278\text{ bits/channel}$ ($139\text{ B}$ across 4 channels) of incremental controller state, zero floating-point units, and zero extra DRAM-die or pin state.
     \item \textbf{Multi-seed cross-suite evaluation (\S\ref{sec:eval}):} Across 3 random page-mapping seeds on SPEC CPU2006 and SPEC CPU2026, E-BLC achieves $100.0\%$ QoS on all $24/24$ regime-seed cells in $1.50\times$--$3.00\times$, $+4.94\%$ arithmetic-mean host IPC across those 8 regimes over AT-BLC (up to $+11.35\%$ at 6M SPEC CPU2006 $2.15\times$) and $+4.07\%$ over AT-BLC at $0.98T$ (up to $+10.36\%$), $35.9\%$--$76.3\%$ fewer \texttt{Mode\_PREA}s, and $98.0\%$--$98.7\%$ cold-start QoS at $1.25\times$.
@@ -72,22 +72,27 @@ Modern mobile LPDDR5-6400 channels follow JESD209-5C~\cite{jedec2023lpddr5}, org
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[font=\scriptsize, node distance=4mm,
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize, >=Stealth,
     box/.style={draw, rounded corners=2pt, minimum height=7mm, align=center, fill=gray!10},
     pim/.style={draw, rounded corners=2pt, minimum height=7mm, align=center, fill=orange!20},
     host/.style={draw, rounded corners=2pt, minimum height=7mm, align=center, fill=blue!15}]
   % Channel-wide AT-BLC
-  \node[font=\scriptsize\bfseries] (t1) at (0, 1.35) {(a) AT-BLC: Channel-Wide Lock};
-  \node[pim, minimum width=1.6cm] (a0) at (-0.9, 0.65) {Rank 0 (\texttt{CS0})\\PIM Mode};
-  \node[box, minimum width=1.6cm, fill=red!12] (a1) at (0.9, 0.65) {Rank 1 (\texttt{CS1})\\Stalled (PREA)};
-  \draw[dashed, red!70!black] (-1.85, 0.2) rectangle (1.85, 1.1);
+  \node[font=\scriptsize\bfseries] (t1) at (0.00, 1.42) {(a) AT-BLC: Channel-Wide Lock};
+  \node[pim, minimum width=1.65cm] (a0) at (-0.98, 0.70) {Rank 0 (\texttt{CS0})\\PIM Mode};
+  \node[box, minimum width=1.65cm, fill=red!12] (a1) at (0.98, 0.70) {Rank 1 (\texttt{CS1})\\Stalled (PREA)};
+  \draw[dashed, red!70!black] (-1.90, 0.22) rectangle (1.90, 1.18);
 
   % Rank-scoped E-BLC
-  \node[font=\scriptsize\bfseries] (t2) at (4.4, 1.35) {(b) E-BLC: Rank-Scoped BLP};
-  \node[pim, minimum width=1.6cm] (b0) at (3.5, 0.65) {Rank 0 (\texttt{CS0})\\PIM Mode};
-  \node[host, minimum width=1.6cm] (b1) at (5.3, 0.65) {Rank 1 (\texttt{CS1})\\Host BLP Bypass};
-  \draw[->, thick, blue!70!black] (b1.south) -- ++(0,-0.25) -| (b0.south) node[pos=0.25, below, font=\tiny] {Shared CA/DQ (idle slots)};
-\end{tikzpicture}
+  \node[font=\scriptsize\bfseries] (t2) at (4.55, 1.42) {(b) E-BLC: Rank-Scoped BLP};
+  \node[pim, minimum width=1.65cm] (b0) at (3.30, 0.70) {Rank 0 (\texttt{CS0})\\PIM Mode};
+  \node[host, minimum width=2.05cm] (b1) at (5.60, 0.70) {Rank 1 (\texttt{CS1})\\Host BLP Bypass};
+  \draw[very thick, blue!70!black] (2.48, 0.02) -- (6.62, 0.02);
+  \draw[<->, thick, blue!70!black] (b0.south) -- (b0.south |- 0, 0.02);
+  \draw[<->, thick, blue!70!black] (b1.south) -- (b1.south |- 0, 0.02);
+  \node[anchor=north, font=\tiny, text=blue!70!black] at (4.55, -0.03) {Shared CA/DQ Bus (idle slots)};
+\end{tikzpicture}%
+}
 \caption{Per-rank \texttt{CS0}/\texttt{CS1} independence enables E-BLC to overlap non-\texttt{PREA} host bursts on the idle sibling rank without modifying JEDEC \texttt{CS0}/\texttt{CS1} signaling or ComPASS command semantics.}
 \label{fig:arch_ranks}
 \end{figure}
@@ -105,27 +110,35 @@ Prior evaluations often launch the next PIM job immediately after the previous j
 \centering
 \resizebox{\columnwidth}{!}{%
 \begin{tikzpicture}[font=\scriptsize, >=Stealth]
-  \draw[->] (0,0.8) -- (6.2,0.8) node[right] {$t$};
-  \node[anchor=east, font=\scriptsize\bfseries] at (0,0.8) {Slipping:};
-  \fill[blue!20, draw=blue!60] (0.15,0.6) rectangle (2.25,1.0) node[midway] {Job 0 (late)};
-  \fill[blue!20, draw=blue!60] (2.25,0.6) rectangle (4.25,1.0) node[midway] {Job 1 (shifted)};
-  \draw[red, dashed] (1.9,0.5) -- (1.9,1.1);
+  % Slipping release timeline
+  \draw[->] (0, 1.35) -- (6.0, 1.35) node[right] {$t$};
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.05, 1.35) {Slipping:};
+  \node[draw=blue!60, fill=blue!20, minimum height=4.4mm, minimum width=2.30cm, anchor=west, inner sep=1pt] at (0.15, 1.35) {};
+  \node[draw=blue!60, fill=blue!20, minimum height=4.4mm, minimum width=1.65cm, anchor=west, inner sep=1pt] at (2.45, 1.35) {Job 1 (shifted)};
+  \draw[red, dashed, thick] (1.90, 1.04) -- (1.90, 1.66) node[above, font=\tiny, red] {$s_0+T$};
+  \node[font=\scriptsize, fill=blue!20, inner sep=0.5pt] at (1.00, 1.35) {Job 0 (late)};
+  \draw[red, dashed, thick] (4.20, 1.04) -- (4.20, 1.66) node[above, font=\tiny, red] {$s_1'+T$};
 
-  \draw[->] (0,0.0) -- (6.2,0.0) node[right] {$t$};
-  \node[anchor=east, font=\scriptsize\bfseries] at (0,0.0) {Fixed:};
-  \fill[orange!25, draw=orange!80!black] (0.15,-0.2) rectangle (2.25,0.2) node[midway] {Job 0 (miss)};
-  \draw[red, thick] (1.9,-0.3) -- (1.9,0.3) node[above, font=\tiny, red] {$s_0+T$};
-  \draw[blue!70!black, thick] (2.3,-0.3) -- (2.3,0.3) node[below, font=\tiny] {$s_1$};
-  \fill[orange!25, draw=orange!80!black] (2.3,-0.2) rectangle (4.3,0.2) node[midway] {Job 1};
-  \draw[red, thick] (4.1,-0.3) -- (4.1,0.3) node[above, font=\tiny, red] {$s_1+T$};
+  % Fixed periodic release timeline
+  \draw[->] (0, 0.00) -- (6.0, 0.00) node[right] {$t$};
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.05, 0.00) {Fixed:};
+  \node[draw=orange!80!black, fill=orange!25, minimum height=4.4mm, minimum width=2.30cm, anchor=west, inner sep=1pt] at (0.15, 0.00) {};
+  \node[draw=orange!80!black, fill=orange!25, minimum height=4.4mm, minimum width=1.65cm, anchor=west, inner sep=1pt] at (2.45, 0.00) {Job 1 (miss)};
+  \draw[red, thick] (1.90, -0.31) -- (1.90, 0.31);
+  \node[font=\scriptsize, fill=orange!25, inner sep=0.5pt] at (1.00, 0.00) {Job 0 (miss)};
+  \node[below, font=\tiny, red] at (1.90, -0.31) {$s_0+T$};
+  \draw[blue!70!black, thick] (2.26, -0.26) -- (2.26, 0.34);
+  \node[above, font=\tiny, blue!70!black] at (2.26, 0.34) {$s_1$ (release)};
+  \draw[red, thick] (4.01, -0.31) -- (4.01, 0.31);
+  \node[below, font=\tiny, red] at (4.01, -0.31) {$s_1+T$};
 \end{tikzpicture}%
 }
 \caption{Fixed periodic release exposes cumulative deadline drift that slipping release conceals.}
 \label{fig:release}
 \end{figure}
 
-\subsection{7-Category DRAM Stall Decomposition}
-Fig.~\ref{fig:stalls} decomposes AT-BLC's extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ under our 7-category stall taxonomy; because \texttt{Stall\_QoS\_BLP\_Gated} is identically zero for AT-BLC, Fig.~\ref{fig:stalls} plots the 6 non-zero categories:
+\subsection{DRAM Stall Decomposition}
+Fig.~\ref{fig:stalls} decomposes AT-BLC's extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ across the 6 baseline DRAM stall categories:
 \begin{itemize}
     \item \textbf{Bank Timing \& Row Re-Activations ($48.6\%$--$63.1\%$):} Channel-wide mode locks destroy open host rows every turn switch, inflating host activates and causing $3.4\text{k}$--$67.3\text{k}$ \texttt{Useless\_ACTs} on SPEC CPU2006 ($58.3\text{k}$--$67.3\text{k}$ at 6M $2.15\times$--$3.00\times$) and $7.0\text{k}$--$7.4\text{k}$ at 6M on SPEC CPU2026.
     \item \textbf{Mode-Switch \texttt{PREA} Turnaround ($30.4\%$--$33.8\%$):} Post-\texttt{PREA} $n_{\text{RPab}}$ stalls ($18.4\%$--$21.1\%$) and pre-\texttt{PREA} $t_{\text{RAS}}/t_{\text{WR}}/t_{\text{RTP}}$ drains ($10.9\%$--$13.6\%$) consume roughly one-third of extra DRAM cycles ($389\text{k}$ Mode PREAs on SPEC CPU2006 $1.25\times$).
@@ -135,7 +148,7 @@ Fig.~\ref{fig:stalls} decomposes AT-BLC's extra DRAM cycles over Host-Standalone
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig3_stall_breakdown.pdf}
-\caption{Decomposition of AT-BLC extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ (Seed 0; 6 non-zero categories since \texttt{Stall\_QoS\_BLP\_Gated} $=0$ for AT-BLC).}
+\caption{Decomposition of AT-BLC extra DRAM cycles over Host-Standalone across $1.25\times$--$3.00\times$ (Seed 0, 6 baseline categories).}
 \label{fig:stalls}
 \end{figure}
 
@@ -225,7 +238,7 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
 \end{figure}
 
 \subsection{Fixed-Point Slack-Aware QoS and Elastic \texorpdfstring{$P$}{P}}
-Once per $t_{\text{REFI}}$, E-BLC updates an unsigned Q0.16 shift-add EMA ($\alpha = 0.25$) of recent PIM service rate, blends it 50/50 with the cumulative job rate, projects remaining ticks ($\text{pim\_rem}/\text{rate\_eff}$), and computes a signed Q4.12 slack ratio clamped to $[-8.0, +7.9998]$. A three-tier hysteresis FSM ($\text{low}=0.02$, $\text{recover}=0.05$, $\text{high\_exit}=0.06$, $\text{high}=0.08$, denoted \texttt{gb02}) drives PD-damped $N_{\text{limit}}$ adaptation and gates opportunistic sibling-rank host BLP when \texttt{qos\_at\_risk} is asserted. The $2\%$ guard band (\texttt{gb02}) accounts for $\approx 1.7$--$2$ discrete $t_{\text{REFI}}$ sampling epochs at $1.25\times$--$1.50\times$ while remaining $5\times$ tighter than AT-BLC's $10\%$ ($0.90T$) margin. When $N_{\text{limit}} \le N_{\min}$ and slack falls below $-0.005$ / $-0.02$, E-BLC escalates $P \to 128 \to 256$ in row-aligned steps, holding the boost until slack recovers.
+Once per $t_{\text{REFI}}$, E-BLC updates an unsigned Q0.16 shift-add EMA ($\alpha = 0.25$) of recent PIM service rate, blends it 50/50 with the cumulative job rate, projects remaining ticks ($\text{pim\_rem}/\text{rate\_eff}$), and computes a signed Q4.12 slack ratio clamped to $[-8.0, +7.9998]$. A three-tier hysteresis FSM ($\text{low}=0.02$, $\text{recover}=0.05$, $\text{high\_exit}=0.06$, $\text{high}=0.08$, denoted \texttt{gb02}) drives PD-damped $N_{\text{limit}}$ adaptation and gates opportunistic sibling-rank host BLP when \texttt{qos\_at\_risk} is asserted. The $2\%$ guard band (\texttt{gb02}) accounts for $\approx 1.4$--$1.7$ discrete $t_{\text{REFI}}$ sampling epochs at $1.25\times$--$1.50\times$ while remaining $5\times$ tighter than AT-BLC's $10\%$ ($0.90T$) margin. When $N_{\text{limit}} \le N_{\min}$ and slack falls below $-0.005$ / $-0.02$, E-BLC escalates $P \to 128 \to 256$ in row-aligned steps, holding the boost until slack recovers.
 
 \subsection{Hardware Implementation and Cost}
 \label{sec:hwcost}
@@ -294,13 +307,13 @@ Fig.~\ref{fig:qos} and Table~\ref{tab:headline} present 3-seed aggregated result
 
 \input{headline_3seed_table.tex}
 
-\subsection{Host Throughput and Fairness at Equal QoS}
+\subsection{Host Throughput and Fairness}
 Across all $8$ moderate-to-loose regimes ($2\text{ suites} \times 4\text{ targets}$ in $1.50\times$--$3.00\times$, Fig.~\ref{fig:ipc}), E-BLC improves arithmetic-mean host IPC by $+4.94\%$ over AT-BLC (ch), peaking at $+11.35 \pm 0.51\%$ ($-6.98\text{ pp}$ slowdown; Worst-Core $55.66\% \to 45.74\%$) on 6M SPEC CPU2006 $2.15\times$ and $+4.50\%$ on SPEC CPU2026 $1.75\times$ (with parity at $1.50\times$ SPEC CPU2006, $+0.37 \pm 0.63\%$, $\text{Holm } p=0.348$; at $1.25\times$, E-BLC intentionally trades $-1.28\%$ / $-11.04\%$ host IPC relative to AT-BLC's QoS-failing $P=64$ baseline to lift QoS from $0.0\%$ to $98.7\%$ / $98.0\%$). Seed-averaged paired Wilcoxon tests confirm statistically significant gains across all $8/8$ regimes in $1.50\times$--$3.00\times$ vs. AT-BLC (rank) ($\text{Holm } p \le 0.0103$) and $7/8$ regimes vs. AT-BLC (ch) ($\text{Holm } p \le 1.53\times 10^{-4}$). Against 6M-matched static $P=128$ / $P=256$ AT-BLC ceilings on Seed 0, E-BLC (\texttt{gb02}) beats $P=128$ by $+8.95\%$ ($2.15\times$) and $+4.98\%$ ($3.0\times$) on SPEC CPU2006 ($+9.93\%$ / $+6.95\%$ vs. $P=256$), and by $+5.76\%$ ($2.15\times$) and $+6.07\%$ ($3.0\times$) on SPEC CPU2026 ($+11.85\%$ / $+10.78\%$ vs. $P=256$) while reducing \texttt{Useless\_ACTs} from $7.9\text{k}$--$85.7\text{k}$ to $0$.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig9_host_slowdown_and_worstcore.pdf}
-\caption{3-seed host slowdown and worst-core slowdown at equal QoS (\texttt{warm\_off\_gb02}, no-lending).}
+\caption{3-seed host slowdown and worst-core slowdown across $1.25\times$--$3.00\times$ (\texttt{warm\_off\_gb02}, no-lending).}
 \label{fig:ipc}
 \end{figure}
 
@@ -315,12 +328,12 @@ Fig.~\ref{fig:ablation} presents the cumulative 6-step ablation on Seed 0 (\text
 \end{figure}
 
 \subsection{Command Overhead and Stall Reduction}
-Fig.~\ref{fig:prea} compares 3-seed DRAM stall breakdowns and Table~\ref{tab:headline} reports \texttt{Mode\_PREA} cuts: E-BLC reduces \texttt{Mode\_PREA} commands by $35.9\%$--$42.6\%$ on $1.50\times$--$3.00\times$ and $76.2\%$--$76.3\%$ on $1.25\times$, with exact zero \texttt{Useless\_ACTs} and zero \texttt{Addr\_Overflow\_Reqs} across all evaluated E-BLC runs. Under tight deadlines ($1.25\times$--$1.50\times$), \texttt{Stall\_QoS\_BLP\_Gated} emerges as the deliberate shared-DQ/CA safety ceiling.
+Fig.~\ref{fig:prea} compares the 3-seed 7-category DRAM stall breakdown (the 6 baseline categories plus \texttt{Stall\_QoS\_BLP\_Gated}) and Table~\ref{tab:headline} reports \texttt{Mode\_PREA} cuts: E-BLC reduces \texttt{Mode\_PREA} commands by $35.9\%$--$42.6\%$ on $1.50\times$--$3.00\times$ and $76.2\%$--$76.3\%$ on $1.25\times$, with exact zero \texttt{Useless\_ACTs} and zero \texttt{Addr\_Overflow\_Reqs} across all evaluated E-BLC runs. Under tight deadlines ($1.25\times$--$1.50\times$), \texttt{Stall\_QoS\_BLP\_Gated} emerges as the deliberate shared-DQ/CA safety ceiling.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig11_prea_and_stalls.pdf}
-\caption{3-seed 7-category DRAM stall breakdown (AT-BLC vs. 3-mechanism E-BLC \texttt{warm\_off\_gb02}).}
+\caption{3-seed 7-category DRAM stall breakdown (the 6 baseline categories plus \texttt{Stall\_QoS\_BLP\_Gated}; AT-BLC vs. 3-mechanism E-BLC \texttt{warm\_off\_gb02}).}
 \label{fig:prea}
 \end{figure}
 
