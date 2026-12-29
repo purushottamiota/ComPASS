@@ -242,7 +242,7 @@ Once per $t_{\text{REFI}}$, E-BLC updates an unsigned Q0.16 shift-add EMA ($\alp
 
 \subsection{Hardware Implementation and Cost}
 \label{sec:hwcost}
-Table~\ref{tab:hwcost} summarizes E-BLC's incremental controller state over AT-BLC under our headline 3-mechanism cold-start configuration (\texttt{warm\_off\_gb02} with lending disabled, defined in \S\ref{sec:design}--\S\ref{sec:eval}). Implementing this state requires $278\text{ bits/channel}$ ($139\text{ B}$ across 4 channels, $<3.5\%$ of host read/write/activation-queue entry metadata assuming $\ge 50\text{ bits/entry}$) and zero FPUs: all Q0.16/Q4.12 divisions share a single 35-bit unsigned restoring divider clocked in the controller's $800\text{ MHz}$ CK domain, executing 4 sequential divisions in $\approx 140$ CK cycles ($175\text{ ns}$) once per $3{,}120$-CK $t_{\text{REFI}}$ epoch ($\approx 4.5\%$ divider duty cycle, completely off the per-cycle arbitration path).
+Table~\ref{tab:hwcost} summarizes E-BLC's incremental controller state over AT-BLC under our headline 3-mechanism cold-start configuration (\texttt{warm\_off\_gb02}, no-lending; \texttt{gb02} above, \texttt{warm\_off} defined in \S\ref{sec:eval}). Implementing this state requires $278\text{ bits/channel}$ ($139\text{ B}$ across 4 channels, $<3.5\%$ of host read/write/activation-queue entry metadata assuming $\ge 50\text{ bits/entry}$) and zero FPUs: all Q0.16/Q4.12 divisions share a single 35-bit unsigned restoring divider clocked in the controller's $800\text{ MHz}$ CK domain, executing 4 sequential divisions in $\approx 140$ CK cycles ($175\text{ ns}$) once per $3{,}120$-CK $t_{\text{REFI}}$ epoch ($\approx 4.5\%$ divider duty cycle, completely off the per-cycle arbitration path).
 
 \begin{table}[t]
 \centering
@@ -275,7 +275,7 @@ We evaluate E-BLC in cycle-accurate Ramulator 1.0~\cite{kim2016ramulator} with J
 \label{tab:sys}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lp{6.45cm}@{}}
+\begin{tabular}{@{}lp{6.30cm}@{}}
 \toprule
 \textbf{Parameter} & \textbf{Configuration} \\
 \midrule
@@ -288,7 +288,7 @@ PIM & 65,536 reqs/ch/job, duty $0.83$, PIM-Only $= 709{,}928$ ticks \\
 Targets$^\dagger$ & $\{1.25\times, 1.50\times, 1.75\times\}$ (2M/core); $\{2.15\times, 3.00\times\}$ (6M/core) \\
 Suites & SPEC CPU2006 (mix0 + Low/Med/High); SPEC CPU2026 (26 rate, 2 mixes) \\
 \bottomrule
-\multicolumn{2}{@{}p{8.35cm}}{\scriptsize $^\dagger 2\text{M}$ insts/core on $1.25\times$--$1.75\times$; $6\text{M}$ on $2.15\times$--$3.00\times$ so every regime completes $\ge 11$ PIM jobs/ch ($44$--$193$ total).} \\
+\multicolumn{2}{@{}p{8.20cm}}{\scriptsize $^\dagger 2\text{M}$ insts/core on $1.25\times$--$1.75\times$; $6\text{M}$ on $2.15\times$--$3.00\times$ so every regime completes $\ge 11$ PIM jobs/ch ($44$--$193$ total).} \\
 \end{tabular}
 \end{table}
 
