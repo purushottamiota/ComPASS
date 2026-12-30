@@ -5,6 +5,7 @@
 #include "Memory.h"
 #include "DRAM.h"
 #include "Statistics.h"
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,26 @@
 
 using namespace std;
 using namespace ramulator;
+
+static long parse_cli_long(const std::string& s, const char* label) {
+    if (s.empty() || std::isspace(static_cast<unsigned char>(s[0])) || s[0] == '+') {
+        fprintf(stderr, "Error: Invalid integer '%s' for %s (empty, leading space, or '+').\n", s.c_str(), label);
+        exit(1);
+    }
+    size_t pos = 0;
+    long val = 0;
+    try {
+        val = std::stol(s, &pos, 10);
+    } catch (...) {
+        fprintf(stderr, "Error: Invalid integer '%s' for %s.\n", s.c_str(), label);
+        exit(1);
+    }
+    if (pos != s.size()) {
+        fprintf(stderr, "Error: Trailing garbage in integer '%s' for %s.\n", s.c_str(), label);
+        exit(1);
+    }
+    return val;
+}
 
 bool ramulator::warmup_complete = false;
 
@@ -194,10 +215,18 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     bool host_splice_done = false;
     std::vector<std::string> host_splice_paths;
     if (configs["host_splice_epoch"] != "") {
-        host_splice_epoch = std::stol(configs["host_splice_epoch"]);
+        host_splice_epoch = parse_cli_long(configs["host_splice_epoch"], "host_splice_epoch");
+        if (host_splice_epoch < 0) {
+            fprintf(stderr, "Error: Invalid host_splice_epoch %ld (must be >= 0).\n", host_splice_epoch);
+            exit(1);
+        }
     }
     if (configs["host_splice_job"] != "") {
-        host_splice_job = std::stol(configs["host_splice_job"]);
+        host_splice_job = parse_cli_long(configs["host_splice_job"], "host_splice_job");
+        if (host_splice_job < 0) {
+            fprintf(stderr, "Error: Invalid host_splice_job %ld (must be >= 0).\n", host_splice_job);
+            exit(1);
+        }
     }
     if (configs["host_splice_traces"] != "") {
         std::string s = configs["host_splice_traces"];
@@ -205,7 +234,11 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
         while (pos <= s.size()) {
             size_t comma = s.find(',', pos);
             std::string item = (comma == std::string::npos) ? s.substr(pos) : s.substr(pos, comma - pos);
-            if (!item.empty()) host_splice_paths.push_back(item);
+            if (item.empty()) {
+                fprintf(stderr, "Error: Empty trace entry in host_splice_traces '%s'.\n", s.c_str());
+                exit(1);
+            }
+            host_splice_paths.push_back(item);
             if (comma == std::string::npos) break;
             pos = comma + 1;
         }

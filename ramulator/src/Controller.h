@@ -1797,11 +1797,24 @@ public:
 
         if (pim_enabled) {
             long work = 65536;
-            if (configs["pim_work"] != "") work = stol(configs["pim_work"]);
+            if (configs["pim_work"] != "") {
+                work = parse_strict_long(configs["pim_work"], "pim_work");
+                if (work <= 0) {
+                    fprintf(stderr, "Error: Invalid pim_work %ld (must be > 0).\n", work);
+                    exit(1);
+                }
+            }
             total_pim_work = work;
-            if (configs["pim_target_time"] != "") target_time_T = stol(configs["pim_target_time"]);
+            if (configs["pim_target_time"] != "") {
+                target_time_T = parse_strict_long(configs["pim_target_time"], "pim_target_time");
+                if (target_time_T <= 0) {
+                    fprintf(stderr, "Error: Invalid pim_target_time %ld (must be > 0).\n", target_time_T);
+                    exit(1);
+                }
+            }
             if (configs["blc_target_margin"] != "") {
-                blc_target_margin = max(0.01, min(1.0, stod(configs["blc_target_margin"])));
+                double margin = parse_strict_double(configs["blc_target_margin"], "blc_target_margin");
+                blc_target_margin = max(0.01, min(1.0, margin));
             }
             effective_target_T = (long)(blc_target_margin * target_time_T);
             int ranks = channel->spec->org_entry.count[int(T::Level::Rank)];
@@ -1844,8 +1857,8 @@ public:
     }
 
     static long parse_strict_long(const string& s, const char* label) {
-        if (s.empty()) {
-            fprintf(stderr, "Error: Empty integer value for %s.\n", label);
+        if (s.empty() || std::isspace(static_cast<unsigned char>(s[0])) || s[0] == '+') {
+            fprintf(stderr, "Error: Invalid integer '%s' for %s (empty, leading space, or '+').\n", s.c_str(), label);
             exit(1);
         }
         size_t pos = 0;
@@ -1864,8 +1877,8 @@ public:
     }
 
     static double parse_strict_double(const string& s, const char* label) {
-        if (s.empty()) {
-            fprintf(stderr, "Error: Empty float value for %s.\n", label);
+        if (s.empty() || std::isspace(static_cast<unsigned char>(s[0])) || s[0] == '+') {
+            fprintf(stderr, "Error: Invalid number '%s' for %s (empty, leading space, or '+').\n", s.c_str(), label);
             exit(1);
         }
         size_t pos = 0;
@@ -1910,8 +1923,13 @@ public:
                 pim_results_dir.pop_back();
             }
         }
-        if (configs["host_splice_epoch"] != "" && stol(configs["host_splice_epoch"]) > 0) {
-            pim_hetero_log = true;
+        if (configs["host_splice_epoch"] != "") {
+            long hse = parse_strict_long(configs["host_splice_epoch"], "host_splice_epoch");
+            if (hse < 0) {
+                fprintf(stderr, "Error: Invalid host_splice_epoch %ld (must be >= 0).\n", hse);
+                exit(1);
+            }
+            if (hse > 0) pim_hetero_log = true;
         }
         if (configs["pim_kernel"] != "") {
             pim_hetero_log = true;
@@ -1950,6 +1968,10 @@ public:
             const string& sz_s = parts[0];
             if (!sz_s.empty() && (sz_s.back() == 'x' || sz_s.back() == 'X')) {
                 double m = parse_strict_double(sz_s.substr(0, sz_s.size() - 1), "pim_job_seq size multiplier");
+                if (m <= 0.0 || m > 1.5) {
+                    fprintf(stderr, "Error: Invalid pim_job_seq size multiplier %g in '%s' (must be in (0, 1.5]).\n", m, item.c_str());
+                    exit(1);
+                }
                 sz = (long)llround(m * 65536.0);
             } else {
                 sz = parse_strict_long(sz_s, "pim_job_seq size");
@@ -1975,6 +1997,10 @@ public:
                     exit(1);
                 }
                 double tm = parse_strict_double(tgt_s.substr(0, tgt_s.size() - 1), "pim_job_seq target multiplier");
+                if (tm <= 0.0 || tm > 100.0) {
+                    fprintf(stderr, "Error: Invalid pim_job_seq target multiplier %g in '%s' (must be in (0, 100.0]).\n", tm, item.c_str());
+                    exit(1);
+                }
                 tgt = (long)llround(tm * (double)calibrated_pim_only_ticks(sz, kt));
             } else {
                 tgt = parse_strict_long(tgt_s, "pim_job_seq target ticks");
@@ -1986,8 +2012,8 @@ public:
             long rep = 1;
             if (parts.size() >= 4) {
                 rep = parse_strict_long(parts[3], "pim_job_seq repeat count");
-                if (rep < 1) {
-                    fprintf(stderr, "Error: Invalid repeat count %ld in pim_job_seq entry '%s' (must be >= 1).\n", rep, item.c_str());
+                if (rep < 1 || rep > 10000) {
+                    fprintf(stderr, "Error: Invalid repeat count %ld in pim_job_seq entry '%s' (must be in [1, 10000]).\n", rep, item.c_str());
                     exit(1);
                 }
             }
