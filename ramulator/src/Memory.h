@@ -43,6 +43,7 @@ public:
     virtual void record_core(int coreid) = 0;
     virtual void set_high_writeq_watermark(const float watermark) = 0;
     virtual void set_low_writeq_watermark(const float watermark) = 0;
+    virtual long active_pim_job_epoch(long target_job) const { return -1; }
 };
 
 template <class T, template<typename> class Controller = Controller >
@@ -666,6 +667,24 @@ public:
     long dram_cycles() const
     {
         return (long)num_dram_cycles.value();
+    }
+
+    long active_pim_job_epoch(long target_job) const override
+    {
+        long min_ep = -1;
+        for (auto ctrl : ctrls) {
+            if (!ctrl->pim_enabled || ctrl->total_pim_work <= 0 || ctrl->pim_job_paused) {
+                return -1;
+            }
+            if ((long)ctrl->pim_jobs_done.value() != target_job) {
+                return -1;
+            }
+            long ep = (long)ctrl->pim_job_epoch_cnt;
+            if (min_ep < 0 || ep < min_ep) {
+                min_ep = ep;
+            }
+        }
+        return min_ep;
     }
 
     bool is_pim_enabled() const

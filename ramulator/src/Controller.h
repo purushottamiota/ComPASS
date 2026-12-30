@@ -1,15 +1,20 @@
 #ifndef __CONTROLLER_H
 #define __CONTROLLER_H
 
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
 #include <list>
 #include <memory>
+#include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -194,6 +199,13 @@ public:
         static const int MACRO_BUFFER_SIZE = 32;
         static const int DATA_BUFFER_SIZE = 4096; // 4 KB data buffer
 
+        enum class PimKernelType {
+            GEMV = 0,
+            ADD  = 1,
+            MUL  = 2,
+            RELU = 3
+        };
+
         vector<PIMMacroRequest> macro_buffer;
         int macro_head = 0;
         int macro_tail = 0;
@@ -206,6 +218,8 @@ public:
         long next_row = 0;
         int next_col = 0;
         int cols_per_row = 64; // 2KB row / 32B = 64 columns
+        PimKernelType kernel_type = PimKernelType::GEMV;
+        long kernel_req_idx = 0;
         int channel_id = 0;
         int rank_count = 2;
         int bank_count = 16;
@@ -216,6 +230,43 @@ public:
         int current_bank_idx = 0;
 
         uint8_t data_buffer[DATA_BUFFER_SIZE];
+
+        static PimKernelType parse_kernel_strict(const string& raw) {
+            string s = raw;
+            for (char& ch : s) ch = (char)toupper((unsigned char)ch);
+            if (s == "GEMV") return PimKernelType::GEMV;
+            if (s == "ADD")  return PimKernelType::ADD;
+            if (s == "MUL")  return PimKernelType::MUL;
+            if (s == "RELU") return PimKernelType::RELU;
+            fprintf(stderr, "Error: Unknown PIM kernel '%s' (expected GEMV, ADD, MUL, or RELU).\n", raw.c_str());
+            exit(1);
+        }
+
+        static PimKernelType parse_kernel(const string& raw) {
+            return parse_kernel_strict(raw);
+        }
+
+        static const char* kernel_name(PimKernelType k) {
+            switch (k) {
+                case PimKernelType::ADD:  return "ADD";
+                case PimKernelType::MUL:  return "MUL";
+                case PimKernelType::RELU: return "ReLU";
+                default:                  return "GEMV";
+            }
+        }
+
+        static int default_cols_for_kernel(PimKernelType k) {
+            // Matched to Day 1 A1.1 PIMSimulator calibration:
+            // GEMV -> 64 bursts/row (98.44% RBHR); ADD/MUL/ReLU -> 8 bursts/row (87.50% RBHR).
+            switch (k) {
+                case PimKernelType::ADD:
+                case PimKernelType::MUL:
+                case PimKernelType::RELU:
+                    return 8;
+                default:
+                    return 64;
+            }
+        }
 
         void init(int chan_id, int ranks, int banks, int cols, long total_work, int num_rows = 65536, bool stream = false) {
             channel_id = chan_id;
@@ -230,6 +281,8 @@ public:
             current_macro_id = 0;
             next_row = 0;
             next_col = 0;
+            kernel_type = PimKernelType::GEMV;
+            kernel_req_idx = 0;
             current_rank = 0;
             current_bank = 0;
             current_bank_idx = 0;
@@ -238,6 +291,21 @@ public:
             macro_tail = 0;
             macro_buffer.resize(MACRO_BUFFER_SIZE);
             memset(data_buffer, 0x5A, DATA_BUFFER_SIZE);
+            refill_macro_buffer();
+        }
+
+        void configure_next_job(long total_work, int cols, PimKernelType ktype) {
+            total_pim_work = total_work;
+            cols_per_row = cols > 0 ? cols : 64;
+            kernel_type = ktype;
+            kernel_req_idx = 0;
+            pim_work_generated = 0;
+            pim_work_completed = 0;
+            // Flush unissued speculative future macros so the new job starts cleanly with its kernel/cols.
+            macro_head = 0;
+            macro_tail = 0;
+            macro_count = 0;
+            next_col = 0;
             refill_macro_buffer();
         }
 
@@ -276,9 +344,23 @@ public:
             assert(can_issue_micro());
             PIMMacroRequest& mreq = macro_buffer[macro_head];
 
-            Request req(0, Request::Type::READ, [](Request& r){});
+            // Match Samsung PIMKernel.cpp 8-burst GRF tile granularity (num_grf = 8):
+            // - GEMV: read-dominant 64-burst rows (100% PIM_READ, 98.44% RBHR)
+            // - ADD / MUL: 8x READ (in0) + 8x READ (in1) + 8x WRITE (out) = 2:1 RD:WR, 8-burst rows (87.50% RBHR)
+            // - ReLU:      8x READ (in0) + 8x WRITE (out)                = 1:1 RD:WR, 8-burst rows (87.50% RBHR)
+            Request::Type rtype = Request::Type::PIM_READ;
+            if (kernel_type == PimKernelType::ADD || kernel_type == PimKernelType::MUL) {
+                long tile = kernel_req_idx / 8L;
+                rtype = ((tile % 3L) == 2L) ? Request::Type::PIM_WRITE : Request::Type::PIM_READ;
+            } else if (kernel_type == PimKernelType::RELU) {
+                long tile = kernel_req_idx / 8L;
+                rtype = ((tile % 2L) == 1L) ? Request::Type::PIM_WRITE : Request::Type::PIM_READ;
+            }
+            kernel_req_idx++;
+
+            Request req(0, rtype, [](Request& r){});
             req.is_pim = true;
-            req.optype = 1;
+            req.optype = (rtype == Request::Type::PIM_WRITE) ? 2 : 1;
             req.coreid = -1;
             req.arrive = clk;
             req.depart = 0;
@@ -445,7 +527,57 @@ public:
         double qos_slack_ratio;
         int qos_tier;
         int qos_at_risk;
+        long job_id;
+        int epoch_idx;
+        long job_size;
+        long job_target_T;
+        int kernel_id;
+        double ema_rate;
+        double cum_rate;
+        int turn_P;
+        int prev_p_boosted;
+        int min_epochs;
     };
+    struct PimJobSpec {
+        long size;
+        long target_T;
+        typename PIMRequestGenerator::PimKernelType kernel;
+        PimJobSpec() : size(65536), target_T(1501700), kernel(PIMRequestGenerator::PimKernelType::GEMV) {}
+        PimJobSpec(long s, long t, typename PIMRequestGenerator::PimKernelType k)
+            : size(s), target_T(t), kernel(k) {}
+    };
+    struct PimJobMeta {
+        long job_id;
+        long job_size;
+        long target_T;
+        int kernel_id;
+        long entry_base_N;
+        int prev_p_boosted_entry;
+        int min_epochs_entry;
+        int p_boost_onset_ep;
+        int max_P_used;
+        PimJobMeta()
+            : job_id(0), job_size(65536), target_T(1501700), kernel_id(0),
+              entry_base_N(64), prev_p_boosted_entry(0), min_epochs_entry(0),
+              p_boost_onset_ep(-1), max_P_used(64) {}
+        PimJobMeta(long id, long sz, long tgt, int kid, long eb, int ppb, int me, int pbo, int mp)
+            : job_id(id), job_size(sz), target_T(tgt), kernel_id(kid),
+              entry_base_N(eb), prev_p_boosted_entry(ppb), min_epochs_entry(me),
+              p_boost_onset_ep(pbo), max_P_used(mp) {}
+    };
+    vector<PimJobSpec> pim_job_seq;
+    bool pim_job_seq_cycle = false;
+    long pim_job_order_seed = -1;
+    bool pim_hetero_log = false;
+    int pim_job_epoch_cnt = 0;
+    long cur_job_entry_base_N = 64;
+    int cur_job_prev_p_boosted = 0;
+    int cur_job_min_epochs = 0;
+    int cur_job_p_boost_onset_ep = -1;
+    int cur_job_max_P_used = 64;
+    int cur_job_kernel_id = 0;
+    string pim_results_dir = "results";
+    vector<PimJobMeta> pim_job_meta_log;
     vector<TimelineSample> N_timeline;
     // {job_id, completed(1/0), actual_start_clk, actual_dur, sched_start_clk, end_clk, sched_dur}
     vector<array<long, 7>> pim_job_log;
@@ -1676,7 +1808,246 @@ public:
             int banks = channel->spec->org_entry.count[int(T::Level::Bank)];
             int num_rows = channel->spec->org_entry.count[int(T::Level::Row)];
             pim_gen.init(channel->id, ranks, banks, 64, total_pim_work, num_rows, pim_streaming);
+            parse_pim_job_seq(configs);
+            if (!pim_job_seq.empty()) {
+                apply_pim_job_spec(0, true);
+            } else if (cur_job_kernel_id != 0) {
+                auto kt = (typename PIMRequestGenerator::PimKernelType)cur_job_kernel_id;
+                pim_gen.configure_next_job(total_pim_work, PIMRequestGenerator::default_cols_for_kernel(kt), kt);
+            }
+            init_job_meta_for_start();
         }
+    }
+
+    static bool is_calibrated_pim_config(long sz, typename PIMRequestGenerator::PimKernelType kt) {
+        if (kt == PIMRequestGenerator::PimKernelType::GEMV) {
+            return (sz == 32768L || sz == 65536L || sz == 98304L);
+        }
+        return (sz == 32768L || sz == 65536L);
+    }
+
+    static long calibrated_pim_only_ticks(long size_reqs, typename PIMRequestGenerator::PimKernelType kt = PIMRequestGenerator::PimKernelType::GEMV) {
+        if (kt == PIMRequestGenerator::PimKernelType::ADD || kt == PIMRequestGenerator::PimKernelType::MUL) {
+            if (size_reqs == 32768L) return 983950L;
+            if (size_reqs == 65536L) return 1966391L;
+            return (long)llround(1966391.0 * ((double)size_reqs / 65536.0));
+        }
+        if (kt == PIMRequestGenerator::PimKernelType::RELU) {
+            if (size_reqs == 32768L) return 1076922L;
+            if (size_reqs == 65536L) return 2151963L;
+            return (long)llround(2151963.0 * ((double)size_reqs / 65536.0));
+        }
+        if (size_reqs == 32768L) return 354653L;
+        if (size_reqs == 65536L) return 709928L;
+        if (size_reqs == 98304L) return 1064530L;
+        return (long)llround(709928.0 * ((double)size_reqs / 65536.0));
+    }
+
+    static long parse_strict_long(const string& s, const char* label) {
+        if (s.empty()) {
+            fprintf(stderr, "Error: Empty integer value for %s.\n", label);
+            exit(1);
+        }
+        size_t pos = 0;
+        long val = 0;
+        try {
+            val = stol(s, &pos, 10);
+        } catch (...) {
+            fprintf(stderr, "Error: Invalid integer '%s' for %s.\n", s.c_str(), label);
+            exit(1);
+        }
+        if (pos != s.size()) {
+            fprintf(stderr, "Error: Trailing garbage in integer '%s' for %s.\n", s.c_str(), label);
+            exit(1);
+        }
+        return val;
+    }
+
+    static double parse_strict_double(const string& s, const char* label) {
+        if (s.empty()) {
+            fprintf(stderr, "Error: Empty float value for %s.\n", label);
+            exit(1);
+        }
+        size_t pos = 0;
+        double val = 0.0;
+        try {
+            val = stod(s, &pos);
+        } catch (...) {
+            fprintf(stderr, "Error: Invalid number '%s' for %s.\n", s.c_str(), label);
+            exit(1);
+        }
+        if (pos != s.size() || !std::isfinite(val)) {
+            fprintf(stderr, "Error: Invalid/trailing number '%s' for %s.\n", s.c_str(), label);
+            exit(1);
+        }
+        return val;
+    }
+
+    // Note: pim_job_seq, shuffle RNG, and heterogeneous CSV logs are simulator-side
+    // scaffolding (not part of the 139 B hardware budget). Channels advance independent
+    // per-channel streams whose scheduled release starts stay aligned via per-job T_j.
+    void parse_pim_job_seq(const Config& configs) {
+        pim_job_seq.clear();
+        const string rep_mode = configs["pim_job_repeat_mode"];
+        if (rep_mode != "" && rep_mode != "hold_last" && rep_mode != "cycle") {
+            fprintf(stderr, "Error: Invalid pim_job_repeat_mode '%s' (expected 'hold_last' or 'cycle').\n", rep_mode.c_str());
+            exit(1);
+        }
+        pim_job_seq_cycle = (rep_mode == "cycle");
+        if (configs["pim_job_order_seed"] != "") {
+            pim_job_order_seed = parse_strict_long(configs["pim_job_order_seed"], "pim_job_order_seed");
+        }
+        auto default_kernel = PIMRequestGenerator::PimKernelType::GEMV;
+        if (configs["pim_kernel"] != "") {
+            default_kernel = PIMRequestGenerator::parse_kernel_strict(configs["pim_kernel"]);
+            cur_job_kernel_id = (int)default_kernel;
+        }
+        const string hlog = configs["pim_hetero_log"];
+        pim_hetero_log = (hlog == "on" || hlog == "true" || hlog == "1");
+        if (configs["results_dir"] != "") {
+            pim_results_dir = configs["results_dir"];
+            while (pim_results_dir.size() > 1 && pim_results_dir.back() == '/') {
+                pim_results_dir.pop_back();
+            }
+        }
+        if (configs["host_splice_epoch"] != "" && stol(configs["host_splice_epoch"]) > 0) {
+            pim_hetero_log = true;
+        }
+        if (configs["pim_kernel"] != "") {
+            pim_hetero_log = true;
+        }
+        const string seq_str = configs["pim_job_seq"];
+        if (seq_str.empty()) return;
+        pim_hetero_log = true;
+
+        if (seq_str.back() == ',') {
+            fprintf(stderr, "Error: Trailing comma in pim_job_seq '%s'.\n", seq_str.c_str());
+            exit(1);
+        }
+
+        stringstream ss(seq_str);
+        string item;
+        while (getline(ss, item, ',')) {
+            if (item.empty()) {
+                fprintf(stderr, "Error: Empty entry in pim_job_seq '%s'.\n", seq_str.c_str());
+                exit(1);
+            }
+            if (item.back() == ':') {
+                fprintf(stderr, "Error: Trailing colon in pim_job_seq entry '%s'.\n", item.c_str());
+                exit(1);
+            }
+            vector<string> parts;
+            stringstream is(item);
+            string tok;
+            while (getline(is, tok, ':')) {
+                parts.push_back(tok);
+            }
+            if (parts.size() < 2 || parts.size() > 4) {
+                fprintf(stderr, "Error: Malformed pim_job_seq entry '%s' (expected size:target[:kernel[:repeat]]).\n", item.c_str());
+                exit(1);
+            }
+            long sz = 0;
+            const string& sz_s = parts[0];
+            if (!sz_s.empty() && (sz_s.back() == 'x' || sz_s.back() == 'X')) {
+                double m = parse_strict_double(sz_s.substr(0, sz_s.size() - 1), "pim_job_seq size multiplier");
+                sz = (long)llround(m * 65536.0);
+            } else {
+                sz = parse_strict_long(sz_s, "pim_job_seq size");
+            }
+            if (sz <= 0 || sz > 98304L || (sz % 256L) != 0) {
+                fprintf(stderr, "Error: Invalid pim_job_seq size %ld in '%s' (must be in [256, 98304] and divisible by 256).\n", sz, item.c_str());
+                exit(1);
+            }
+            auto kt = default_kernel;
+            if (parts.size() >= 3) {
+                if (parts[2].empty()) {
+                    fprintf(stderr, "Error: Empty kernel token in pim_job_seq entry '%s'.\n", item.c_str());
+                    exit(1);
+                }
+                kt = PIMRequestGenerator::parse_kernel_strict(parts[2]);
+            }
+            long tgt = 0;
+            const string& tgt_s = parts[1];
+            if (!tgt_s.empty() && (tgt_s.back() == 'x' || tgt_s.back() == 'X')) {
+                if (!is_calibrated_pim_config(sz, kt)) {
+                    fprintf(stderr, "Error: Uncalibrated size/kernel (%ld, %s) for multiplier target '%s'.\n",
+                            sz, PIMRequestGenerator::kernel_name(kt), item.c_str());
+                    exit(1);
+                }
+                double tm = parse_strict_double(tgt_s.substr(0, tgt_s.size() - 1), "pim_job_seq target multiplier");
+                tgt = (long)llround(tm * (double)calibrated_pim_only_ticks(sz, kt));
+            } else {
+                tgt = parse_strict_long(tgt_s, "pim_job_seq target ticks");
+            }
+            if (tgt <= 0) {
+                fprintf(stderr, "Error: Non-positive target_T (%ld) in pim_job_seq entry '%s'.\n", tgt, item.c_str());
+                exit(1);
+            }
+            long rep = 1;
+            if (parts.size() >= 4) {
+                rep = parse_strict_long(parts[3], "pim_job_seq repeat count");
+                if (rep < 1) {
+                    fprintf(stderr, "Error: Invalid repeat count %ld in pim_job_seq entry '%s' (must be >= 1).\n", rep, item.c_str());
+                    exit(1);
+                }
+            }
+            for (long r = 0; r < rep; ++r) {
+                pim_job_seq.push_back(PimJobSpec{sz, tgt, kt});
+            }
+        }
+        if (pim_job_seq.empty()) {
+            fprintf(stderr, "Error: Non-empty pim_job_seq '%s' produced zero jobs.\n", seq_str.c_str());
+            exit(1);
+        }
+        if (pim_job_order_seed >= 0 && pim_job_seq.size() > 1) {
+            mt19937 rng((uint32_t)pim_job_order_seed);
+            shuffle(pim_job_seq.begin(), pim_job_seq.end(), rng);
+        }
+        if (channel->id == 0) {
+            printf("[PIM-SEQ] ch=0 repeat=%s order_seed=%ld n=%zu:",
+                   pim_job_seq_cycle ? "cycle" : "hold_last",
+                   pim_job_order_seed,
+                   pim_job_seq.size());
+            for (const auto& sp : pim_job_seq) {
+                printf(" (%ld,%ld,%s)", sp.size, sp.target_T, PIMRequestGenerator::kernel_name(sp.kernel));
+            }
+            printf("\n");
+        }
+    }
+
+    PimJobSpec get_job_spec(long job_idx) const {
+        if (pim_job_seq.empty()) {
+            return PimJobSpec{total_pim_work, target_time_T, (typename PIMRequestGenerator::PimKernelType)cur_job_kernel_id};
+        }
+        size_t idx = (job_idx < 0) ? 0 : (size_t)job_idx;
+        if (pim_job_seq_cycle) {
+            idx = idx % pim_job_seq.size();
+        } else if (idx >= pim_job_seq.size()) {
+            idx = pim_job_seq.size() - 1;
+        }
+        return pim_job_seq[idx];
+    }
+
+    void apply_pim_job_spec(long job_idx, bool reconfig_gen) {
+        if (pim_job_seq.empty()) return;
+        PimJobSpec sp = get_job_spec(job_idx);
+        total_pim_work = sp.size;
+        target_time_T = sp.target_T;
+        effective_target_T = (long)(blc_target_margin * target_time_T);
+        cur_job_kernel_id = (int)sp.kernel;
+        if (reconfig_gen) {
+            pim_gen.configure_next_job(sp.size, PIMRequestGenerator::default_cols_for_kernel(sp.kernel), sp.kernel);
+        }
+    }
+
+    void init_job_meta_for_start() {
+        cur_job_entry_base_N = N_limit;
+        cur_job_prev_p_boosted = prev_job_p_boosted ? 1 : 0;
+        cur_job_min_epochs = (policy_type == PolicyType::E_BLC && eblc_qos)
+            ? (eblc_qos_warm_start ? 1 : (prev_job_p_boosted ? 2 : 3))
+            : 0;
+        cur_job_p_boost_onset_ep = -1;
+        cur_job_max_P_used = turn_P_limit;
     }
 
     ~Controller(){
@@ -1705,13 +2076,16 @@ public:
       }
       if (!N_timeline.empty()) {
           string pol_tag = (policy_type == PolicyType::E_BLC) ? "eblc" : "atblc";
-          string fname = "results/" + pol_tag + "_N_timeline_ch" + to_string(channel->id) + ".csv";
+          string fname = pim_results_dir + "/" + pol_tag + "_N_timeline_ch" + to_string(channel->id) + ".csv";
           ofstream n_out(fname);
           if (n_out.is_open()) {
               bool ext_qos_tl = (policy_type == PolicyType::E_BLC && eblc_qos);
               n_out << "cycle,base_N,lent_quota,effective_N,last_epoch_delta,host_util,pim_issued,pim_remaining,elapsed,recent_rate,slack";
               if (ext_qos_tl) {
                   n_out << ",qos_rate,qos_slack_ratio,qos_tier,qos_at_risk";
+              }
+              if (pim_hetero_log) {
+                  n_out << ",job_id,epoch_idx,job_size,target_T,kernel,ema_rate,cum_rate,turn_P,prev_p_boosted,min_epochs";
               }
               n_out << "\n";
               for (const auto& s : N_timeline) {
@@ -1723,31 +2097,82 @@ public:
                       n_out << "," << s.qos_rate << "," << s.qos_slack_ratio << ","
                             << s.qos_tier << "," << s.qos_at_risk;
                   }
+                  if (pim_hetero_log) {
+                      n_out << "," << s.job_id << "," << s.epoch_idx << ","
+                            << s.job_size << "," << s.job_target_T << ","
+                            << PIMRequestGenerator::kernel_name((typename PIMRequestGenerator::PimKernelType)s.kernel_id) << ","
+                            << s.ema_rate << "," << s.cum_rate << "," << s.turn_P << ","
+                            << s.prev_p_boosted << "," << s.min_epochs;
+                  }
                   n_out << "\n";
               }
               n_out.close();
           }
       }
       if (pim_enabled && pim_t0 >= 0) {
-          long period = (pim_streaming && pim_duty_cycle > 0.0 && target_time_T > 0)
-              ? (long)llround((double)target_time_T / pim_duty_cycle)
-              : 0L;
           long next_j = (long)pim_jobs_done.value();
-          if (pim_streaming && period > 0 && pim_job_first_sched_clk >= 0) {
-              for (long j = next_j; ; ++j) {
-                  long s_sched = pim_job_first_sched_clk + j * period;
-                  if (target_time_T > 0 && s_sched + target_time_T <= clk) {
-                      long a_start = (j == next_j && !pim_job_paused) ? pim_job_start_clk : -1L;
-                      long a_dur = (a_start >= 0) ? max(0L, clk - a_start) : -1L;
-                      long s_dur = max(0L, clk - s_sched);
-                      if (s_dur > max_job_ticks_val) {
-                          max_job_ticks_val = s_dur;
-                          pim_max_job_ticks = max_job_ticks_val;
+          if (pim_streaming && pim_duty_cycle > 0.0 && pim_job_first_sched_clk >= 0) {
+              if (!pim_job_seq.empty()) {
+                  long s_sched = (pim_job_sched_start_clk >= 0) ? pim_job_sched_start_clk : pim_job_first_sched_clk;
+                  for (long j = next_j; ; ++j) {
+                      PimJobSpec sp = get_job_spec(j);
+                      if (sp.target_T <= 0) break;
+                      if (s_sched + sp.target_T <= clk) {
+                          long a_start = (j == next_j && !pim_job_paused) ? pim_job_start_clk : -1L;
+                          long a_dur = (a_start >= 0) ? max(0L, clk - a_start) : -1L;
+                          long s_dur = max(0L, clk - s_sched);
+                          if (s_dur > max_job_ticks_val) {
+                              max_job_ticks_val = s_dur;
+                              pim_max_job_ticks = max_job_ticks_val;
+                          }
+                          ++pim_missed_jobs;
+                          pim_job_log.push_back({ j, 0L, a_start, a_dur, s_sched, clk, s_dur });
+                          bool cur_active = (j == next_j);
+                          pim_job_meta_log.push_back(PimJobMeta{
+                              j, sp.size, sp.target_T, (int)sp.kernel,
+                              cur_active ? cur_job_entry_base_N : N_limit,
+                              cur_active ? cur_job_prev_p_boosted : (prev_job_p_boosted ? 1 : 0),
+                              cur_active ? cur_job_min_epochs : 0,
+                              cur_active ? cur_job_p_boost_onset_ep : -1,
+                              cur_active ? cur_job_max_P_used : P_limit
+                          });
+                          long p_j = (long)llround((double)sp.target_T / pim_duty_cycle);
+                          if (p_j <= 0) break;
+                          s_sched += p_j;
+                      } else {
+                          break;
                       }
-                      ++pim_missed_jobs;
-                      pim_job_log.push_back({ j, 0L, a_start, a_dur, s_sched, clk, s_dur });
-                  } else {
-                      break;
+                  }
+              } else {
+                  long period = (target_time_T > 0)
+                      ? (long)llround((double)target_time_T / pim_duty_cycle)
+                      : 0L;
+                  if (period > 0) {
+                      for (long j = next_j; ; ++j) {
+                          long s_sched = pim_job_first_sched_clk + j * period;
+                          if (target_time_T > 0 && s_sched + target_time_T <= clk) {
+                              long a_start = (j == next_j && !pim_job_paused) ? pim_job_start_clk : -1L;
+                              long a_dur = (a_start >= 0) ? max(0L, clk - a_start) : -1L;
+                              long s_dur = max(0L, clk - s_sched);
+                              if (s_dur > max_job_ticks_val) {
+                                  max_job_ticks_val = s_dur;
+                                  pim_max_job_ticks = max_job_ticks_val;
+                              }
+                              ++pim_missed_jobs;
+                              pim_job_log.push_back({ j, 0L, a_start, a_dur, s_sched, clk, s_dur });
+                              bool cur_active = (j == next_j);
+                              pim_job_meta_log.push_back(PimJobMeta{
+                                  j, total_pim_work, target_time_T, cur_job_kernel_id,
+                                  cur_active ? cur_job_entry_base_N : N_limit,
+                                  cur_active ? cur_job_prev_p_boosted : (prev_job_p_boosted ? 1 : 0),
+                                  cur_active ? cur_job_min_epochs : 0,
+                                  cur_active ? cur_job_p_boost_onset_ep : -1,
+                                  cur_active ? cur_job_max_P_used : P_limit
+                              });
+                          } else {
+                              break;
+                          }
+                      }
                   }
               }
           } else if (pim_job_work_completed > 0) {
@@ -1761,18 +2186,37 @@ public:
                   }
                   ++pim_missed_jobs;
                   pim_job_log.push_back({ next_j, 0L, cur_start, max(0L, clk - cur_start), cur_sched, clk, elapsed_cur });
+                  pim_job_meta_log.push_back(PimJobMeta{
+                      next_j, total_pim_work, target_time_T, cur_job_kernel_id,
+                      cur_job_entry_base_N, cur_job_prev_p_boosted, cur_job_min_epochs,
+                      cur_job_p_boost_onset_ep, cur_job_max_P_used
+                  });
               }
           }
       }
       if (!pim_job_log.empty()) {
-          string jname = "results/pim_jobs_ch" + to_string(channel->id) + ".csv";
+          string jname = pim_results_dir + "/pim_jobs_ch" + to_string(channel->id) + ".csv";
           ofstream j_out(jname);
           if (j_out.is_open()) {
-              j_out << "job,completed,start_clk,dur,sched_start,end_clk,sched_dur\n";
-              for (const auto& entry : pim_job_log) {
+              j_out << "job,completed,start_clk,dur,sched_start,end_clk,sched_dur";
+              if (pim_hetero_log) {
+                  j_out << ",job_size,target_T,kernel,entry_base_N,prev_p_boosted,min_epochs,p_boost_onset_ep,max_P_used";
+              }
+              j_out << "\n";
+              for (size_t idx = 0; idx < pim_job_log.size(); ++idx) {
+                  const auto& entry = pim_job_log[idx];
                   j_out << entry[0] << "," << entry[1] << "," << entry[2] << ","
                         << entry[3] << "," << entry[4] << "," << entry[5] << ","
-                        << entry[6] << "\n";
+                        << entry[6];
+                  if (pim_hetero_log && idx < pim_job_meta_log.size()) {
+                      const auto& m = pim_job_meta_log[idx];
+                      j_out << "," << m.job_size << "," << m.target_T << ","
+                            << PIMRequestGenerator::kernel_name((typename PIMRequestGenerator::PimKernelType)m.kernel_id) << ","
+                            << m.entry_base_N << "," << m.prev_p_boosted_entry << ","
+                            << m.min_epochs_entry << "," << m.p_boost_onset_ep << ","
+                            << m.max_P_used;
+                  }
+                  j_out << "\n";
               }
               j_out.close();
           }
@@ -1920,9 +2364,15 @@ public:
                 }
             }
             pim_job_log.push_back({ (long)pim_jobs_done.value(), 1L, job_start, job_dur, sched_start, clk, sched_dur });
+            pim_job_meta_log.push_back(PimJobMeta{
+                (long)pim_jobs_done.value(), total_pim_work, target_time_T, cur_job_kernel_id,
+                cur_job_entry_base_N, cur_job_prev_p_boosted, cur_job_min_epochs,
+                cur_job_p_boost_onset_ep, cur_job_max_P_used
+            });
             ++pim_jobs_done;
             pim_job_work_completed = 0;
             pim_job_work_issued = 0;
+            pim_job_epoch_cnt = 0;
             if (tb_pim_turn) record_pim_turn_end();
             prev_job_p_boosted = cur_job_p_boosted;
             prev_job_boost_mult = max(1, qos_p_boost_mult);
@@ -1932,6 +2382,7 @@ public:
                 long period = (pim_duty_cycle > 0.0 && target_time_T > 0)
                     ? (long)llround((double)target_time_T / pim_duty_cycle)
                     : 0L;
+                apply_pim_job_spec((long)pim_jobs_done.value(), true);
                 long next_sched_start = (period > 0) ? (sched_start + period) : clk;
                 next_pim_job_release_clk = (period > 0) ? max(clk, next_sched_start) : clk;
                 pim_job_sched_start_clk = next_sched_start;
@@ -1982,6 +2433,7 @@ public:
                         }
                     }
                     turn_P_limit = compute_pim_turn_quota();
+                    init_job_meta_for_start();
                     epoch_host_served = 0;
                     epoch_host_budget = 0;
                     epoch_pim_served = 0;
@@ -2050,11 +2502,17 @@ public:
             cur_job_p_boosted = false;
             prev_job_p_boosted = false;
             prev_job_boost_mult = 1;
+            pim_job_epoch_cnt = 0;
             reset_qos_slack_state();
+            if (pim_enabled && !pim_job_seq.empty()) {
+                apply_pim_job_spec(0, true);
+            }
+            init_job_meta_for_start();
             current_batch_id = 0;
             batch_remaining = 0;
             N_timeline.clear();
             pim_job_log.clear();
+            pim_job_meta_log.clear();
         }
         req_queue_length_sum += readq.size() + writeq.size() + pending.size() + pim_q.size();
         read_req_queue_length_sum += readq.size() + pending.size();
@@ -2066,6 +2524,7 @@ public:
                 pim_job_paused = false;
                 pim_job_work_generated = 0;
                 pim_job_work_issued = 0;
+                pim_job_epoch_cnt = 0;
                 pim_job_start_clk = clk;
                 last_ref_epoch = clk;
                 prev_epoch_clk = clk;
@@ -2081,6 +2540,7 @@ public:
                 } else {
                     turn_P_limit = P_limit;
                 }
+                init_job_meta_for_start();
                 epoch_host_served = 0;
                 epoch_host_budget = 0;
                 epoch_pim_served = 0;
@@ -2137,7 +2597,9 @@ public:
                         prev_epoch_pim_issued = 0;
                     }
                     Request preq = pim_gen.generate_micro_request(clk);
-                    preq.type = Request::Type::PIM_READ;
+                    if (pim_gen.kernel_type == PIMRequestGenerator::PimKernelType::GEMV) {
+                        preq.type = Request::Type::PIM_READ;
+                    }
                     preq.arrive = clk;
                     target_q.q.push_back(preq);
                     pim_job_work_generated++;
@@ -2210,6 +2672,7 @@ public:
                 last_ref_epoch = clk;
                 long elapsed_in_job = max(1L, clk - pim_job_start_clk);
                 if (effective_target_T > 0 && total_pim_work > 0) {
+                    pim_job_epoch_cnt++;
                     // ComPASS Sec 5.4 Eq. (1)-(2): current job issued progress rate vs target rate (0.90*T)
                     double current_rate = (double)pim_job_work_issued / (double)elapsed_in_job;
                     double expected_rate = (double)total_pim_work / (double)effective_target_T;
@@ -2351,6 +2814,9 @@ public:
                                     qos_p_boost_mult = max(2, qos_p_boost_mult);
                                 }
                                 qos_p_boost_active = true;
+                                if (cur_job_p_boost_onset_ep < 0) {
+                                    cur_job_p_boost_onset_ep = pim_job_epoch_cnt;
+                                }
                             }
                         }
                     } else {
@@ -2413,10 +2879,21 @@ public:
 
                     int eff_N_now = compute_host_turn_quota();
                     int lent_now = (policy_type == PolicyType::E_BLC && eblc_lending && !(eblc_qos && qos_at_risk)) ? eblc_elastic_quota : 0;
+                    int turn_P_now = compute_pim_turn_quota();
+                    cur_job_max_P_used = max(cur_job_max_P_used, turn_P_now);
+                    long cum_elapsed_now = (policy_type == PolicyType::E_BLC && eblc_qos) ? log_elapsed : elapsed_in_job;
+                    double cum_rate_now = (pim_job_work_issued > 0)
+                        ? ((double)pim_job_work_issued / (double)max(1L, cum_elapsed_now))
+                        : (1.0 / max(1e-9, fallback_ticks_per_req));
+                    int min_ep_now = (policy_type == PolicyType::E_BLC && eblc_qos)
+                        ? (eblc_qos_warm_start ? 1 : (prev_job_p_boosted ? 2 : 3))
+                        : 0;
                     N_timeline.push_back(TimelineSample{
                         clk, N_limit, lent_now, eff_N_now,
                         delta, host_util, pim_job_work_issued, pim_rem, log_elapsed, recent_rate, log_slack,
-                        log_qos_rate, log_slack_ratio, qos_slack_tier, qos_at_risk ? 1 : 0
+                        log_qos_rate, log_slack_ratio, qos_slack_tier, qos_at_risk ? 1 : 0,
+                        (long)pim_jobs_done.value(), pim_job_epoch_cnt, total_pim_work, target_time_T, cur_job_kernel_id,
+                        qos_smoothed_rate, cum_rate_now, turn_P_now, prev_job_p_boosted ? 1 : 0, min_ep_now
                     });
                 }
             }

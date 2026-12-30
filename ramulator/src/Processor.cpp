@@ -136,6 +136,14 @@ void Processor::reset_stats() {
         ipcs[i] = -1;
 }
 
+void Processor::splice_traces(const std::vector<std::string>& trace_paths) {
+    if (trace_paths.empty()) return;
+    for (unsigned int i = 0; i < cores.size(); i++) {
+        const std::string& path = trace_paths[i % trace_paths.size()];
+        cores[i]->switch_trace(path.c_str());
+    }
+}
+
 Core::Core(const Config& configs, int coreid,
     const char* trace_fname, function<bool(Request)> send_next,
     Cache* llc, std::shared_ptr<CacheSystem> cachesys, MemoryBase& memory)
@@ -320,6 +328,23 @@ void Core::reset_stats() {
     reached_limit = false;
 }
 
+void Core::switch_trace(const char* trace_fname) {
+    trace.switch_file(trace_fname);
+    if (no_core_caches) {
+        more_reqs = trace.get_filtered_request(
+            bubble_cnt, req_addr, req_type);
+        if (req_addr != -1) {
+            req_addr = memory.page_allocator(req_addr, id);
+        }
+    } else {
+        more_reqs = trace.get_unfiltered_request(
+            bubble_cnt, req_addr, req_type);
+        if (req_addr != -1) {
+            req_addr = memory.page_allocator(req_addr, id);
+        }
+    }
+}
+
 bool Window::is_full()
 {
     return load == depth;
@@ -381,6 +406,23 @@ Trace::Trace(const char* trace_fname) : file(trace_fname), trace_name(trace_fnam
 {
     if (!file.good()) {
         std::cerr << "Bad trace file: " << trace_fname << std::endl;
+        exit(1);
+    }
+}
+
+void Trace::switch_file(const char* trace_fname)
+{
+    if (file.is_open()) {
+        file.close();
+    }
+    file.clear();
+    file.open(trace_fname);
+    trace_name = trace_fname;
+    has_write = false;
+    write_addr = 0;
+    line_num = 0;
+    if (!file.good()) {
+        std::cerr << "Bad splice trace file: " << trace_fname << std::endl;
         exit(1);
     }
 }

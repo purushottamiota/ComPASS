@@ -26,6 +26,7 @@ public:
     // trace file format 2:
     // [address(hex)] [R/W]
     bool get_dramtrace_request(long& req_addr, Request::Type& req_type);
+    void switch_file(const char* trace_fname);
 
     long expected_limit_insts = 0;
 
@@ -73,6 +74,7 @@ public:
     void tick();
     void receive(Request& req);
     void reset_stats();
+    void switch_trace(const char* trace_fname);
     double calc_ipc();
     bool finished();
     bool has_reached_limit();
@@ -123,6 +125,7 @@ public:
     void tick();
     void receive(Request& req);
     void reset_stats();
+    void splice_traces(const std::vector<std::string>& trace_paths);
     bool finished();
     bool has_reached_limit();
     long get_insts(); // the total number of instructions issued to all cores

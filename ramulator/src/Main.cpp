@@ -189,6 +189,27 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
     long target_time_T = memory.pim_target_time();
     bool pim_win_captured = false;
     bool iso_tgt_captured = false;
+    long host_splice_epoch = -1;
+    long host_splice_job = 0;
+    bool host_splice_done = false;
+    std::vector<std::string> host_splice_paths;
+    if (configs["host_splice_epoch"] != "") {
+        host_splice_epoch = std::stol(configs["host_splice_epoch"]);
+    }
+    if (configs["host_splice_job"] != "") {
+        host_splice_job = std::stol(configs["host_splice_job"]);
+    }
+    if (configs["host_splice_traces"] != "") {
+        std::string s = configs["host_splice_traces"];
+        size_t pos = 0;
+        while (pos <= s.size()) {
+            size_t comma = s.find(',', pos);
+            std::string item = (comma == std::string::npos) ? s.substr(pos) : s.substr(pos, comma - pos);
+            if (!item.empty()) host_splice_paths.push_back(item);
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+    }
     long last_chk_dcyc = 0;
     long prev_capped_insts = 0;
     long prev_cpu_cyc = 0;
@@ -228,6 +249,16 @@ void run_cputrace(const Config& configs, Memory<T, Controller>& memory, const st
 
         if (((i % tick_mult) % cpu_tick) == 0) // TODO_hasan: Better if the processor ticks the memory controller
             memory.tick();
+
+        if (pim_active && host_splice_epoch > 0 && !host_splice_done && !host_splice_paths.empty()) {
+            long ep = memory.active_pim_job_epoch(host_splice_job);
+            if (ep >= host_splice_epoch) {
+                proc.splice_traces(host_splice_paths);
+                host_splice_done = true;
+                printf("[HOST-SPLICE] dram_cycle=%ld job=%ld epoch=%ld traces=%zu\n",
+                       memory.dram_cycles(), host_splice_job, ep, host_splice_paths.size());
+            }
+        }
 
         auto sum_capped_insts = [&]() -> long {
             long total = 0;
@@ -458,6 +489,26 @@ int main(int argc, const char *argv[])
         configs.set("eblc_qos_max_p_mult", val);
       } else if (strcmp(flag, "--eblc-prea-look") == 0) {
         configs.set("eblc_prea_look", val);
+      } else if (strcmp(flag, "--pim-work") == 0) {
+        configs.set("pim_work", val);
+      } else if (strcmp(flag, "--pim-job-seq") == 0) {
+        configs.set("pim_job_seq", val);
+      } else if (strcmp(flag, "--pim-job-order-seed") == 0) {
+        configs.set("pim_job_order_seed", val);
+      } else if (strcmp(flag, "--pim-job-repeat-mode") == 0) {
+        configs.set("pim_job_repeat_mode", val);
+      } else if (strcmp(flag, "--pim-kernel") == 0) {
+        configs.set("pim_kernel", val);
+      } else if (strcmp(flag, "--pim-hetero-log") == 0) {
+        configs.set("pim_hetero_log", val);
+      } else if (strcmp(flag, "--results-dir") == 0) {
+        configs.set("results_dir", val);
+      } else if (strcmp(flag, "--host-splice-epoch") == 0) {
+        configs.set("host_splice_epoch", val);
+      } else if (strcmp(flag, "--host-splice-job") == 0) {
+        configs.set("host_splice_job", val);
+      } else if (strcmp(flag, "--host-splice-traces") == 0) {
+        configs.set("host_splice_traces", val);
       } else {
         fprintf(stderr, "Unknown CLI option: %s\n", flag);
         return -1;
