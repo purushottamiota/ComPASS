@@ -302,7 +302,12 @@ def main():
     md.append("**Branch:** `hetero-pim` (`3597e615`) | **Run Set:** `seed0` (`57/57 OK`, `0` failures, `3503.6s`)  ")
     md.append("**Strict Invariant Summary (INV-A2..A7 on E-BLC 19/19 runs):**\n")
     eblc_runs = [runs[(g, s, "eblc")] for g, s in scenarios]
-    md.append(f"- `Useless_ACTs == 0`: `{sum(r['useless_acts']==0 for r in eblc_runs)}/19` PASS (`all 57/57 == 0`)")
+    at_uacts = [r["useless_acts"] for r in runs.values() if r["pol"] != "eblc"]
+    at_uact_zeros = sum(u == 0 for u in at_uacts)
+    md.append(
+        f"- `Useless_ACTs == 0`: `{sum(r['useless_acts']==0 for r in eblc_runs)}/19` PASS "
+        f"(E-BLC `19/19 == 0`; AT-0.90T/0.98T `{at_uact_zeros}/{len(at_uacts)} == 0`, range `{min(at_uacts):,}–{max(at_uacts):,}`)"
+    )
     md.append(f"- `Addr_Overflow == 0`: `{sum(r['addr_overflow']==0 for r in eblc_runs)}/19` PASS (`all 57/57 == 0`)")
     md.append(f"- `host_util <= 1.0000` (INV-A4, E-BLC pairing cap): `{sum(r['max_hutil']<=1.000001 for r in eblc_runs)}/19` PASS (`max={max(r['max_hutil'] for r in eblc_runs):.6f}`)")
     md.append(f"- `min_jobs/ch >= 11` (INV-A6): `{sum(r['min_ch_jobs']>=11 for r in eblc_runs)}/19` PASS (`min={min(r['min_ch_jobs'] for r in eblc_runs)}`, `57/57 >= {min(r['min_ch_jobs'] for r in runs.values())}`)")
