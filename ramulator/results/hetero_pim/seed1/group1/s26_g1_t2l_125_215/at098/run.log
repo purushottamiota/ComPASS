@@ -1,0 +1,25 @@
+[BLC-CONFIG] ch=0 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[PIM-SEQ] ch=0 repeat=hold_last order_seed=-1 n=4: (65536,887410,GEMV) (65536,887410,GEMV) (65536,887410,GEMV) (65536,1526345,GEMV)
+[BLC-CONFIG] ch=1 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=2 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=3 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+tracenum: 16
+trace_list[0]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/706.stockfish_r.trace
+trace_list[1]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/707.ntest_r.trace
+trace_list[2]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/708.sqlite_r.trace
+trace_list[3]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/709.cactus_r.trace
+trace_list[4]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/710.omnetpp_r.trace
+trace_list[5]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/714.cpython_r.trace
+trace_list[6]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/721.gcc_r.trace
+trace_list[7]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/722.palm_r.trace
+trace_list[8]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/723.llvm_r.trace
+trace_list[9]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/727.cppcheck_r.trace
+trace_list[10]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/729.abc_r.trace
+trace_list[11]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/731.astcenc_r.trace
+trace_list[12]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/734.vpr_r.trace
+trace_list[13]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/735.gem5_r.trace
+trace_list[14]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/736.ocio_r.trace
+trace_list[15]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/spec2026_traces/737.gmsh_r.trace
+Warmup complete! Resetting stats...
+Starting the simulation...
+Simulation done. Statistics written to /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/hetero_pim/seed1/group1/s26_g1_t2l_125_215/at098/run.stats

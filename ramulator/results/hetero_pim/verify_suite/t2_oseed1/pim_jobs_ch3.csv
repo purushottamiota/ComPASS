@@ -1,0 +1,4 @@
+job,completed,start_clk,dur,sched_start,end_clk,sched_dur,job_size,target_T,kernel,entry_base_N,prev_p_boosted,min_epochs,p_boost_onset_ep,max_P_used
+0,1,160897,518465,160897,679362,518465,32768,531980,GEMV,64,0,3,3,256
+1,1,801837,516870,801837,1318707,516870,32768,531980,GEMV,16,1,2,-1,64
+2,1,1442777,1143590,1442777,2586367,1143590,65536,1242374,GEMV,16,0,3,-1,64

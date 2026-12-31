@@ -1,0 +1,25 @@
+[BLC-CONFIG] ch=0 policy=E_BLC scope=rank N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,1,1,1 adapt_lend=0 max_lend=16 max_ep_lend=0 decouple=0 warm=0 max_p_mult=4
+[BLC-CONFIG] ch=1 policy=E_BLC scope=rank N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,1,1,1 adapt_lend=0 max_lend=16 max_ep_lend=0 decouple=0 warm=0 max_p_mult=4
+[BLC-CONFIG] ch=2 policy=E_BLC scope=rank N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,1,1,1 adapt_lend=0 max_lend=16 max_ep_lend=0 decouple=0 warm=0 max_p_mult=4
+[BLC-CONFIG] ch=3 policy=E_BLC scope=rank N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,1,1,1 adapt_lend=0 max_lend=16 max_ep_lend=0 decouple=0 warm=0 max_p_mult=4
+tracenum: 16
+trace_list[0]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core12_hmmer.trace
+trace_list[1]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core8_bzip2.trace
+trace_list[2]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core10_gromacs.trace
+trace_list[3]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core14_h264ref.trace
+trace_list[4]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core13_sjeng.trace
+trace_list[5]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core12_hmmer.trace
+trace_list[6]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core8_bzip2.trace
+trace_list[7]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core10_gromacs.trace
+trace_list[8]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core14_h264ref.trace
+trace_list[9]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core13_sjeng.trace
+trace_list[10]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core12_hmmer.trace
+trace_list[11]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core8_bzip2.trace
+trace_list[12]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core10_gromacs.trace
+trace_list[13]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core14_h264ref.trace
+trace_list[14]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core13_sjeng.trace
+trace_list[15]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core12_hmmer.trace
+Warmup complete! Resetting stats...
+Starting the simulation...
+[HOST-SPLICE] dram_cycle=62401 job=0 epoch=5 traces=16
+Simulation done. Statistics written to /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/hetero_pim/seed0/group2/s06_splice_m5/eblc/run.stats

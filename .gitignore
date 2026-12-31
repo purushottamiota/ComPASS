@@ -32,3 +32,9 @@ experiment/runs/
 
 # Uncompressed huge hetero-pim epoch CSV (>200MB; only .csv.gz is committed)
 ramulator/results/hetero_pim/frozen_3seed/trackA_dynamic_epochs.csv
+
+# Local backup snapshots, Python caches, and redundant large raw zips
+local_backups/
+__pycache__/
+*.pyc
+ramulator/results/hetero_pim/res-*.zip

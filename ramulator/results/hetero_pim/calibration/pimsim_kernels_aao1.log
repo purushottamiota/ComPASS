@@ -1,0 +1,81 @@
+== [ComPASS Config] AAO_ENABLED set to 1
+Note: Google Test filter = PIMKernelFixture.gemv_pim_act:PIMKernelFixture.add_pim_act:PIMKernelFixture.mul_pim_act:PIMKernelFixture.relu_pim_act
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from PIMKernelFixture
+[ RUN      ] PIMKernelFixture.gemv_pim_act
+>>PIM Kernel Accuraccy Test
+  Weight data dimension : 4096x4096
+  Input data dimension : 4096
+  Output data dimension : 4096
+[CYCLES] gemv_pim_act [PIM-ACT]  total_cycles=57189
+[CMD-COUNTS] gemv_pim_act [PIM-ACT] #ACT=33984 #PIM_ACT=6464 #PRE=40448 #RD=135168 #WR=1065472
+[PHASE-CMDS] gemv_pim_act [PIM-ACT] phase=preload #ACT=33472 #PIM_ACT=0 #PRE=33472 #PMPRE=0 #RD=0 #WR=1048576
+[PHASE-CMDS] gemv_pim_act [PIM-ACT] phase=region #ACT=0 #PIM_ACT=6464 #PRE=6400 #PMPRE=6400 #RD=131072 #WR=16896
+[PHASE-CMDS] gemv_pim_act [PIM-ACT] phase=readback #ACT=512 #PIM_ACT=0 #PRE=576 #PMPRE=64 #RD=4096 #WR=0
+[B4-HIST] gemv_pim_act [PIM-ACT] total=0
+[AAO-HIST] gemv_pim_act [PIM-ACT] optype=32 count=2048
+[AAO-HIST] gemv_pim_act [PIM-ACT] total=2048
+[PIM-REGION] gemv_pim_act [PIM-ACT] first=44326 last=57006 total=12681 last_preload_wr=44286
+
+> Test Result
+  simulated output comparison via pre-calculated values
+> passed : 4096
+> failed : 0
+[       OK ] PIMKernelFixture.gemv_pim_act (17411 ms)
+[ RUN      ] PIMKernelFixture.add_pim_act
+>>PIM Kernel Accuraccy Test
+  Input/output data dimension : 1048576
+[CYCLES] add_pim_act [PIM-ACT]  total_cycles=9468
+[CMD-COUNTS] add_pim_act [PIM-ACT] #ACT=28608 #PIM_ACT=3136 #PRE=31744 #RD=81920 #WR=139264
+[PHASE-CMDS] add_pim_act [PIM-ACT] phase=preload #ACT=26560 #PIM_ACT=0 #PRE=26560 #PMPRE=0 #RD=0 #WR=131072
+[PHASE-CMDS] add_pim_act [PIM-ACT] phase=region #ACT=0 #PIM_ACT=3136 #PRE=3072 #PMPRE=3072 #RD=16384 #WR=8192
+[PHASE-CMDS] add_pim_act [PIM-ACT] phase=readback #ACT=2048 #PIM_ACT=0 #PRE=2112 #PMPRE=64 #RD=65536 #WR=0
+[B4-HIST] add_pim_act [PIM-ACT] total=0
+[AAO-HIST] add_pim_act [PIM-ACT] total=0
+[PIM-REGION] add_pim_act [PIM-ACT] first=4279 last=7365 total=3087 last_preload_wr=4239
+
+> Test Result
+  simulated output comparison via pre-calculated values
+> passed : 1048576
+> failed : 0
+[       OK ] PIMKernelFixture.add_pim_act (2243 ms)
+[ RUN      ] PIMKernelFixture.mul_pim_act
+>>PIM Kernel Accuraccy Test
+  Input/output data dimension : 2097152
+[CYCLES] mul_pim_act [PIM-ACT]  total_cycles=19194
+[CMD-COUNTS] mul_pim_act [PIM-ACT] #ACT=58368 #PIM_ACT=6208 #PRE=64576 #RD=163840 #WR=278528
+[PHASE-CMDS] mul_pim_act [PIM-ACT] phase=preload #ACT=53248 #PIM_ACT=0 #PRE=53248 #PMPRE=0 #RD=0 #WR=262144
+[PHASE-CMDS] mul_pim_act [PIM-ACT] phase=region #ACT=0 #PIM_ACT=6208 #PRE=6144 #PMPRE=6144 #RD=32768 #WR=16384
+[PHASE-CMDS] mul_pim_act [PIM-ACT] phase=readback #ACT=5120 #PIM_ACT=0 #PRE=5184 #PMPRE=64 #RD=131072 #WR=0
+[B4-HIST] mul_pim_act [PIM-ACT] total=0
+[AAO-HIST] mul_pim_act [PIM-ACT] total=0
+[PIM-REGION] mul_pim_act [PIM-ACT] first=8515 last=14655 total=6141 last_preload_wr=8475
+
+> Test Result
+  simulated output comparison via pre-calculated values
+> passed : 2097152
+> failed : 0
+[       OK ] PIMKernelFixture.mul_pim_act (4470 ms)
+[ RUN      ] PIMKernelFixture.relu_pim_act
+>>PIM Kernel Accuraccy Test
+  Input/output data dimension : 4194304
+[CYCLES] relu_pim_act [PIM-ACT]  total_cycles=25809
+[CMD-COUNTS] relu_pim_act [PIM-ACT] #ACT=64384 #PIM_ACT=8256 #PRE=72640 #RD=294912 #WR=294912
+[PHASE-CMDS] relu_pim_act [PIM-ACT] phase=preload #ACT=53248 #PIM_ACT=0 #PRE=53248 #PMPRE=0 #RD=0 #WR=262144
+[PHASE-CMDS] relu_pim_act [PIM-ACT] phase=region #ACT=0 #PIM_ACT=8256 #PRE=8192 #PMPRE=8192 #RD=32768 #WR=32768
+[PHASE-CMDS] relu_pim_act [PIM-ACT] phase=readback #ACT=11136 #PIM_ACT=0 #PRE=11200 #PMPRE=64 #RD=262144 #WR=0
+[B4-HIST] relu_pim_act [PIM-ACT] total=0
+[AAO-HIST] relu_pim_act [PIM-ACT] total=0
+[PIM-REGION] relu_pim_act [PIM-ACT] first=8515 last=16391 total=7877 last_preload_wr=8475
+
+> Test Result
+  simulated output comparison via pre-calculated values
+> passed : 4194304
+> failed : 0
+[       OK ] PIMKernelFixture.relu_pim_act (7149 ms)
+[----------] 4 tests from PIMKernelFixture (31282 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (31288 ms total)
+[  PASSED  ] 4 tests.

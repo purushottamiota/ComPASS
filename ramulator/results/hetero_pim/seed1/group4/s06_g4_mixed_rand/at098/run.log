@@ -1,0 +1,25 @@
+[BLC-CONFIG] ch=0 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[PIM-SEQ] ch=0 repeat=cycle order_seed=1 n=8: (32768,620643,GEMV) (32768,620643,GEMV) (32768,1721913,ADD) (32768,1721913,MUL) (32768,1884614,ReLU) (32768,1721913,MUL) (32768,1884614,ReLU) (32768,1721913,ADD)
+[BLC-CONFIG] ch=1 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=2 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+[BLC-CONFIG] ch=3 policy=AT_BLC scope=channel N=64 P=64 N_min=16 N_max=128 step=8 lambda=0.01 batch=64 stream=1 duty=0.83 rq_cap=0.5 eblc_flags=0,0,0,0 adapt_lend=0 max_lend=16 max_ep_lend=32 decouple=0 warm=0 max_p_mult=2
+tracenum: 16
+trace_list[0]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core0_mcf.trace
+trace_list[1]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core1_lbm.trace
+trace_list[2]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core2_milc.trace
+trace_list[3]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core3_leslie3d.trace
+trace_list[4]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core4_soplex.trace
+trace_list[5]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core5_gemsfdtd.trace
+trace_list[6]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core6_libquantum.trace
+trace_list[7]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core7_omnetpp.trace
+trace_list[8]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core8_bzip2.trace
+trace_list[9]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core9_zeusmp.trace
+trace_list[10]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core10_gromacs.trace
+trace_list[11]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core11_cactusadm.trace
+trace_list[12]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core12_hmmer.trace
+trace_list[13]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core13_sjeng.trace
+trace_list[14]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core14_h264ref.trace
+trace_list[15]: /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/cputraces/16core_traces/core15_xalancbmk.trace
+Warmup complete! Resetting stats...
+Starting the simulation...
+Simulation done. Statistics written to /mnt/c/Users/purushottam/Desktop/memory_project/ramulator/results/hetero_pim/seed1/group4/s06_g4_mixed_rand/at098/run.stats
