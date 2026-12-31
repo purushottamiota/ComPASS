@@ -1,8 +1,6 @@
 \documentclass[10pt,conference,compsoc]{IEEEtran}
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
-\usepackage{algorithm}
-\usepackage{algpseudocode}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{multirow}
@@ -10,6 +8,8 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
 \usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
 
 \hypersetup{colorlinks=true,linkcolor=blue!70!black,citecolor=blue!70!black,urlcolor=blue!70!black}
 \setlength{\textfloatsep}{5.2pt plus 1pt minus 1pt}
@@ -246,10 +246,12 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
   \If{$(req_p, cmd_p)$ ready}
     \State Issue PIM command and \textbf{return}
   \EndIf
-  \State $r_p \gets \texttt{rank}(\texttt{pim\_q.front}())$
-  \If{$r_p \text{ in host mode} \land \neg\texttt{qos\_at\_risk} \land \neg\texttt{draining\_pim} \land \neg\texttt{rank\_has\_actq}(r_p)$}
-    \If{$\text{clk} + n_{\text{RTP}} \le \text{act\_clk}[r_p] + n_{\text{RAS}}$}
-      \State Issue open-row host read on $r_p$ ($\neg\texttt{bank\_has\_actq}$) tagged \texttt{is\_blp\_bypass}; \textbf{return}
+  \If{$\neg\texttt{pim\_q.empty}() \land \neg\texttt{qos\_at\_risk} \land \neg\texttt{draining\_pim}$}
+    \State $r_p \gets \texttt{rank}(\texttt{pim\_q.front}())$
+    \If{$r_p \text{ in host mode} \land \neg\texttt{rank\_has\_actq}(r_p)$}
+      \If{$\text{clk} + n_{\text{RTP}} \le \text{act\_clk}[r_p] + n_{\text{RAS}}$}
+        \State Issue open-row host read on $r_p$ ($\neg\texttt{bank\_has\_actq}$) tagged \texttt{is\_blp\_bypass}; \textbf{return}
+      \EndIf
     \EndIf
   \EndIf
   \If{$\neg\texttt{draining\_pim}$}
@@ -315,9 +317,10 @@ Once per $t_{\text{REFI}}$ (Algorithm~\ref{alg:epoch}), E-BLC updates an unsigne
 \label{alg:epoch}
 \scriptsize
 \begin{algorithmic}[1]
+\State $\texttt{fallback\_q} \gets (W \ll 16) / \lfloor 0.90T \rfloor$
 \State $\texttt{recent\_q} \gets (\texttt{d\_issued} \ll 16) / dt$
 \If{$\neg\texttt{rate\_valid}$}
-  \State $\texttt{ema\_q} \gets (\texttt{d\_issued} > 0) \text{ ? } \texttt{recent\_q} : \texttt{fallback\_q}$ \Comment{$\texttt{fallback\_q} = (W \ll 16) / \lfloor 0.90T \rfloor$}
+  \State $\texttt{ema\_q} \gets (\texttt{d\_issued} > 0) \text{ ? } \texttt{recent\_q} : \texttt{fallback\_q}$
 \Else
   \State $\texttt{ema\_q} \gets \texttt{ema\_q} - (\texttt{ema\_q} \gg 2) + (\texttt{recent\_q} \gg 2)$ \Comment{$\alpha = 0.25$}
 \EndIf
