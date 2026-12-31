@@ -29,3 +29,6 @@ step3_results.txt
 PIMSimulator/step3_results.txt
 PIMSimulator/googletest/
 experiment/runs/
+
+# Uncompressed huge hetero-pim epoch CSV (>200MB; only .csv.gz is committed)
+ramulator/results/hetero_pim/frozen_3seed/trackA_dynamic_epochs.csv
