@@ -1,0 +1,89 @@
+{
+  "branch": "hetero-pim",
+  "tag": "pim-hetero-v1",
+  "main_baseline_commit": "4e584cc0749b17336eafa7a923624189857f3759",
+  "seed0_commit": "3597e615457e5cdaf706e23691ae7ab7e8faec99",
+  "binary_source_commit": "56617bbdbfcd939c9b6b28826df867a334720d9e",
+  "pim_hetero_v1_commit": "bbcfe7d678a9accd18e60de6fdd84031565a030c",
+  "note_tag_commit": "Tag pim-hetero-v1 is placed on the commit immediately adding this provenance.json atop pim_hetero_v1_commit.",
+  "gxx_version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "uname_a": "Linux DESKTOP-828PQJS 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "binary_sha256": "a75deb09b6fb13db21ae17443f216f6f04b3acb7aea5022b704107b21c1f64c2",
+  "cfg_sha256": {
+    "base_at090_2m.cfg": "24f71c7ed7c5d7549c1100285ee65b15a7653ef71ce65006ef87678407b469c4",
+    "base_at090_6m.cfg": "337239bf1f8cea038c7e005713b9046ec39f1bd282f6ab0193a8c6c87953e6d4",
+    "base_at098_2m.cfg": "09f61f5dba0c886e4429b0d2d41d1308fcf98e1998c890912b844deff1d49801",
+    "base_at098_6m.cfg": "d1a83231ff6f30c6d29af897def1207698c2257478922289e1a55b007fbb903a",
+    "base_eblc_2m.cfg": "e519ef5c657413e6f78f8dd285072b1f3f16ec99e7c87f0d74e71500b72eaf41",
+    "base_eblc_6m.cfg": "0d82a22c9d433ddc016464ad3ab9b4a4cb419c34e479816b9ab9f87d7b3aa5a1",
+    "xprod_dyn_pim.cfg": "0f9a9ecb011983445c76591a855d2635954d4af3edec9d0e12ed8ac3737176d7",
+    "xprod_dyn_pim_at090.cfg": "2708495f6b2e9f130fcf295fc39567f0f28975e1fe37670ea8f47a61d253a90e",
+    "xprod_dyn_pim_at098.cfg": "123205a0d1d2528d7a50978f60771bf9109c4d637b6fca4bcc22fc829f557687"
+  },
+  "parity_verification": {
+    "inv_a1_vs_exp_eblc_stats": {
+      "ref_keys": 2098,
+      "new_keys": 2098,
+      "diffs": 0,
+      "extra": 0
+    },
+    "full_stats_diffs_vs_3597e615": {
+      "parity_s06_215": {
+        "lines": [
+          3172,
+          3172
+        ],
+        "diffs": 0
+      },
+      "smoke_g1_lt": {
+        "lines": [
+          3172,
+          3172
+        ],
+        "diffs": 0
+      },
+      "smoke_g2_splice": {
+        "lines": [
+          3172,
+          3172
+        ],
+        "diffs": 0
+      },
+      "smoke_g3_sizes": {
+        "lines": [
+          3172,
+          3172
+        ],
+        "diffs": 0
+      },
+      "smoke_g4_kernel": {
+        "lines": [
+          3172,
+          3172
+        ],
+        "diffs": 0
+      }
+    },
+    "negative_cli_tests_passed": "8/8 (all rc=1)",
+    "xprod_cfg_smokes": {
+      "xprod_dyn_pim.cfg": {
+        "rc": 0,
+        "max_sz": 98304,
+        "completed_ch0": 5,
+        "misses_ch0": 0
+      },
+      "xprod_dyn_pim_at090.cfg": {
+        "rc": 0,
+        "max_sz": 98304,
+        "completed_ch0": 5,
+        "misses_ch0": 2
+      },
+      "xprod_dyn_pim_at098.cfg": {
+        "rc": 0,
+        "max_sz": 98304,
+        "completed_ch0": 5,
+        "misses_ch0": 2
+      }
+    }
+  }
+}
