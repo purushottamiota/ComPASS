@@ -230,25 +230,26 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
 \scriptsize
 \begin{algorithmic}[1]
 \If{ready refresh in \texttt{otherq}}
-  \State Issue refresh and \Return
+  \State Issue refresh and \textbf{return}
 \EndIf
 \If{ready activation in \texttt{actq}}
-  \State Issue activation and \Return
+  \State Issue activation and \textbf{return}
 \EndIf
 \State Update turn handoff if quota met and no in-flight/paired bursts remain ($v \gets 0$ on PIM entry)
 \If{\texttt{tb\_pim\_turn}}
-  \State $(req_p, cmd_p) \gets \texttt{best\_pim}(\texttt{pim\_q}, r_p)$
-  \If{$cmd_p = \text{PREA} \land \neg\texttt{draining\_pim} \land \neg\texttt{qos\_at\_risk} \land v < 2$}
+  \State $(req_p, cmd_p) \gets \texttt{best\_pim}(\texttt{pim\_q})$; $r_p \gets \texttt{rank}(req_p)$
+  \If{$cmd_p = \text{Mode-PREA} \land \neg\texttt{draining\_pim} \land \neg\texttt{qos\_at\_risk} \land v < 2$}
     \If{$\exists$ ready non-\texttt{PREA} host hit on $r_p$ ($\neg\texttt{bank\_has\_actq}$)}
-      \State Issue host read tagged \texttt{is\_blp\_bypass}; $v \gets v + 1$; \Return
+      \State Issue host read tagged \texttt{is\_blp\_bypass}; $v \gets v + 1$; \textbf{return}
     \EndIf
   \EndIf
   \If{$(req_p, cmd_p)$ ready}
-    \State Issue PIM command and \Return
+    \State Issue PIM command and \textbf{return}
   \EndIf
-  \If{$\neg\texttt{qos\_at\_risk} \land \neg\texttt{draining\_pim} \land \neg\texttt{rank\_has\_actq}(r_p)$}
+  \State $r_p \gets \texttt{rank}(\texttt{pim\_q.front}())$
+  \If{$r_p \text{ in host mode} \land \neg\texttt{qos\_at\_risk} \land \neg\texttt{draining\_pim} \land \neg\texttt{rank\_has\_actq}(r_p)$}
     \If{$\text{clk} + n_{\text{RTP}} \le \text{act\_clk}[r_p] + n_{\text{RAS}}$}
-      \State Issue open-row host read on $r_p$ ($\neg\texttt{bank\_has\_actq}$) tagged \texttt{is\_blp\_bypass}; \Return
+      \State Issue open-row host read on $r_p$ ($\neg\texttt{bank\_has\_actq}$) tagged \texttt{is\_blp\_bypass}; \textbf{return}
     \EndIf
   \EndIf
   \If{$\neg\texttt{draining\_pim}$}
@@ -315,12 +316,12 @@ Once per $t_{\text{REFI}}$ (Algorithm~\ref{alg:epoch}), E-BLC updates an unsigne
 \scriptsize
 \begin{algorithmic}[1]
 \State $\texttt{recent\_q} \gets (\texttt{d\_issued} \ll 16) / dt$
-\If{first non-zero epoch}
-  \State $\texttt{ema\_q} \gets \texttt{recent\_q}$ \Comment{fallback $(W \ll 16) / \lfloor 0.90T \rfloor$}
+\If{$\neg\texttt{rate\_valid}$}
+  \State $\texttt{ema\_q} \gets (\texttt{d\_issued} > 0) \text{ ? } \texttt{recent\_q} : \texttt{fallback\_q}$ \Comment{$\texttt{fallback\_q} = (W \ll 16) / \lfloor 0.90T \rfloor$}
 \Else
   \State $\texttt{ema\_q} \gets \texttt{ema\_q} - (\texttt{ema\_q} \gg 2) + (\texttt{recent\_q} \gg 2)$ \Comment{$\alpha = 0.25$}
 \EndIf
-\State $\texttt{cum\_q} \gets (\texttt{issued} \ll 16) / \texttt{elapsed}$
+\State $\texttt{cum\_q} \gets (\texttt{issued} > 0) \text{ ? } ((\texttt{issued} \ll 16) / \texttt{elapsed}) : \texttt{fallback\_q}$
 \State $\texttt{blend\_q} \gets \max(1, (\texttt{ema\_q} + \texttt{cum\_q}) \gg 1)$
 \State $\texttt{pred\_comp} \gets \texttt{elapsed} + (\texttt{pim\_rem} \ll 16) / \texttt{blend\_q}$
 \If{$\texttt{pred\_comp} \ge 5T$}
@@ -329,10 +330,12 @@ Once per $t_{\text{REFI}}$ (Algorithm~\ref{alg:epoch}), E-BLC updates an unsigne
   \State $\texttt{sr\_q} \gets \text{clamp}(((T - \texttt{pred\_comp}) \ll 12) / T, -32768, 32767)$
 \EndIf
 \State $\texttt{d\_sr} \gets \texttt{sr\_q} - \texttt{prev\_sr}$
-\State FSM ($0.02/0.05/0.06/0.08$): set \texttt{qos\_at\_risk} if $\texttt{ep}\ge 2 \land \texttt{sr\_q}\le 0.02$; clear if $\ge 0.05$; $\texttt{tier}=1$ on $\ge 0.08$, exit $<0.06$
+\State FSM ($0.02/0.05/0.06/0.08$, Q4.12 thresholds scaled by $2^{12}$): set \texttt{qos\_at\_risk} if $\texttt{ep}\ge 2 \land \texttt{sr\_q}\le 0.02$; clear if $\ge 0.05$; $\texttt{tier}=1$ on $\ge 0.08$, exit $<0.06$
 \If{\texttt{qos\_at\_risk}}
-  \If{risk entry} $N_{\text{limit}} \gets \max(N_{\min}, \min(\lfloor N_{\text{limit}}/2\rfloor, N_{\text{limit}}-2d))$
-  \Else\ $N_{\text{limit}} \gets \max(N_{\min}, N_{\text{limit}}-2d)$
+  \If{risk entry}
+    \State $N_{\text{limit}} \gets \max(N_{\min}, \min(\lfloor N_{\text{limit}}/2\rfloor, N_{\text{limit}}-2d))$
+  \Else
+    \State $N_{\text{limit}} \gets \max(N_{\min}, N_{\text{limit}}-2d)$
   \EndIf
 \ElsIf{$\texttt{tier}=1 \land \texttt{host\_util}>0.50 \land \texttt{d\_sr}\ge -0.004$}
   \State $N_{\text{limit}} \gets \min(N_{\max}, N_{\text{limit}} + d)$
