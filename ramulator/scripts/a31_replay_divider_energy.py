@@ -320,6 +320,8 @@ def audit_divider_and_adaptation(runs_eblc):
     t2l_exit16_eps = []
     t2l_ramp_eps = []
     splice_lags = defaultdict(list)
+    splice_at_m_risk = defaultdict(int)
+    splice_ch_tot = defaultdict(int)
 
     for (seed, grp, sc), rdir in runs_eblc:
         run_updates = 0
@@ -346,8 +348,12 @@ def audit_divider_and_adaptation(runs_eblc):
                         t2l_ramp_eps.append(reached[0])
             elif grp == "group2":
                 m = int(sc.split("_m")[1])
-                j0 = [r for r in rows if int(r["job_id"]) == 0 and int(r["epoch_idx"]) >= m]
-                post_risk = [int(r["epoch_idx"]) for r in j0 if int(r["qos_at_risk"]) == 1]
+                splice_ch_tot[m] += 1
+                at_m = [r for r in rows if int(r["job_id"]) == 0 and int(r["epoch_idx"]) == m]
+                if at_m and int(at_m[0]["qos_at_risk"]) == 1:
+                    splice_at_m_risk[m] += 1
+                j0_gt = [r for r in rows if int(r["job_id"]) == 0 and int(r["epoch_idx"]) > m]
+                post_risk = [int(r["epoch_idx"]) for r in j0_gt if int(r["qos_at_risk"]) == 1]
                 if post_risk:
                     splice_lags[m].append(post_risk[0] - m)
 
@@ -372,10 +378,11 @@ def audit_divider_and_adaptation(runs_eblc):
         "t2l_ramp_max_ep": max(t2l_ramp_eps) if t2l_ramp_eps else None,
         "t2l_ramp_mean_ep": statistics.mean(t2l_ramp_eps) if t2l_ramp_eps else None,
         "splice_lags": {m: (min(v), statistics.mean(v), max(v)) for m, v in sorted(splice_lags.items())},
+        "splice_already_at_risk": {m: (splice_at_m_risk[m], splice_ch_tot[m]) for m in sorted(splice_ch_tot)},
     }
 
 
-def compute_energy_single(rdir, k_prea=4, trfc_ns=210.0, use_8rank_act=True, include_pim_row_prea=False):
+def compute_energy_single(rdir, k_prea=4, trfc_ns=210.0, use_8rank_act=True, include_pim_row_prea=False, sym_all_prea=False):
     st = parse_stats(os.path.join(rdir, "run.stats"))
     dc = st["ramulator.dram_cycles"]
     ipc_capped = sum(
@@ -399,11 +406,16 @@ def compute_energy_single(rdir, k_prea=4, trfc_ns=210.0, use_8rank_act=True, inc
     pim_rprea_cnt = sum(st.get(f"ramulator.pim_row_prea_count_{c}", 0) for c in range(4))
     pact_cnt = sum(st.get(f"ramulator.pim_act_count_{c}", 0) for c in range(4))
 
-    extra_rprea = (pim_rprea_cnt * 16.0 * E_PRE_1B_NJ) if include_pim_row_prea else 0.0
+    if sym_all_prea:
+        prea_energy = (prea_cnt + rprea_cnt + pim_rprea_cnt) * k_prea * E_PRE_1B_NJ
+        extra_rprea = 0.0
+    else:
+        prea_energy = (prea_cnt + rprea_cnt) * k_prea * E_PRE_1B_NJ
+        extra_rprea = (pim_rprea_cnt * 16.0 * E_PRE_1B_NJ) if include_pim_row_prea else 0.0
     e_ras_nj = (
         act_cnt * E_ACT_1B_NJ
         + pre_cnt * E_PRE_1B_NJ
-        + (prea_cnt + rprea_cnt) * k_prea * E_PRE_1B_NJ
+        + prea_energy
         + pact_cnt * E_PIM_ACT_NJ
         + extra_rprea
     )
@@ -490,11 +502,15 @@ def main():
         e_k1 = compute_energy_single(rdir, k_prea=1, trfc_ns=210.0, use_8rank_act=True, include_pim_row_prea=False)
         e_k16 = compute_energy_single(rdir, k_prea=16, trfc_ns=210.0, use_8rank_act=True, include_pim_row_prea=False)
         e_const3n = compute_energy_single(rdir, k_prea=4, trfc_ns=210.0, use_8rank_act=False, include_pim_row_prea=False)
+        e_sym4 = compute_energy_single(rdir, k_prea=4, trfc_ns=210.0, use_8rank_act=True, sym_all_prea=True)
+        e_sym16 = compute_energy_single(rdir, k_prea=16, trfc_ns=210.0, use_8rank_act=True, sym_all_prea=True)
         e_rprea16 = compute_energy_single(rdir, k_prea=4, trfc_ns=210.0, use_8rank_act=True, include_pim_row_prea=True)
         e_nom["epb_280"] = e_280["e_per_burst_nj"]
         e_nom["epb_k1"] = e_k1["e_per_burst_nj"]
         e_nom["epb_k16"] = e_k16["e_per_burst_nj"]
         e_nom["epb_const3n"] = e_const3n["e_per_burst_nj"]
+        e_nom["epb_sym_all_k4"] = e_sym4["e_per_burst_nj"]
+        e_nom["epb_sym_all_k16"] = e_sym16["e_per_burst_nj"]
         e_nom["epb_rprea16"] = e_rprea16["e_per_burst_nj"]
         per_key[(seed, grp, sc, pol)] = e_nom
 
@@ -507,7 +523,8 @@ def main():
             "total_bursts", "e_per_burst_nj", "edp_host_idx",
             "d_eb_vs_90_pct", "d_edp_vs_90_pct", "d_edp_vs_98_pct",
             "host_rd", "host_wr", "pim_rd", "pim_wr", "pim_row_prea_cnt",
-            "epb_280_nj", "epb_k1_nj", "epb_k16_nj", "epb_const3n_nj", "epb_with_pim_row_prea16_nj",
+            "epb_280_nj", "epb_k1_nj", "epb_k16_nj", "epb_const3n_nj",
+            "epb_sym_all_k4_nj", "epb_sym_all_k16_nj", "epb_with_pim_row_prea16_nj",
         ]
         w = csv.DictWriter(f, fieldnames=fn)
         w.writeheader()
@@ -532,6 +549,8 @@ def main():
                 "pim_row_prea_cnt": r["pim_row_prea_cnt"],
                 "epb_280_nj": f"{r['epb_280']:.6f}", "epb_k1_nj": f"{r['epb_k1']:.6f}",
                 "epb_k16_nj": f"{r['epb_k16']:.6f}", "epb_const3n_nj": f"{r['epb_const3n']:.6f}",
+                "epb_sym_all_k4_nj": f"{r['epb_sym_all_k4']:.6f}",
+                "epb_sym_all_k16_nj": f"{r['epb_sym_all_k16']:.6f}",
                 "epb_with_pim_row_prea16_nj": f"{r['epb_rprea16']:.6f}",
             }
             w.writerow(row)
@@ -547,7 +566,8 @@ def main():
             "d_eb_vs_90_mean_pct", "d_eb_vs_98_mean_pct",
             "d_edp_vs_90_mean_pct", "d_edp_vs_98_mean_pct",
             "eb_avg_8rank_act_pct", "at90_avg_8rank_act_pct",
-            "d_eb_280ns_pct", "d_eb_k1_pct", "d_eb_k16_pct", "d_eb_rprea16_pct",
+            "d_eb_280ns_pct", "d_eb_k1_pct", "d_eb_k16_pct",
+            "d_eb_sym_k4_pct", "d_eb_sym_k16_pct", "d_eb_rprea16_pct",
         ]
         w = csv.DictWriter(f, fieldnames=fn)
         w.writeheader()
@@ -562,6 +582,8 @@ def main():
             deb280 = [(eeb[i]["epb_280"] / e90[i]["epb_280"] - 1.0) * 100.0 for i in range(3)]
             debk1 = [(eeb[i]["epb_k1"] / e90[i]["epb_k1"] - 1.0) * 100.0 for i in range(3)]
             debk16 = [(eeb[i]["epb_k16"] / e90[i]["epb_k16"] - 1.0) * 100.0 for i in range(3)]
+            debsym4 = [(eeb[i]["epb_sym_all_k4"] / e90[i]["epb_sym_all_k4"] - 1.0) * 100.0 for i in range(3)]
+            debsym16 = [(eeb[i]["epb_sym_all_k16"] / e90[i]["epb_sym_all_k16"] - 1.0) * 100.0 for i in range(3)]
             debrp = [(eeb[i]["epb_rprea16"] / e90[i]["epb_rprea16"] - 1.0) * 100.0 for i in range(3)]
             arow = {
                 "group": grp, "scenario_id": sc,
@@ -578,6 +600,8 @@ def main():
                 "d_eb_280ns_pct": f"{statistics.mean(deb280):+.2f}",
                 "d_eb_k1_pct": f"{statistics.mean(debk1):+.2f}",
                 "d_eb_k16_pct": f"{statistics.mean(debk16):+.2f}",
+                "d_eb_sym_k4_pct": f"{statistics.mean(debsym4):+.2f}",
+                "d_eb_sym_k16_pct": f"{statistics.mean(debsym16):+.2f}",
                 "d_eb_rprea16_pct": f"{statistics.mean(debrp):+.2f}",
             }
             w.writerow(arow)
@@ -627,16 +651,20 @@ def main():
         f"- **Observed Adaptation Latency Across Seeds 0–2:**",
         f"  - Group 1 `L->T` `base_N -> 16` drop: mean `{div_res['l2t_drop_mean_ep']:.2f}` epochs, max **`{div_res['l2t_drop_max_ep']}` epochs**",
         f"  - Group 1 `T->L` `base_N >= 48` recovery (out of `N_min=16`): mean `{div_res['t2l_exit16_mean_ep']:.2f}` epochs, max **`{div_res['t2l_exit16_max_ep']}` epochs** (`base_N=128` equilibrium ceiling when hit: mean `{div_res['t2l_ramp_mean_ep']:.1f}`, max `{div_res['t2l_ramp_max_ep']}` epochs)",
-        f"  - Group 2 mid-job Low->High splice `qos_at_risk=1` detection lag (post-splice epochs after `m`): "
-        + ", ".join(f"`m={m}`: min/mean/max `{v[0]}/{v[1]:.1f}/{v[2]}` ep" for m, v in div_res["splice_lags"].items()),
+        f"  - Group 2 mid-job Low->High splice `qos_at_risk=1` detection lag (strictly `epoch_idx > m` after splice): "
+        + ", ".join(
+            f"`m={m}`: min/mean/max `{v[0]}/{v[1]:.1f}/{v[2]}` ep (already `qos_at_risk=1` at `ep={m}`: `{div_res['splice_already_at_risk'][m][0]}/{div_res['splice_already_at_risk'][m][1]}` ch)"
+            for m, v in div_res["splice_lags"].items()
+        ),
         "",
         "## 3. INV-A9 Micron Y4BM (`7500 Mb/s WT`, `t_BL = 2.1333 ns`, `k_PREA = 4` Nominal, 8-Rank `active_cycles`) Energy & EDP",
         "- **Group 4 `PIM_WRITE` Accounting:** Separated `Host_RD = read_transaction_bytes // 32`, `Host_WR = write_transaction_bytes // 32`, `PIM_RD = rd_count - Host_RD`, and `PIM_WR = wr_count - Host_WR`. Charges `Host_RD` at `E_RD_core + E_RD_io = 1.0638 nJ`, `PIM_RD` at `E_RD_core = 0.9407 nJ` (excludes `VDDQ` external DQ), and `Host_WR + PIM_WR` at `E_WR_core = 0.6120 nJ` (proxy assumption: internal bank write draws core array/periphery `P_IDD4W,core - P_IDD3N_core` without off-chip `VDDQ` termination; reduces identically to `GEMV` when `PIM_WR = 0`).",
+        "- **Note on `s26_g1_t2l_125_215`:** E-BLC reduces `E/burst` (`-2.30%` vs `AT-0.90T`), whereas the `+10.54%` `EDP_host` comes from the capped-IPC artifact where `AT-BLC` misses Phase-1 deadlines.",
         f"- **3-Seed Geometric Mean across all 19 Track A Scenarios (`57` E-BLC vs `57` AT-0.90T / AT-0.98T runs):**",
         f"  - vs. **`AT-BLC (0.90T)`**: `EDP_host` = **`{gs90[0]:+.2f}%`**, `E/burst` = **`{gs90[1]:+.2f}%`**, standalone IPC effect = **`{gs90[2]:+.2f}%`** (log-additive attribution: **`{gs90[3]:.1f}%` from Host IPC / `{gs90[4]:.1f}%` from DRAM E/burst**)",
         f"  - vs. **`AT-BLC (0.98T)`**: `EDP_host` = **`{gs98[0]:+.2f}%`**, `E/burst` = **`{gs98[1]:+.2f}%`**, standalone IPC effect = **`{gs98[2]:+.2f}%`** (log-additive attribution: **`{gs98[3]:.1f}%` from Host IPC / `{gs98[4]:.1f}%` from DRAM E/burst**)",
         "",
-        "| Group / Scenario | E/B `AT90` / `AT98` / `EBLC` (nJ) | Δ(E/B) vs90 / vs98 | Δ(EDP_h) vs90 / vs98 | 8-Rank Act% (90 / EB) | Sensitivity (`280ns` / `k=1` / `k=16` / `+16xRowPREA`) |",
+        "| Group / Scenario | E/B `AT90` / `AT98` / `EBLC` (nJ) | Δ(E/B) vs90 / vs98 | Δ(EDP_h) vs90 / vs98 | 8-Rank Act% (90 / EB) | Sensitivity (`280ns` / `k=1` / `k=16` / `sym-all k=4,16` / `asym +16xRowPREA`) |",
         "|---|---:|---:|---:|---:|---|",
     ]
     for grp, sc in scenarios:
@@ -655,10 +683,12 @@ def main():
         s280 = statistics.mean((eeb[i]["epb_280"] / e90[i]["epb_280"] - 1.0) * 100.0 for i in range(3))
         sk1 = statistics.mean((eeb[i]["epb_k1"] / e90[i]["epb_k1"] - 1.0) * 100.0 for i in range(3))
         sk16 = statistics.mean((eeb[i]["epb_k16"] / e90[i]["epb_k16"] - 1.0) * 100.0 for i in range(3))
+        ss4 = statistics.mean((eeb[i]["epb_sym_all_k4"] / e90[i]["epb_sym_all_k4"] - 1.0) * 100.0 for i in range(3))
+        ss16 = statistics.mean((eeb[i]["epb_sym_all_k16"] / e90[i]["epb_sym_all_k16"] - 1.0) * 100.0 for i in range(3))
         srp = statistics.mean((eeb[i]["epb_rprea16"] / e90[i]["epb_rprea16"] - 1.0) * 100.0 for i in range(3))
         md.append(
             f"| `{grp}/{sc}` | {m90:.3f} / {m98:.3f} / **{meb:.3f}** | {deb90:+.2f}% / {deb98:+.2f}% | "
-            f"**{dedp90:+.2f}%** / {dedp98:+.2f}% | {a90:.1f}% / {aeb:.1f}% | {s280:+.2f}% / {sk1:+.2f}% / {sk16:+.2f}% / {srp:+.2f}% |"
+            f"**{dedp90:+.2f}%** / {dedp98:+.2f}% | {a90:.1f}% / {aeb:.1f}% | {s280:+.2f}% / {sk1:+.2f}% / {sk16:+.2f}% / {ss4:+.2f}%, {ss16:+.2f}% / {srp:+.2f}% |"
         )
 
     rep_p = os.path.join(OUT_DIR, "a31_audit_report.md")

@@ -39,15 +39,47 @@ def exact_wilcoxon(x_vals, y_vals):
     return n, len(nz), mean_d, sd_d, dz, float(res.pvalue)
 
 
+def _binom_two_sided_log10_p(k, n):
+    """Compute exact two-sided binomial (p=0.5) log10(pvalue) using lgamma for underflowed tails."""
+    k_hi = max(k, n - k)
+    ln10 = math.log(10.0)
+    log_p_terms = []
+    lg_n1 = math.lgamma(n + 1)
+    log_half_n = -n * math.log(2.0)
+    for j in range(k_hi, n + 1):
+        lp = lg_n1 - math.lgamma(j + 1) - math.lgamma(n - j + 1) + log_half_n
+        log_p_terms.append(lp)
+    m_max = max(log_p_terms)
+    ln_tail = m_max + math.log(sum(math.exp(x - m_max) for x in log_p_terms))
+    ln_two = math.log(2.0) + ln_tail
+    return min(0.0, ln_two / ln10)
+
+
+def fmt_p_exact(p, k=None, n=None):
+    """Format p-value, falling back to log10-space exact binomial when float64 underflows to 0.0."""
+    if p > 0.0:
+        return f"{p:.4g}"
+    if k is None or n is None or n == 0:
+        return "0"
+    log10_p = _binom_two_sided_log10_p(k, n)
+    exp = math.floor(log10_p)
+    mant = 10.0 ** (log10_p - exp)
+    if mant >= 9.995:
+        mant /= 10.0
+        exp += 1
+    return f"{mant:.2f}e{exp:+d}".replace("+", "")
+
+
 def exact_mcnemar(eb_pass, ref_pass):
     """Exact two-sided McNemar test via exact binomial test on discordant pairs."""
     n10 = sum(1 for e, r in zip(eb_pass, ref_pass) if e == 1 and r == 0)  # EBLC pass, ref fail
     n01 = sum(1 for e, r in zip(eb_pass, ref_pass) if e == 0 and r == 1)  # EBLC fail, ref pass
     n_disc = n10 + n01
     if n_disc == 0:
-        return len(eb_pass), n10, n01, 1.0
+        return len(eb_pass), n10, n01, 1.0, "1"
     p = float(scipy_stats.binomtest(n10, n_disc, 0.5, alternative="two-sided").pvalue)
-    return len(eb_pass), n10, n01, p
+    p_str = fmt_p_exact(p, k=n10, n=n_disc)
+    return len(eb_pass), n10, n01, p, p_str
 
 
 def apply_holm(rows, p_col="raw_p", out_col="holm_p"):
@@ -168,22 +200,32 @@ def main():
                         k = (su, sc, s, ch, jid)
                         ep_l2t.append(int(jobs[(k, "eblc")]["qos_pass"]))
                         rp_l2t.append(int(jobs[(k, ref_pol)]["qos_pass"]))
-        tot_j, n10, n01, mp = exact_mcnemar(ep_l2t, rp_l2t)
-        mcnemar_tests.append(("H3 (L->T Phase-2)", ref_pol, len(g1_l2t)*3, len(g1_l2t)*12, tot_j, n10, n01, mp, "Pooled job-level outcome"))
+        tot_j, n10, n01, mp, mp_str = exact_mcnemar(ep_l2t, rp_l2t)
+        mcnemar_tests.append(("H3 (L->T Phase-2)", ref_pol, len(g1_l2t)*3, len(g1_l2t)*12, tot_j, n10, n01, mp, mp_str, "Pooled job-level outcome"))
 
-    # H3.2: T->L Phase-2 IPC recovery vs AT-0.90T/0.98T (n_runs = 12) + T->L uncapped IPC
+    # H3.2: T->L Phase-2 IPC recovery, full agg_ipc, and uncap_ipc vs AT-0.90T/0.98T (n_runs = 12)
     nj_p2_t2l = sum(sum(1 for j in jobs_by_run[(s, sc, "eblc")] if j["phase_tag"] == "P2") for s in (0, 1, 2) for sc in g1_t2l)
+    nj_t2l_all = sum(len(jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g1_t2l)
     for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
         pairs_p2ipc = [(float(runs[(s, "group1", sc, "eblc")]["phase2_ipc"]),
                         float(runs[(s, "group1", sc, ref_pol)]["phase2_ipc"]))
                        for s in (0, 1, 2) for sc in g1_t2l]
         add_wilcoxon("H3", f"G1 T->L Phase-2 IPC vs {lbl}", "Loose recovery phase IPC (n_runs=12)", "phase2_ipc", pairs_p2ipc, n_ch=48, n_jobs=nj_p2_t2l)
+        pairs_agg_t2l = [(float(runs[(s, "group1", sc, "eblc")]["agg_ipc"]),
+                          float(runs[(s, "group1", sc, ref_pol)]["agg_ipc"]))
+                         for s in (0, 1, 2) for sc in g1_t2l]
+        add_wilcoxon("H3", f"G1 T->L agg_ipc vs {lbl}", "Full-run capped IPC on T->L (n_runs=12)", "agg_ipc", pairs_agg_t2l, n_ch=48, n_jobs=nj_t2l_all)
+        pairs_uncap_t2l = [(float(runs[(s, "group1", sc, "eblc")]["uncap_ipc"]),
+                            float(runs[(s, "group1", sc, ref_pol)]["uncap_ipc"]))
+                           for s in (0, 1, 2) for sc in g1_t2l]
+        add_wilcoxon("H3", f"G1 T->L uncap_ipc vs {lbl}", "Full-run uncapped IPC on T->L (n_runs=12)", "uncap_ipc", pairs_uncap_t2l, n_ch=48, n_jobs=nj_t2l_all)
 
-    # Group 2 mid-job splices: E-BLC vs AT-0.98T agg_ipc (n_runs = 9)
+    # Group 2 mid-job splices: E-BLC vs AT-0.90T and AT-0.98T agg_ipc (n_runs = 9)
     g2_scs = sorted({sc for _, g, sc, _ in runs if g == "group2"})
     nj_g2 = sum(len(jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g2_scs)
-    add_wilcoxon("H3", "G2 Mid-Job Splices IPC vs AT-0.98T", "3 splice epochs x 3 seeds (100% QoS on E-BLC)", "agg_ipc",
-                 [(float(runs[(s, "group2", sc, "eblc")]["agg_ipc"]), float(runs[(s, "group2", sc, "at098")]["agg_ipc"])) for s in (0, 1, 2) for sc in g2_scs], n_ch=36, n_jobs=nj_g2)
+    for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
+        add_wilcoxon("H3", f"G2 Mid-Job Splices IPC vs {lbl}", "3 splice epochs x 3 seeds (100% QoS on E-BLC)", "agg_ipc",
+                     [(float(runs[(s, "group2", sc, "eblc")]["agg_ipc"]), float(runs[(s, "group2", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g2_scs], n_ch=36, n_jobs=nj_g2)
 
     # === H4: Job-Size Scaling & Fixed-Deadline Stress ===
     g3_scs = sorted({sc for _, g, sc, _ in runs if g == "group3"})
@@ -213,8 +255,8 @@ def main():
                         k = (su, sc, s, ch, jid)
                         ep3.append(int(jobs[(k, "eblc")]["qos_pass"]))
                         rp3.append(int(jobs[(k, ref_pol)]["qos_pass"]))
-        tot_j, n10, n01, mp = exact_mcnemar(ep3, rp3)
-        mcnemar_tests.append(("H4 (All G3 sizes)", ref_pol, 12, 48, tot_j, n10, n01, mp, "Pooled job-level outcome"))
+        tot_j, n10, n01, mp, mp_str = exact_mcnemar(ep3, rp3)
+        mcnemar_tests.append(("H4 (All G3 sizes)", ref_pol, 12, 48, tot_j, n10, n01, mp, mp_str, "Pooled job-level outcome"))
 
     # === H5: Kernel Heterogeneity ===
     g4_scs = sorted({sc for _, g, sc, _ in runs if g == "group4"})
@@ -258,26 +300,36 @@ def main():
         "**Experimental-Unit Discipline:** All primary paired exact Wilcoxon signed-rank tests operate at the **`run (seed x scenario)`** unit (no channel/job pseudo-replication). Exact McNemar outcomes on matched `(suite, scenario, seed, ch, job_id)` pairs are reported separately and explicitly labeled as **pooled job-level outcomes**. (`H1, H2, H6` held until Track B's 3-seed CSVs arrive.)",
         "",
         "## 1. Primary Run-Level Paired Exact Wilcoxon Tests (`Holm–Bonferroni alpha = 0.05`)",
-        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | E-BLC Mean | Ref Mean | Mean Δ | Cohen `d_z` | Raw `p` | Holm `p` | Sig? |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---|",
+        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC Mean | Ref Mean | Mean Δ | Cohen `d_z` | Raw `p` | Holm `p` | Sig? |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in primary_tests:
         md.append(
-            f"| **{r['hyp_id']}** | {r['description']} | `({r['n_runs']}, {r['n_channels']}, {r['n_jobs']})` | "
+            f"| **{r['hyp_id']}** | {r['description']} | `({r['n_runs']}, {r['n_channels']}, {r['n_jobs']})` | {r['n_nz']} | "
             f"{r['eblc_mean']:.4f} | {r['ref_mean']:.4f} | {r['mean_diff']:+.4f} | {r['cohen_dz']:+.2f} | "
             f"{r['raw_p']:.4g} | **{r['holm_p']:.4g}** | **{r['sig_005']}** |"
         )
 
     md += [
         "",
+        "*Note (`n_nz`):* `H4 G3 Job-Size QoS% vs AT-0.90T` has `n_nz=6` (`6` of `12` runs tie at `100.0%` QoS across `prop_175`, reducing the effective Wilcoxon rank sample to the `6` non-tied `fixed_200` runs).",
+        "",
         "## 2. Pooled Job-Level Exact McNemar Outcomes *(Explicitly Not Independent Replications)*",
         "| Group Slice | Baseline | `(n_runs, n_ch, n_jobs_matched)` | `E-BLC Pass / Ref Fail (n10)` | `E-BLC Fail / Ref Pass (n01)` | Exact `p` |",
         "|---|---|---|---:|---:|---:|",
     ]
-    for g_lbl, rpol, nr, nc, nj, n10, n01, mp, nt in mcnemar_tests:
-        md.append(f"| {g_lbl} | `{rpol}` | `({nr}, {nc}, {nj})` | **{n10:,}** | {n01:,} | **{mp:.4g}** |")
+    for g_lbl, rpol, nr, nc, nj, n10, n01, mp, mp_str, nt in mcnemar_tests:
+        md.append(f"| {g_lbl} | `{rpol}` | `({nr}, {nc}, {nj})` | **{n10:,}** | {n01:,} | **{mp_str}** |")
 
-    md += ["", "## 3. Reference Comparison vs. Frozen `main` (`85f4cb62`) Constant Controls", *ctrl_lines]
+    md += [
+        "",
+        "## 3. Reference Comparison vs. Frozen `main` (`85f4cb62`) Constant Controls",
+        *ctrl_lines,
+        "",
+        "### Methodological Footnotes",
+        "1. `phase2_ipc` averages only jobs `j = switch..15` (`WIN_JOBS = 16` in `Main.cpp`).",
+        "2. Section 3's frozen `main` Constant `1.50x` control (`7.011` / `37.404` IPC) ran at `2M` insts/core vs. `6M` insts/core on dynamic `L->T` / `T->L`.",
+    ]
 
     rep_p = os.path.join(FROZEN_DIR, "h3_h5_prelim_report.md")
     with open(rep_p, "w", encoding="utf-8", newline="\n") as f:
