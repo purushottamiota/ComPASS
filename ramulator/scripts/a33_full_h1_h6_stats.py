@@ -74,12 +74,45 @@ def exact_wilcoxon(x_vals, y_vals):
     n = len(diffs)
     mean_d = statistics.mean(diffs) if n else 0.0
     sd_d = statistics.stdev(diffs) if n >= 2 else 0.0
-    dz = mean_d / sd_d if sd_d > 0 else float("inf") if mean_d != 0 else 0.0
-    nz = [d for d in diffs if abs(d) > 1e-12]
-    if not nz:
+    dz = mean_d / sd_d if sd_d > 1e-12 else (float("inf") if abs(mean_d) > 1e-12 else 0.0)
+    nz_diffs = [d for d in diffs if abs(d) > 1e-12]
+    if not nz_diffs:
         return n, 0, mean_d, sd_d, dz, 1.0
-    res = scipy_stats.wilcoxon(x_vals, y_vals, zero_method="wilcox", alternative="two-sided", method="exact")
-    return n, len(nz), mean_d, sd_d, dz, float(res.pvalue)
+    try:
+        res = scipy_stats.wilcoxon(nz_diffs, alternative="two-sided", method="exact")
+    except TypeError:
+        res = scipy_stats.wilcoxon(nz_diffs, alternative="two-sided", mode="exact")
+    return n, len(nz_diffs), mean_d, sd_d, dz, float(res.pvalue)
+
+
+def fmt_p_tex(p):
+    """Format p-value in LaTeX math-mode scientific notation (e.g., $7.32\\times 10^{-3}$ or $0.0195$)."""
+    if p >= 1.0:
+        return "$1.000$"
+    if p <= 0.0:
+        return "$0$"
+    if p >= 0.01:
+        return f"${p:.3g}$"
+    s = f"{p:.2e}"
+    mant, exp_s = s.split("e")
+    return f"${mant}\\times 10^{{{int(exp_s)}}}$"
+
+
+def fmt_dz_tex(dz):
+    if math.isinf(dz):
+        return "$+\\infty$" if dz > 0 else "$-\\infty$"
+    return f"{dz:+.2f}"
+
+
+def fmt_p_str_tex(p_str):
+    """Format an already-formatted p-value string (including log10-underflowed strings) for LaTeX."""
+    if "e" in p_str or "E" in p_str:
+        mant, exp_s = p_str.lower().split("e")
+        return f"${mant}\\times 10^{{{int(exp_s)}}}$"
+    try:
+        return fmt_p_tex(float(p_str))
+    except ValueError:
+        return p_str
 
 
 def exact_mcnemar(eb_pass, ref_pass):
@@ -149,48 +182,57 @@ def load_trackb(trackb_dir):
     return b_runs, b_cores, b_eng
 
 
+def is_xprod(k):
+    """Match cross-product dynamic-PIM runs by mix_id (k[1]) or target (k[2])."""
+    return "xprod" in k[1].lower() or "xprod" in k[2].lower() or "dyn" in k[2].lower()
+
+
 def make_synthetic_trackb(tmp_dir):
-    mixes = ["8H_8L", "4H_12L", "12H_4L", "4H_hi_4H_lo_8L", "8H_hi_8L_lo"]
+    specs = [
+        ("spec2026", "S26_4H_12L", ("1.50x", "2.15x"), 4),
+        ("spec2026", "S26_8H_8L", ("1.50x", "2.15x", "dyn_pim"), 8),
+        ("spec2026", "S26_12H_4L", ("1.50x", "2.15x"), 12),
+        ("spec2026", "S26_8H_hi_8L_lo", ("1.50x", "2.15x"), 8),
+        ("spec2006", "S06_8H_8L", ("1.50x", "2.15x"), 8),
+    ]
     run_rows, core_rows, eng_rows = [], [], []
-    for suite in ("spec2006", "spec2026"):
-        for mix in mixes + ["xprod_8H_8L_dyn"]:
-            tgts = ("dyn_pim",) if "xprod" in mix else ("1.50x", "2.15x")
-            for tgt in tgts:
-                for seed in (0, 1, 2):
-                    for pol in ("eblc", "at090", "at098"):
-                        bonus = 0.08 if pol == "eblc" else 0.0
-                        jit = 0.005 * seed
-                        qos = 100.0 if pol == "eblc" else (78.0 if tgt != "2.15x" else 99.0)
-                        epb = 1.32 - (0.04 if pol == "eblc" else 0.0) + jit
-                        ipc = 14.0 + (1.2 if pol == "eblc" else 0.0) + jit
-                        run_rows.append({
-                            "suite": suite, "mix_id": mix, "target": tgt, "insts_limit": 2000000,
-                            "seed": seed, "policy": pol, "agg_ipc": f"{ipc:.4f}",
-                            "ws_total": f"{12.5 + bonus * 8 + jit:.4f}", "ws_H": f"{6.0 + jit:.4f}",
-                            "ws_L": f"{6.5 + bonus * 6 + jit:.4f}", "sd_H_pct": "18.0", "sd_L_pct": f"{12.0 - bonus*25:.2f}",
-                            "wst_core_sd_pct": f"{22.0 - bonus*40 + jit*10:.2f}", "jains_idx": f"{0.86 + bonus*0.5:.4f}",
-                            "job_qos_pct": f"{qos:.2f}", "ch_qos_pct": f"{qos:.2f}", "wrst_over_T": "0.95",
-                            "jobs_per_ch_min": 14, "mode_prea": 1000, "useless_acts": 0 if pol == "eblc" else 500,
-                            "addr_overflow": 0, "max_host_util": 0.99, "cas_conserved": 1, "avg_8rank_active_pct": 62.0,
-                        })
-                        eng_rows.append({
+    for suite, mix, tgts, n_h in specs:
+        for tgt in tgts:
+            for seed in (0, 1, 2):
+                for pol in ("eblc", "at090", "at098"):
+                    bonus = 0.08 if pol == "eblc" else 0.0
+                    jit = 0.005 * seed
+                    qos = 100.0 if pol == "eblc" else (78.0 if tgt != "2.15x" else 99.0)
+                    epb = 1.32 - (0.04 if pol == "eblc" else 0.0) + jit
+                    ipc = 14.0 + (1.2 if pol == "eblc" else 0.0) + jit
+                    run_rows.append({
+                        "suite": suite, "mix_id": mix, "target": tgt, "insts_limit": 2000000,
+                        "seed": seed, "policy": pol, "agg_ipc": f"{ipc:.4f}",
+                        "ws_total": f"{12.5 + bonus * 8 + jit:.4f}", "ws_H": f"{6.0 + jit:.4f}",
+                        "ws_L": f"{6.5 + bonus * 6 + jit:.4f}", "sd_H_pct": "18.0", "sd_L_pct": f"{12.0 - bonus*25:.2f}",
+                        "wst_core_sd_pct": f"{22.0 - bonus*40 + jit*10:.2f}", "jains_idx": f"{0.86 + bonus*0.5:.4f}",
+                        "job_qos_pct": f"{qos:.2f}", "ch_qos_pct": f"{qos:.2f}", "wrst_over_T": "0.95",
+                        "jobs_per_ch_min": 14, "mode_prea": 1000, "useless_acts": 0 if pol == "eblc" else 500,
+                        "addr_overflow": 0, "max_host_util": 0.99, "cas_conserved": 1, "avg_8rank_active_pct": 62.0,
+                    })
+                    eng_rows.append({
+                        "suite": suite, "mix_id": mix, "target": tgt, "seed": seed, "policy": pol,
+                        "e_bg_nj": "1000.0", "e_ref_nj": "200.0", "e_ras_nj": "300.0", "e_cas_nj": "500.0",
+                        "e_tot_nj": "2000.0", "total_bursts": 1500, "e_per_burst_nj": f"{epb:.4f}",
+                        "edp_host_idx": f"{epb / ipc:.6f}", "d_eb_vs_90_pct": "-3.0",
+                        "d_edp_vs_90_pct": "-10.0", "d_edp_vs_98_pct": "-9.5",
+                        "gmean_ipc_share_pct": "72.0", "gmean_eb_share_pct": "28.0",
+                    })
+                    for cid in range(16):
+                        is_h = cid < n_h
+                        ccls = "H_hi" if ("8h_hi_8l_lo" in mix.lower() and is_h) else ("H" if is_h else "L")
+                        core_rows.append({
                             "suite": suite, "mix_id": mix, "target": tgt, "seed": seed, "policy": pol,
-                            "e_bg_nj": "1000.0", "e_ref_nj": "200.0", "e_ras_nj": "300.0", "e_cas_nj": "500.0",
-                            "e_tot_nj": "2000.0", "total_bursts": 1500, "e_per_burst_nj": f"{epb:.4f}",
-                            "edp_host_idx": f"{epb / ipc:.6f}", "d_eb_vs_90_pct": "-3.0",
-                            "d_edp_vs_90_pct": "-10.0", "d_edp_vs_98_pct": "-9.5",
-                            "gmean_ipc_share_pct": "72.0", "gmean_eb_share_pct": "28.0",
+                            "core_id": cid, "trace_name": f"trace_{cid}", "core_class": ccls,
+                            "ipc_shared": f"{1.2 + bonus:.4f}", "ipc_1core_alone": "1.6", "ipc_16c_alone": "1.5",
+                            "norm_speedup": f"{0.80 + bonus:.4f}", "slowdown_pct": f"{20.0 - bonus*30:.2f}",
+                            "rbhr_pct": f"{65.0 + (4.0 if pol == 'eblc' else 0.0):.2f}", "replayed_after_limit": 0,
                         })
-                        for cid in range(16):
-                            is_h = cid < 8
-                            ccls = "H_hi" if (mix == "8H_hi_8L_lo" and is_h) else ("H" if is_h else "L")
-                            core_rows.append({
-                                "suite": suite, "mix_id": mix, "target": tgt, "seed": seed, "policy": pol,
-                                "core_id": cid, "trace_name": f"trace_{cid}", "core_class": ccls,
-                                "ipc_shared": f"{1.2 + bonus:.4f}", "ipc_1core_alone": "1.6", "ipc_16c_alone": "1.5",
-                                "norm_speedup": f"{0.80 + bonus:.4f}", "slowdown_pct": f"{20.0 - bonus*30:.2f}",
-                                "rbhr_pct": f"{65.0 + (4.0 if pol == 'eblc' else 0.0):.2f}", "replayed_after_limit": 0,
-                            })
     for fname, cols, rows in [
         ("trackB_run_summary.csv", TRACKB_RUN_COLS, run_rows),
         ("trackB_per_core_metrics.csv", TRACKB_CORE_COLS, core_rows),
@@ -222,8 +264,14 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         })
 
     # === H1 & H2: Host Heterogeneity (Track B) ===
-    h1_keys = sorted({(k[0], k[1], k[2], k[3]) for k in b_runs if "xprod" not in k[1].lower()})
-    h2_keys = [k for k in h1_keys if k[1] == "8H_hi_8L_lo"]
+    all_b_keys = sorted({(k[0], k[1], k[2], k[3]) for k in b_runs})
+    h1_keys = [k for k in all_b_keys if not is_xprod(k)]
+    h2_keys = [k for k in h1_keys if "8h_hi_8l_lo" in k[1].lower()]
+    h6_keys = [k for k in all_b_keys if is_xprod(k)]
+    if not dry_run:
+        assert len(h1_keys) > 0, "Track B H1 key filter matched 0 runs"
+        assert len(h2_keys) > 0, "Track B H2 (8h_hi_8l_lo) key filter matched 0 runs"
+        assert len(h6_keys) > 0, "Track B H6 (xprod/dyn) key filter matched 0 runs"
     for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
         p_ws = [(float(b_runs[k + ("eblc",)]["ws_total"]), float(b_runs[k + (ref_pol,)]["ws_total"]))
                 for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
@@ -247,15 +295,17 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
             add_w("H2", f"Host-Hetero Worst-Core Slowdown% vs {lbl}", "wst_core_sd_pct", p_wst, n_ch=len(p_wst)*4)
             add_w("H2", f"Host-Hetero Jain's Index vs {lbl}", "jains_idx", p_jain, n_ch=len(p_jain)*4)
 
-        if h2_keys:
-            p_rb = []
-            for k in h2_keys:
-                if k + ("eblc",) in b_cores and k + (ref_pol,) in b_cores:
-                    rb_e = statistics.mean(float(c["rbhr_pct"]) for c in b_cores[k + ("eblc",)] if "H" in c["core_class"])
-                    rb_r = statistics.mean(float(c["rbhr_pct"]) for c in b_cores[k + (ref_pol,)] if "H" in c["core_class"])
-                    p_rb.append((rb_e, rb_r))
-            if p_rb:
-                add_w("H2", f"8H_hi+8L_lo H-Core RBHR% vs {lbl}", "rbhr_pct", p_rb, n_ch=len(p_rb)*4)
+        p_rb = []
+        for k in h2_keys:
+            if k + ("eblc",) in b_cores and k + (ref_pol,) in b_cores:
+                h_e = [float(c["rbhr_pct"]) for c in b_cores[k + ("eblc",)] if c["core_class"].strip().upper().startswith("H")]
+                h_r = [float(c["rbhr_pct"]) for c in b_cores[k + (ref_pol,)] if c["core_class"].strip().upper().startswith("H")]
+                if h_e and h_r:
+                    p_rb.append((statistics.mean(h_e), statistics.mean(h_r)))
+        if not dry_run:
+            assert len(p_rb) > 0, f"Track B H2 H-core RBHR filter matched 0 runs for {ref_pol}"
+        if p_rb:
+            add_w("H2", f"8H_hi+8L_lo H-Core RBHR% vs {lbl}", "rbhr_pct", p_rb, n_ch=len(p_rb)*4)
 
     # === H3, H4, H5: Track A ===
     g1_scs = sorted({sc for _, g, sc, _ in a_runs if g == "group1"})
@@ -349,8 +399,7 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         tot_j3, n10_3, n01_3, mp3, mp3_str = exact_mcnemar(ep3, rp3)
         mcnemar_tests.append(("H4 (All G3 sizes)", ref_pol, 12, 48, tot_j3, n10_3, n01_3, mp3_str))
 
-    # === H6: Cross-Product Joint Stress (Track B xprod_dyn_pim runs) ===
-    h6_keys = sorted({(k[0], k[1], k[2], k[3]) for k in b_runs if "xprod" in k[1].lower()})
+    # === H6: Cross-Product Joint Stress (Track B xprod_dyn_pim / dyn_pim runs) ===
     for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
         p_ws6 = [(float(b_runs[k + ("eblc",)]["ws_total"]), float(b_runs[k + (ref_pol,)]["ws_total"]))
                  for k in h6_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
@@ -368,12 +417,11 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
             add_w("H6", f"Cross-Product EDP_host vs {lbl}", "edp_host_idx", p_edp6, n_ch=len(p_edp6)*4)
 
     apply_holm(primary_tests, p_col="raw_p", out_col="holm_p")
+    by_hyp = defaultdict(int)
+    for r in primary_tests:
+        by_hyp[r["hyp_id"]] += 1
 
-    if dry_run:
-        print(f"DRY-RUN OK: ingested Track A ({len(a_runs)} runs) + synthetic Track B ({len(b_runs)} runs); "
-              f"computed {len(primary_tests)} H1-H6 Wilcoxon tests + {len(mcnemar_tests)} McNemar rows.")
-        return
-
+    m_tests = len(primary_tests)
     csv_out = os.path.join(out_dir, "h1_h6_full_stats.csv")
     with open(csv_out, "w", newline="", encoding="utf-8") as f:
         fn = ["hyp_id", "description", "n_runs", "n_nz", "n_channels", "n_jobs", "metric",
@@ -401,9 +449,45 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         tex_lines.append(
             f"{r['hyp_id']} & {desc_tex} & $({r['n_runs']}, {r['n_nz']})$ & "
             f"{r['eblc_mean']:.3f} & {r['ref_mean']:.3f} & {r['mean_diff']:+.3f} & "
-            f"{r['cohen_dz']:+.2f} & {r['holm_p']:.3g} & {r['sig_005']} \\\\"
+            f"{fmt_dz_tex(r['cohen_dz'])} & {fmt_p_tex(r['holm_p'])} & {r['sig_005']} \\\\"
         )
-    tex_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
+    tex_lines += [
+        "\\bottomrule",
+        "\\end{tabular}",
+        "\\vspace{4pt}",
+        "\\parbox{0.96\\linewidth}{\\footnotesize",
+        f"\\textit{{Notes:}} (a) Holm--Bonferroni step-down adjusted globally across all $m={m_tests}$ run-level exact Wilcoxon tests ($\\alpha=0.05$). ",
+        "(b) $\\text{H6}$ ($n_{\\text{runs}}=3$ seeds) has an exact two-sided Wilcoxon floor of $\\min p = 0.25$ and should be read descriptively alongside effect sizes. ",
+        "(c) \\texttt{phase2\\_ipc} averages only jobs $j=\\text{switch}\\ldots 15$ (\\texttt{WIN\\_JOBS}=16 in \\texttt{Main.cpp}). ",
+        "(d) Section 3's frozen \\texttt{main} Constant $1.50\\times$ control ran at $2\\text{M}$ insts/core vs.\\ $6\\text{M}$ on dynamic $L\\leftrightarrow T$. ",
+        "(e) On \\texttt{s26\\_g1\\_t2l\\_125\\_215}, E-BLC lowers E/burst ($-2.30\\%$ vs.\\ AT-0.90T) while $+10.54\\%$ $\\text{EDP}_{\\text{host}}$ reflects the capped-IPC artifact when AT-BLC misses Phase-1 deadlines.",
+        "}",
+        "\\end{table*}",
+        "",
+        "\\begin{table}[t]",
+        "\\centering",
+        "\\caption{Pooled Job-Level Exact McNemar Outcomes (Explicitly Non-Independent Job Counts Across Matched Channel-Jobs).}",
+        "\\label{tab:hetero_mcnemar}",
+        "\\small",
+        "\\begin{tabular}{llrrrr}",
+        "\\toprule",
+        "Slice & Baseline & $(n_{\\text{runs}}, n_{\\text{ch}}, n_{\\text{jobs}})$ & $n_{10}$ (E-BLC only) & $n_{01}$ (Ref only) & Exact $p$ \\\\",
+        "\\midrule",
+    ]
+    for gl, rp, nr, nc, nj, n10, n01, pstr in mcnemar_tests:
+        gl_tex = gl.replace("<->", "$\\leftrightarrow$").replace("->", "$\\to$")
+        tex_lines.append(
+            f"{gl_tex} & \\texttt{{{rp}}} & $({nr}, {nc}, {nj})$ & {n10:,} & {n01:,} & {fmt_p_str_tex(pstr)} \\\\"
+        )
+    tex_lines += [
+        "\\bottomrule",
+        "\\end{tabular}",
+        "\\vspace{3pt}",
+        "\\parbox{0.96\\linewidth}{\\footnotesize",
+        "\\textit{Note:} Job pass/fail counts are pooled across channels and runs and are explicitly not independent replications; see Table~\\ref{tab:hetero_h1_h6} for run-level inference.",
+        "}",
+        "\\end{table}",
+    ]
     with open(tex_out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(tex_lines) + "\n")
 
@@ -422,7 +506,14 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         )
     md += [
         "",
-        "## Pooled Job-Level Exact McNemar Outcomes",
+        "### Methodological Notes",
+        f"- **(a) Global Holm–Bonferroni family:** Step-down adjusted across all `m = {m_tests}` run-level exact Wilcoxon tests (`alpha = 0.05`).",
+        "- **(b) `H6` `n_runs = 3` exact-test floor:** Two-sided exact Wilcoxon with `n = 3` has minimum achievable `p = 0.25` and cannot reach `alpha = 0.05`; report `H6` outcomes descriptively alongside effect sizes.",
+        "- **(c) `phase2_ipc` window:** Averages only jobs `j = switch..15` (`WIN_JOBS = 16` in `Main.cpp`).",
+        "- **(d) Frozen control instruction limit:** Section 3's frozen `main` Constant `1.50x` control ran at `2M` insts/core vs. `6M` insts/core on dynamic `L->T` / `T->L`.",
+        "- **(e) `s26_g1_t2l_125_215` energy vs. EDP artifact:** E-BLC reduces `E/burst` (`-2.30%` vs `AT-0.90T`), whereas `+10.54%` `EDP_host` stems from the capped-IPC artifact where `AT-BLC` misses Phase-1 deadlines.",
+        "",
+        "## Pooled Job-Level Exact McNemar Outcomes *(Explicitly Non-Independent Job Counts)*",
         "| Slice | Baseline | `(n_runs, n_ch, n_jobs)` | `n10` | `n01` | Exact `p` |",
         "|---|---|---|---:|---:|---:|",
     ]
@@ -430,6 +521,13 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         md.append(f"| {gl} | `{rp}` | `({nr}, {nc}, {nj})` | **{n10:,}** | {n01:,} | **{pstr}** |")
     with open(rep_out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(md) + "\n")
+
+    if dry_run:
+        counts_str = ", ".join(f"{h}={by_hyp[h]}" for h in sorted(by_hyp))
+        print(f"DRY-RUN OK: ingested Track A ({len(a_runs)} runs) + synthetic Track B ({len(b_runs)} runs); "
+              f"H1-H6 Wilcoxon ({len(primary_tests)}: {counts_str}) + {len(mcnemar_tests)} McNemar rows; "
+              f"verified CSV/LaTeX/MD writers.")
+        return
     print(f"Wrote {csv_out}\nWrote {tex_out}\nWrote {rep_out}")
 
 
