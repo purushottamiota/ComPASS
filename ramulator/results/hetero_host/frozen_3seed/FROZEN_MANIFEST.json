@@ -1,0 +1,152 @@
+{
+  "task": "B3.2",
+  "frozen_at": "2027-01-01T15:38:45",
+  "git_head_at_freeze": "e83d8eb3",
+  "binaries": {
+    "groups_1_to_3": {
+      "branch": "origin/main@9eab4349",
+      "sha256": "e84747b98a59974ced54f71648e40bc24487fe4d3432f647bdfa30e96be637a4"
+    },
+    "group4_xprod": {
+      "branch": "origin/hetero-pim@06a35a60",
+      "sha256": "1ffcb7bad32313b71833bb8d971acf59d35580f65d67f7d96a0f8849aef961b3"
+    }
+  },
+  "cross_checks": {
+    "max_agg_ipc_diff": 4.9e-05,
+    "max_ws_total_diff": 5e-05,
+    "max_edp_ipc_diff": 0.000763,
+    "max_energy_sum_diff_nj": 0.01
+  },
+  "files": {
+    "standalone_trace_profile.csv": {
+      "rows": 42,
+      "columns": [
+        "suite",
+        "trace_name",
+        "insts_limit",
+        "ipc_1core_alone",
+        "llc_mpki",
+        "rbhr_pct",
+        "rw_ratio",
+        "bw_gbps",
+        "mlp_optional",
+        "intensity_class",
+        "locality_class"
+      ],
+      "sha256": "22c031533b0ef673e2a75487757d43bd1a52fba0ade2dbfeffa8c4106944ce0e",
+      "bytes": 4112
+    },
+    "trackB_per_core_metrics.csv": {
+      "rows": 1584,
+      "columns": [
+        "suite",
+        "mix_id",
+        "target",
+        "insts_limit",
+        "seed",
+        "policy",
+        "core_id",
+        "trace_name",
+        "core_class",
+        "ipc_shared",
+        "ipc_1core_alone",
+        "ipc_16c_alone",
+        "norm_speedup",
+        "slowdown_pct",
+        "rbhr_pct",
+        "replayed_after_limit"
+      ],
+      "sha256": "a6f2aa1c91adde2b0e96fbdc06c2a3a19ac57da0b6bf7d92d64831b7d45d44e1",
+      "bytes": 180808
+    },
+    "trackB_run_summary.csv": {
+      "rows": 99,
+      "columns": [
+        "suite",
+        "mix_id",
+        "target",
+        "insts_limit",
+        "seed",
+        "policy",
+        "agg_ipc",
+        "ws_total",
+        "ws_H",
+        "ws_L",
+        "sd_H_pct",
+        "sd_L_pct",
+        "wst_core_sd_pct",
+        "jains_idx",
+        "job_qos_pct",
+        "ch_qos_pct",
+        "wrst_over_T",
+        "jobs_per_ch_min",
+        "mode_prea",
+        "useless_acts",
+        "addr_overflow",
+        "max_host_util",
+        "cas_conserved",
+        "avg_8rank_active_pct"
+      ],
+      "sha256": "dd17993cc284572de897b38bceeca616e72c4b86ecbd3af6bd09c26f28e203b5",
+      "bytes": 15245
+    },
+    "trackB_energy_edp.csv": {
+      "rows": 99,
+      "columns": [
+        "suite",
+        "mix_id",
+        "target",
+        "seed",
+        "policy",
+        "e_bg_nj",
+        "e_ref_nj",
+        "e_ras_nj",
+        "e_cas_nj",
+        "e_tot_nj",
+        "total_bursts",
+        "e_per_burst_nj",
+        "edp_host_idx",
+        "d_eb_vs_90_pct",
+        "d_edp_vs_90_pct",
+        "d_edp_vs_98_pct",
+        "gmean_ipc_share_pct",
+        "gmean_eb_share_pct"
+      ],
+      "sha256": "e1c7661d63ac609d7faa29b5cb40708cf837a41af96264523061e84ac6655a22",
+      "bytes": 15284
+    },
+    "trackB_energy_edp_3seed.csv": {
+      "rows": 11,
+      "columns": [
+        "group",
+        "suite",
+        "mix_id",
+        "target",
+        "at90_epb_mean",
+        "at98_epb_mean",
+        "eblc_epb_mean",
+        "eblc_epb_std",
+        "d_eb_vs_90_mean_pct",
+        "d_eb_vs_98_mean_pct",
+        "d_edp_vs_90_mean_pct",
+        "d_edp_vs_98_mean_pct",
+        "ipc_share_vs90_pct",
+        "eb_share_vs90_pct",
+        "ipc_share_vs98_pct",
+        "eb_share_vs98_pct",
+        "eb_avg_8rank_act_pct",
+        "at90_avg_8rank_act_pct",
+        "d_eb_280ns_pct",
+        "d_eb_k1_pct",
+        "d_eb_k16_pct",
+        "d_eb_const3n_pct",
+        "d_eb_sym_k4_pct",
+        "d_eb_sym_k16_pct",
+        "d_eb_rprea16_pct"
+      ],
+      "sha256": "3d1c04dd8bb8171972972ceaded364a6428e801623697c9f77a34386e4ef3bff",
+      "bytes": 2157
+    }
+  }
+}
