@@ -47,7 +47,7 @@ Concurrent execution of latency-sensitive host CPU workloads and bandwidth-inten
 
 We present \textbf{E-BLC}, a host-only memory controller requiring zero DRAM-die, pin, or command-ISA changes beyond ComPASS. E-BLC coordinates three complementary mechanisms: (1) rank-scoped non-\texttt{PREA} bank-level parallelism with activation-queue bank protection; (2) bounded $O(1)$ \texttt{PREA}-lookahead draining eligible open-row host reads during mandatory $t_{\text{RAS}}$ waits; and (3) fixed-point Q0.16/Q4.12 slack-aware QoS pacing with elastic, row-aligned PIM turn escalation ($P \in \{64,128,256\}$).
 
-Across 3-seed JESD209-5C LPDDR5-6400 sweeps spanning SPEC CPU2006 and SPEC CPU2026 ($1.25\times$--$3.00\times$), E-BLC achieves $100\%$ Job and Channel QoS across all $24/24$ regime--seed cells in $1.50\times$--$3.00\times$, improves arithmetic-mean host IPC by $+4.94\%$ over AT-BLC ($0.90T$, up to $+11.35\%$) and $+4.07\%$ over AT-BLC ($0.98T$), trims modeled DRAM energy per transfer by $-1.39\%$ ($-5.94\%$ modeled host-normalized EDP, mostly from higher host IPC), and lifts $1.25\times$ cold-start Job QoS from $0\%$ to $98.7\%$ / $98.0\%$—adding $139\text{ B}$ ($278\text{ bits/channel}$) of incremental controller register state across four channels.
+Across 3-seed JESD209-5C LPDDR5-6400 sweeps spanning SPEC CPU2006 and SPEC CPU2026 ($1.25\times$--$3.00\times$), E-BLC achieves $100\%$ Job and Channel QoS across all $24/24$ regime--seed cells in $1.50\times$--$3.00\times$, improves arithmetic-mean host IPC by $+4.94\%$ over AT-BLC ($0.90T$, up to $+11.35\%$) and $+4.07\%$ over AT-BLC ($0.98T$), trims modeled DRAM energy per transfer by $-1.39\%$ ($-5.94\%$ modeled host-normalized EDP, mostly from higher host IPC), and lifts $1.25\times$ cold-start Job QoS from $0\%$ to $98.7\%$ / $98.0\%$—adding $139\text{ B}$ ($278\text{ bits/channel}$) of incremental controller register state across four channels. Across an additional 342 multi-seed heterogeneous evaluation runs, E-BLC improves Weighted Speedup by $+9.35\%$ ($-9.42\%$ modeled $\text{EDP}_{\text{host}}$) across five 16-core host mixes, achieves $99.7\%$ QoS under bidirectional target shocks and $+11.5\%$ IPC ($-13.1\%$ $\text{EDP}_{\text{host}}$) across heterogeneous PIM kernels at $100\%$ QoS, and sustains $100\%$ QoS under joint host$\times$PIM stress.
 \end{abstract}
 
 \section{Introduction}
@@ -65,7 +65,7 @@ We design \textbf{E-BLC} (Elastic Bank-Level Concurrent scheduling), a host-only
     \item \textbf{Quantitative stall decomposition (\S\ref{sec:motivation}):} Using a fixed periodic PIM release model on JESD209-5C~\cite{jedec2023lpddr5} LPDDR5-6400, we decompose AT-BLC's extra DRAM cycles into 6 baseline DRAM stall categories and show via rank-scope controls that per-rank mode tracking alone is insufficient.
     \item \textbf{Unified E-BLC architecture (\S\ref{sec:design}):} We integrate rank-scoped non-\texttt{PREA} BLP, bounded \texttt{PREA}-lookahead, and fixed-point Q0.16/Q4.12 slack-aware QoS with elastic $P \in \{64, 128, 256\}$ into a single configuration across all $1.25\times$--$3.00\times$ targets.
     \item \textbf{Auditable state overhead (\S\ref{sec:hwcost}):} E-BLC adds $278\text{ bits/channel}$ ($139\text{ B}$ across 4 channels) of incremental controller register state, zero floating-point units, and zero extra DRAM-die or pin state.
-    \item \textbf{Multi-seed cross-suite evaluation (\S\ref{sec:eval}):} Across 3 random page-mapping seeds on SPEC CPU2006 and SPEC CPU2026, E-BLC achieves $100.0\%$ QoS on all $24/24$ regime-seed cells in $1.50\times$--$3.00\times$, $+4.94\%$ arithmetic-mean host IPC across those 8 regimes over AT-BLC (up to $+11.35\%$ at 6M SPEC CPU2006 $2.15\times$) and $+4.07\%$ over AT-BLC at $0.98T$ (up to $+10.36\%$), $35.9\%$--$76.3\%$ fewer \texttt{Mode\_PREA}s, zero wasted activations (\texttt{Useless\_ACTs}), $98.0\%$--$98.7\%$ cold-start QoS at $1.25\times$, and $-1.39\%$ modeled DRAM energy per transfer ($-5.94\%$ modeled host-normalized EDP, mostly from higher host IPC; up to $-11.10\%$) across $1.50\times$--$3.00\times$.
+    \item \textbf{Multi-seed cross-suite evaluation (\S\ref{sec:eval}):} Across 3 random page-mapping seeds on SPEC CPU2006 and SPEC CPU2026, E-BLC achieves $100.0\%$ QoS on all $24/24$ regime-seed cells in $1.50\times$--$3.00\times$, $+4.94\%$ arithmetic-mean host IPC across those 8 regimes over AT-BLC (up to $+11.35\%$ at 6M SPEC CPU2006 $2.15\times$) and $+4.07\%$ over AT-BLC at $0.98T$ (up to $+10.36\%$), $35.9\%$--$76.3\%$ fewer \texttt{Mode\_PREA}s, zero wasted activations (\texttt{Useless\_ACTs}), $98.0\%$--$98.7\%$ cold-start QoS at $1.25\times$, and $-1.39\%$ modeled DRAM energy per transfer ($-5.94\%$ modeled host-normalized EDP, mostly from higher host IPC; up to $-11.10\%$) across $1.50\times$--$3.00\times$. Extending this evaluation across 342 additional multi-seed heterogeneous runs yields $+9.35\%$ Weighted Speedup and $-9.42\%$ modeled $\text{EDP}_{\text{host}}$ across five heterogeneous 16-core host mixes, $99.7\%$ QoS under bidirectional target shocks, $+11.5\%$ IPC ($-13.1\%$ modeled $\text{EDP}_{\text{host}}$) across heterogeneous PIM kernels at $100\%$ QoS, and $100\%$ QoS under joint host$\times$PIM stress.
 \end{itemize}
 
 \section{Background}
@@ -238,7 +238,7 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
 \State Update turn handoff if quota met and no in-flight/paired bursts remain ($v \gets 0$ on PIM entry)
 \If{\texttt{tb\_pim\_turn}}
   \State $(req_p, cmd_p) \gets \texttt{best\_pim}(\texttt{pim\_q})$; $r_p \gets \texttt{rank}(req_p)$
-  \If{$cmd_p = \text{Mode-PREA} \land \neg\texttt{draining\_pim} \land \neg\texttt{qos\_at\_risk} \land v < 2$}
+  \If{$cmd_p=\text{Mode-PREA}\land\neg\texttt{drain\_p}\land\neg\texttt{qos\_at\_risk}\land v<2$}
     \If{$\exists$ ready non-\texttt{PREA} host hit on $r_p$ ($\neg\texttt{bank\_has\_actq}$)}
       \State Issue host read tagged \texttt{is\_blp\_bypass}; $v \gets v + 1$; \textbf{return}
     \EndIf
@@ -246,7 +246,7 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
   \If{$(req_p, cmd_p)$ ready}
     \State Issue PIM command and \textbf{return}
   \EndIf
-  \If{$\neg\texttt{pim\_q.empty}() \land \neg\texttt{qos\_at\_risk} \land \neg\texttt{draining\_pim}$}
+  \If{$\neg\texttt{pim\_q.empty}() \land \neg\texttt{qos\_at\_risk} \land \neg\texttt{drain\_p}$}
     \State $r_p \gets \texttt{rank}(\texttt{pim\_q.front}())$
     \If{$r_p \text{ in host mode} \land \neg\texttt{rank\_has\_actq}(r_p)$}
       \If{$\text{clk} + n_{\text{RTP}} \le \text{act\_clk}[r_p] + n_{\text{RAS}}$}
@@ -254,7 +254,7 @@ Using $O(1)$ per-rank pending counters and 8-bit saturating $n_{\text{RAS}}=136\
       \EndIf
     \EndIf
   \EndIf
-  \If{$\neg\texttt{draining\_pim}$}
+  \If{$\neg\texttt{drain\_p}$}
     \If{\texttt{qos\_at\_risk}}
       \State Gate sibling BLP (\texttt{Stall\_QoS\_BLP\_Gated})
     \Else
@@ -386,6 +386,8 @@ PREA-Lookahead & 71 b (8.9 B) & Per-cycle CK \\
 We evaluate E-BLC in cycle-accurate Ramulator 1.0~\cite{kim2016ramulator} with JESD209-5C~\cite{jedec2023lpddr5} and Ramulator~2.1~\cite{luo2024ramulator2} LPDDR5-6400 timing rules backported (Table~\ref{tab:sys}). Rank-to-rank switching on the shared DQ bus enforces $n_{\text{BL}}+n_{\text{RTRS}}=10\text{ WCK}$ on same-direction sibling-rank bursts ($\text{RD}\leftrightarrow\text{RD}$, $\text{WR}\leftrightarrow\text{WR}$), $48\text{ WCK}$ on $\text{RD}\to\text{WR}$, and $8\text{ WCK}$ on $\text{WR}\to\text{RD}$ per JESD209-5C Table~377. Meanwhile, the shared per-channel CA/DQ bus issues at most one command per channel tick across both ranks, constraining cross-rank BLP interleaving strictly to idle CA/DQ slots. Random 4\,KB physical page mapping is swept across 3 deterministic seeds $\{0,1,2\}$. Tight targets ($1.25\times$--$1.75\times$) run at 2M instructions/core, while loose targets ($2.15\times$, $3.00\times$) elevate the limit to 6M instructions/core so all evaluated regimes complete $\ge 11$ PIM jobs/channel ($11$--$48$/ch, or $44$--$193$ across 4 channels; $12$--$29$/ch at $6\text{M}$, combined across both mixes for SPEC CPU2026 where $3.00\times$ completes $9$ in \texttt{mix0} plus $6$ in \texttt{mix1}). Following standard multi-seed practice, we report 3-seed $\text{mean} \pm \text{std}$ for headline throughput/QoS/command tables and trade-off plots, global worst-case ($\max$) across all 3 seeds for tail deadline ratios ($\text{Wrst}/T$) alongside exact invariant totals across all 270 evaluated E-BLC runs ($3\text{ seeds} \times 10\text{ regimes} \times [3\text{ no-lending} + 6\text{ lending-enabled}]$ guard-band/warm-start configurations), and Seed 0 for cycle-level timelines, stall decomposition, stepwise ablations, $6\text{M } P=128/256$ ceilings, and intensity/$3.2\text{ GHz}$ sensitivity studies. We also evaluate \texttt{AT-BLC (rank)}, a rank-scoped control extending ComPASS~\cite{compass2025}'s channel-wide scope to per-rank \texttt{CS0}/\texttt{CS1} mode tracking. Paired exact Wilcoxon signed-rank tests (Holm-corrected) compare E-BLC against AT-BLC across cores/benchmarks.
 
 \textbf{Memory-Interface Modeling Fidelity.} CPU traces represent post-LLC memory-access streams (\texttt{cache = no} in Ramulator's trace front-end), isolating DRAM controller and memory-bus contention. With fixed address mapping and two bursts per cache line (\texttt{addr\_map\_fix}, \texttt{host\_line\_bursts = 2}), each $64\text{ B}$ host line maps to two adjacent same-channel, same-row $32\text{ B}$ BL16 bursts sharing a merged read-completion callback so write-queue forwarding on one half cannot prematurely wake the ROB. PIM jobs execute as independent per-channel periodic streams ($s_{j+1} = s_j + \text{round}(T_j / 0.83)$) whose \texttt{sched\_start} timestamps remain aligned across all four channels, matching our Job and Channel QoS definitions. Finally, disabling all E-BLC flags maintains bit-for-bit regression parity with baseline ComPASS AT-BLC.
+
+\textbf{Heterogeneous Host and Dynamic PIM Suite.} Beyond homogeneous workloads, we evaluate 342 additional 3-seed runs split equally into two orthogonal tracks (\S\ref{sec:hetero_eval}). The host-heterogeneity track ($171$ runs) profiles $42$ single-core traces ($26$ SPEC CPU2026 + $16$ SPEC CPU2006), constructs five 16-core mixes spanning skewed High/Low MPKI proportions (\texttt{S26\_4H\_12L}, \texttt{S26\_8H\_8L}, \texttt{S26\_12H\_4L}, \texttt{S06\_8H\_8L}) and opposing DRAM row locality (\texttt{S26\_8H\_hi\_8L\_lo}), and evaluates 30 16-core Host-Standalone baselines plus $90$ co-execution runs ($1.50\times$/$2.15\times$) and $9$ joint cross-product runs (\texttt{S26\_8H\_8L} paired with dynamic PIM sizes $\{0.5\times,1.0\times,1.5\times\}\times\{1.50\times,2.15\times\}$); fast L-cores replay background memory traffic after retiring their $2\text{M}$/$6\text{M}$ instruction limits while Weighted Speedup ($\text{WS}$) and worst-core slowdown use exact snapshotted cycles at the instruction limit. The dynamic-PIM track ($171$ runs) exercises bidirectional Loose$\leftrightarrow$Tight target shocks switching at job $j_{\text{sw}} \in \{5, 3, 7\}$ for Seeds~$\{0, 1, 2\}$, mid-job Low$\to$High host trace splices at epoch $m \in \{5, 20, 40\}$, $\{0.5\times, 1.0\times, 1.5\times\}$ job-size scaling under proportional $1.75\times$ and fixed $2.00\times$ deadlines, and heterogeneous \texttt{GEMV}/\texttt{ADD}/\texttt{MUL}/\texttt{ReLU} kernels calibrated from standalone PIM-only ticks. Run-level statistical inference applies global Holm--Bonferroni correction across $m=44$ two-sided exact Wilcoxon tests ($\alpha=0.05$); we explicitly note small-$n$ exact-test floors ($n=3$ for $\text{H6}$, $\min p=0.25$; 4-scenario seed-averaged Track~A slices, $\min p=0.125$), interpreting those slices alongside 3-seed directional consistency and raw discordant job counts.
 
 \begin{table}[t]
 \centering
@@ -533,7 +535,81 @@ Across all $10/10$ suite--target regimes (Fig.~\ref{fig:energy}(a)), E-BLC achie
 \label{fig:energy}
 \end{figure*}
 
-% TODO(hetero-merge): insert Track A + Track B heterogeneity evaluation & H1-H6 tables
+\subsection{Heterogeneous Host and Dynamic PIM Evaluation}
+\label{sec:hetero_eval}
+To stress E-BLC beyond steady homogeneous workloads, Table~\ref{tab:hetero_summary} summarizes hypotheses $\text{H1}$--$\text{H6}$ across all 342 heterogeneous 3-seed runs under our unchanged $139\text{ B}$ (\texttt{warm\_off\_gb02}, no-lending) hardware policy, with zero C++ edits to the tagged controller binary.
+
+\textbf{Host Heterogeneity and Fairness ($\text{H1}$--$\text{H2}$, Figs.~\ref{fig:hetero_host}, \ref{fig:hetero_loc}, \ref{fig:hetero_edp}).} Across $30$ 16-core co-execution runs ($5$ mixes $\times$ $2$ targets $\times$ $3$ seeds), E-BLC achieves $100.0\%$ Job QoS on $29/30$ runs ($99.95\%$ mean; sole miss \texttt{S06\_8H\_8L} $1.50\times$ Seed~0 at $98.61\%$, $\text{Wrst}/T=1.002\times$, vs.\ $77.6\%$ / $85.5\%$ on \texttt{S26\_4H\_12L} $1.50\times$ for \texttt{AT-BLC (0.90T)} / \texttt{(0.98T)}), improves Weighted Speedup by $+9.35\%$ ($+0.387$, Holm $p=8.20\times 10^{-8}$) / $+6.95\%$ ($p=4.00\times 10^{-6}$), and boosts Low-MPKI core speedup ($\text{WS}_L$) by $+12.51\%$ / $+8.62\%$—rescuing \texttt{S26\_12H\_4L} at $1.50\times$ where $\text{WS}_L$ jumps $1.244 \to 2.401$ ($\text{WS}_{\text{tot}}$ $+53.2\%$). E-BLC also cuts worst-core slowdown relative to 16-core standalone by $-3.76\text{ pp}$ / $-4.88\text{ pp}$ ($p \le 1.45\times 10^{-6}$) and preserves high-locality H-core RBHR on \texttt{S26\_8H\_hi\_8L\_lo} ($70.6\% \to 78.9\%$ at $1.50\times$; $76.8\% \to 81.1\%$ at $2.15\times$, $6/6$ wins, $d_z=+2.91$ / $+3.37$). Note that Jain's index drops on \texttt{S26\_12H\_4L} at $1.50\times$ ($0.633 \to 0.447$) solely because E-BLC breaks the $4$ L-cores out of uniform starvation while the $12$ H-cores remain memory-bound (at $2.15\times$, Jain's index rises $0.516 \to 0.547$). Using the same Micron Y4BM energy model, E-BLC cuts global 3-seed geometric-mean $\text{EDP}_{\text{host}}$ by $-9.42\%$ ($80.1\%$ IPC / $19.9\%$ E/burst) vs.\ \texttt{AT-0.90T} and $-7.62\%$ ($71.9\%$ / $28.1\%$) vs.\ \texttt{AT-0.98T} ($-1.95\%$ / $-2.20\%$ $\text{E/burst}$).
+
+\textbf{Dynamic PIM Phase Switches and Mid-Job Splices ($\text{H3}$, Fig.~\ref{fig:hetero_dyn}).} Across $24$ bidirectional Loose$\leftrightarrow$Tight shock runs, E-BLC maintains $99.73\%$ Job QoS ($99.52\%$ Phase-2 $L\to T$ QoS, $1{,}184$ vs.\ $0$ discordant jobs vs.\ \texttt{AT-0.90T}, Holm $p=1.10\times 10^{-3}$ / $0.0469$) compared to $70.6\%$ ($47.8\%$ Phase-2) for AT-BLC. On $T\to L$ transitions ($12$ runs), E-BLC accelerates unbiased post-switch completion (\texttt{post\_sw\_cpu\_cycles}) by $-11.94\%$ vs.\ \texttt{AT-0.90T} and $-14.04\%$ vs.\ \texttt{AT-0.98T} ($12/12$ runs, Holm $p=0.0171$). We withhold \texttt{phase2\_ipc} as a primary metric on SPEC CPU2026 because unequal pre-switch core completion creates a denominator mismatch ($2/16$ unfinished cores on \texttt{s26\_g1\_l2t} in Seeds~0/2 and $8$ vs.\ $6$ unfinished cores in Seed~0 on \texttt{s26\_g1\_t2l\_125\_215}); as a secondary matched-core diagnostic on \texttt{s06\_g1\_t2l\_*} ($13$--$16/16$ unfinished cores matched identically), E-BLC improves \texttt{phase2\_ipc} by $+16.44\%$ / $+7.30\%$. Notably, \texttt{s26\_g1\_t2l\_125\_215} exposes a deliberate SLA trade-off: enforcing Phase-1 $1.25\times$ deadlines lifts QoS from $77.3\% \to 99.5\%$, cuts $\text{E/burst}$ by $-2.30\%$, and accelerates Phase-2 completion by $-12.29\%$ while trading $-11.56\%$ 3-seed capped IPC ($+10.54\%$ $\text{EDP}_{\text{host}}$). On Group~2 mid-job splices ($m \in \{5,20,40\}$), E-BLC holds $100.0\%$ QoS at IPC parity with \texttt{AT-0.90T} ($+0.52\%$, $3/9$ wins, raw $p=0.910$) while beating \texttt{AT-0.98T} ($+3.35\%$ IPC, $99.75\% \to 100.0\%$ QoS).
+
+\textbf{Job-Size Scaling, Kernel Heterogeneity, and Mechanism Attribution ($\text{H4}$--$\text{H5}$, Fig.~\ref{fig:hetero_cross}(a)--(b)).} Across $\{0.5\times, 1.0\times, 1.5\times\}$ job-size scaling ($\text{H4}$), E-BLC keeps $100.0\%$ QoS under proportional $1.75\times$, lifts $1.5\times$ fixed-deadline ($2.00\times$) QoS on SPEC CPU2026 from $0.0\% \to 89.5\%$ ($98.12\%$ vs.\ $83.84\%$ overall, $149$ vs.\ $0$ discordant jobs vs.\ \texttt{AT-0.90T}), and gains $+4.60\%$ / $+3.98\%$ host IPC (Holm $p=0.0381$). Under heterogeneous \texttt{GEMV}/\texttt{ADD}/\texttt{MUL}/\texttt{ReLU} kernels ($\text{H5}$), all schedulers achieve $99.7\%$--$100.0\%$ QoS, so E-BLC establishes significant throughput and modeled DRAM energy efficiency at matched $100\%$ QoS: $+11.48\%$ / $+10.98\%$ host IPC, $-3.14\%$ / $-3.26\%$ $\text{E/burst}$, and $-13.08\%$ / $-12.79\%$ $\text{EDP}_{\text{host}}$ (all Holm $p=0.0171$), with \texttt{s26\_g4\_add\_altB} ($+11.28\%$) and \texttt{s26\_g4\_relu\_altA} ($+10.98\%$) achieving their entire speedup with $100\%$ of jobs remaining at static $P=64$ (zero elastic-$P$ triggers). Dedicated Seed~0 attribution controls on \texttt{s06\_g1\_l2t\_215\_125} and \texttt{s06\_g3\_fixed\_200} confirm each mechanism's role cleanly: static \texttt{AT-0.90T P=256} rescues QoS to $100\%$ but triggers $81{,}721$ / $84{,}766$ \texttt{Useless\_ACTs} and trails \texttt{Full E-BLC (P<=256)} by $+9.32\%$ / $+7.39\%$ IPC ($11.022$ vs.\ $10.083$; $12.860$ vs.\ $11.976$, where \texttt{AT-256} falls $-0.34\%$ below \texttt{AT-64}); meanwhile clamping \texttt{eblc\_qos\_max\_p\_mult=2} (\texttt{E-BLC P<=128}) already captures $+14.36\%$ / $+6.84\%$ IPC with $0$ \texttt{Useless\_ACTs} at $84.68\%$ / $87.50\%$ QoS, isolating $P=256$ escalation as the tight-SLA QoS finisher and BLP/\texttt{PREA}-lookahead/\texttt{protect\_actq\_banks} as the throughput engine.
+
+\textbf{Joint Host$\times$PIM Cross-Product Stress ($\text{H6}$, Fig.~\ref{fig:hetero_cross}(c)).} Under simultaneous dynamic host mix (\texttt{S26\_8H\_8L}) and randomized $\{0.5\times,1.0\times,1.5\times\}\times\{1.50\times,2.15\times\}$ GEMV arrivals ($n=3$ seeds, exact two-sided floor $\min p=0.25$), E-BLC maintains $100.0\%$ QoS across $3/3$ seeds ($\text{Wrst}/T \le 0.988\times$, vs.\ $98.6\%$ on \texttt{AT-0.90T} and $95.1\%$ on \texttt{AT-0.98T}), lifts $\text{WS}_{\text{tot}}$ by $+2.69\%$ / $+0.78\%$ ($9.716$ vs.\ $9.463$ / $9.640$), cuts worst-core slowdown by $-4.3\text{ pp}$ / $-5.2\text{ pp}$ ($56.7\%$ vs.\ $61.0\%$ / $61.9\%$), reduces $\text{E/burst}$ by $-2.23\%$ / $-2.48\%$, and lowers $\text{EDP}_{\text{host}}$ by $-4.29\%$ / $-2.70\%$ ($3/3$ wins on energy, EDP, and worst-core slowdown).
+
+\begin{table*}[t]
+\centering
+\caption{Summary of Heterogeneous Host and Dynamic PIM Evaluation ($\text{H1}$--$\text{H6}$, Run-Level Exact Wilcoxon, Global Holm $m=44$).}
+\label{tab:hetero_summary}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrrrrrl@{}}
+\toprule
+\textbf{Hyp.} & \textbf{Experimental Slice \& Comparator} & \textbf{Metric} & \textbf{E-BLC} & \textbf{Ref} & \textbf{$\Delta$ / pp} & \textbf{$d_z$} & \textbf{Holm $p$} & \textbf{Unit / Key Evidence} \\
+\midrule
+$\text{H1}$ & Host mixes vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{WS}_{\text{tot}}$ & 8.062 & 7.675 / 7.769 & +9.35\% / +6.95\% & +1.07 / +0.92 & $8.2\times 10^{-8}$ / $4.0\times 10^{-6}$ & $n=30$; $11/11$ cond.\ wins \\
+$\text{H1}$ & Host mixes vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{agg\_ipc}$ & 28.50 & 27.25 / 27.63 & +10.14\% / +7.15\% & +0.89 / +0.73 & $8.2\times 10^{-8}$ / $2.6\times 10^{-5}$ & $n=30$; \texttt{12H\_4L}: $+53.2\%$ WS \\
+$\text{H2}$ & Low-MPKI speedup vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{WS}_L$ & 6.237 & 5.996 / 6.073 & +12.51\% / +8.62\% & +0.70 / +0.55 & $1.9\times 10^{-6}$ / $0.0481$ & $n=30$; zero L-starvation \\
+$\text{H2}$ & Worst-core slowdown vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{WstCore}$ & 58.26\% & 62.02\% / 63.14\% & -3.76 / -4.88\,pp & -1.15 / -1.45 & $1.5\times 10^{-6}$ / $1.6\times 10^{-7}$ & $n=30$; up to $-8.4\text{ pp}$ at $2.15\times$ \\
+$\text{H2}$ & \texttt{8H\_hi+8L\_lo} H-RBHR vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{RBHR}_H$ & 80.04\% & 73.69\% / 73.29\% & +6.35 / +6.75\,pp & +2.91 / +3.37 & $0.469$ / $0.469$ & $n=6$; $6/6$ runs win \\
+$\text{H3}$ & G1 $L\leftrightarrow T$ QoS vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{Job QoS}$ & 99.73\% & 70.62\% / 70.56\% & +29.11 / +29.17\,pp & +0.76 / +0.76 & $1.1\times 10^{-3}$ / $5.6\times 10^{-4}$ & $n=24$; $1{,}184$ vs.\ $0$ P2 disc.\ jobs \\
+$\text{H3}$ & G1 $T\to L$ post-switch vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & \texttt{post\_sw} & 22.80M & 25.91M / 26.55M & -11.94\% / -14.04\% & -5.18 / -5.29 & $0.0171$ / $0.0171$ & $n=12$; $12/12$ faster \\
+$\text{H4}$ & G3 size QoS vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{Job QoS}$ & 98.12\% & 83.84\% / 83.55\% & +14.29 / +14.57\,pp & +0.95 / +0.99 & $0.469$ / $0.125$ & $n=12$; $149$ vs.\ $0$ disc.\ jobs \\
+$\text{H4}$ & G3 size IPC vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{agg\_ipc}$ & 23.60 & 22.86 / 22.99 & +4.60\% / +3.98\% & +1.61 / +1.55 & $0.0381$ / $0.0381$ & $n=12$; $0\% \to 89.5\%$ S26 $1.5\times$ fix \\
+$\text{H5}$ & G4 kernels IPC vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{agg\_ipc}$ & 27.75 & 25.05 / 25.18 & +11.48\% / +10.98\% & +3.12 / +3.04 & $0.0171$ / $0.0171$ & $n=12$; $100\%$ QoS, $P=64$ on ADD/ReLU \\
+$\text{H5}$ & G4 kernels EDP vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & $\text{EDP}_{\text{host}}$ & 0.0724 & 0.0843 / 0.0841 & -13.08\% / -12.79\% & -1.13 / -1.10 & $0.0171$ / $0.0171$ & $n=12$; $-3.14\%$ / $-3.26\%$ E/B \\
+$\text{H6}$ & X-Prod (\texttt{dyn\_pim}) vs.\ \texttt{AT-0.90T} / \texttt{0.98T} & QoS / EDP & 100\% / 0.0354 & 98.6\% / 0.0370 & +1.38\,pp / -4.29\% & +0.75 / -4.43 & $1.00$ / $1.00$ & $n=3$ ($\min p=0.25$ floor); $3/3$ wins \\
+\bottomrule
+\multicolumn{9}{@{}l}{\scriptsize Track~B global 3-seed gmean ($n=33$): $-9.42\%$ $\text{EDP}_{\text{host}}$ vs.\ \texttt{AT-0.90T} ($80.1\%$ IPC / $19.9\%$ E/B) and $-7.62\%$ vs.\ \texttt{AT-0.98T}. Four-scenario Track~A slices have seed-avg floor $\min p = 0.125$.} \\
+\end{tabular}%
+}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figA_host_hetero_3seed.pdf}
+\caption{3-seed heterogeneous host co-execution ($\text{H1}$--$\text{H2}$): Weighted Speedup ($\text{WS}_{\text{tot}} = \text{WS}_H + \text{WS}_L$), worst-core slowdown, and \texttt{Mode\_PREA} overhead across all five 16-core mixes.}
+\label{fig:hetero_host}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figA2_locality_qos_3seed.pdf}
+\caption{3-seed opposing-locality H-core RBHR preservation (\texttt{S26\_8H\_hi\_8L\_lo}), skewed L-core anti-starvation (\texttt{S26\_12H\_4L}), and PIM Job QoS across all heterogeneous host mixes.}
+\label{fig:hetero_loc}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figB_dyn_pim_3seed.pdf}
+\caption{Bidirectional dynamic PIM target shocks ($L\leftrightarrow T$ on SPEC CPU2026, Seed~0 trajectory + 3-seed QoS and \texttt{post\_sw\_cpu\_cycles} completion speedups): elastic $P\in\{64,128,256\}$ and $N_{\text{limit}}$ react at epoch granularity while holding $99.1\%$--$99.5\%$ QoS.}
+\label{fig:hetero_dyn}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figC_size_cross_3seed.pdf}
+\caption{3-seed Track~A/B cross-suite dynamic stress: (a) job-size scaling ($\text{H4}$), (b) heterogeneous PIM kernels at matched $100\%$ QoS ($\text{H5}$), and (c) joint host$\times$PIM cross-product stress on \texttt{S26\_8H\_8L + dyn\_pim} ($\text{H6}$).}
+\label{fig:hetero_cross}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figD_energy_edp_3seed.pdf}
+\caption{3-seed Micron Y4BM LPDDR5 energy per burst and modeled $\text{EDP}_{\text{host}}$ reductions across all 11 heterogeneous host conditions ($\text{H1}$, $\text{H2}$, and $\text{H6}$), showing consistent IPC-plus-energy gains.}
+\label{fig:hetero_edp}
+\end{figure*}
 
 \section{Related Work}
 \label{sec:related}
@@ -566,7 +642,7 @@ Table~\ref{tab:cosm_compare} summarizes the qualitative trade-offs across AT-BLC
 \end{table}
 
 \section{Conclusion}
-E-BLC demonstrates that rank-scoped non-\texttt{PREA} BLP, bounded \texttt{PREA}-lookahead, and fixed-point slack-aware QoS with elastic $P \in \{64,128,256\}$ mitigate ComPASS's co-execution bottlenecks within $139\text{ B}$ ($278\text{ bits/channel}$) of incremental host-controller register state. Across 3 seeds on SPEC CPU2006 and SPEC CPU2026, E-BLC delivers $100\%$ QoS on all $24/24$ cells in $1.50\times$--$3.00\times$, $+4.94\%$ arithmetic-mean host IPC across those 8 regimes over AT-BLC (up to $+11.35\%$) and $+4.07\%$ over AT-BLC at $0.98T$ (up to $+10.36\%$), $35.9\%$--$76.3\%$ fewer \texttt{Mode\_PREA} commands, $-1.39\%$ modeled DRAM energy per transfer ($-5.94\%$ modeled host-normalized EDP across $1.50\times$--$3.00\times$, mostly from higher host IPC and excluding CPU, controller, and PIM-compute energy, rather than total system energy), and $98.0\%$--$98.7\%$ cold-start QoS at $1.25\times$. Future work will explore DQ-free cross-rank shadow row preparation during \texttt{Stall\_QoS\_BLP\_Gated} to reclaim remaining idle CA slots.
+E-BLC demonstrates that rank-scoped non-\texttt{PREA} BLP, bounded \texttt{PREA}-lookahead, and fixed-point slack-aware QoS with elastic $P \in \{64,128,256\}$ mitigate ComPASS's co-execution bottlenecks within $139\text{ B}$ ($278\text{ bits/channel}$) of incremental host-controller register state. Across 3 seeds on SPEC CPU2006 and SPEC CPU2026, E-BLC delivers $100\%$ QoS on all $24/24$ cells in $1.50\times$--$3.00\times$, $+4.94\%$ arithmetic-mean host IPC across those 8 regimes over AT-BLC (up to $+11.35\%$) and $+4.07\%$ over AT-BLC at $0.98T$ (up to $+10.36\%$), $35.9\%$--$76.3\%$ fewer \texttt{Mode\_PREA} commands, $-1.39\%$ modeled DRAM energy per transfer ($-5.94\%$ modeled host-normalized EDP across $1.50\times$--$3.00\times$, mostly from higher host IPC and excluding CPU, controller, and PIM-compute energy, rather than total system energy), and $98.0\%$--$98.7\%$ cold-start QoS at $1.25\times$. Across an additional 342 multi-seed heterogeneous evaluation runs, E-BLC improves Weighted Speedup by $+9.35\%$ ($-9.42\%$ modeled $\text{EDP}_{\text{host}}$) across five 16-core host mixes, sustains $99.7\%$ QoS under bidirectional target shocks and $+11.5\%$ IPC ($-13.1\%$ modeled $\text{EDP}_{\text{host}}$) across heterogeneous PIM kernels at $100\%$ QoS, and delivers $100\%$ QoS under joint host$\times$PIM stress. Future work will explore DQ-free cross-rank shadow row preparation during \texttt{Stall\_QoS\_BLP\_Gated} to reclaim remaining idle CA slots.
 
 \def\IEEEbibitemsep{-1pt}
 \enlargethispage{8pt}
