@@ -258,7 +258,8 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         eb = [a for _, a, _ in keyed_eb_rf_pairs]
         rf = [b for _, _, b in keyed_eb_rf_pairs]
         n, nz, md, sd, dz, pv = exact_wilcoxon(eb, rf)
-        pct_d = statistics.mean(((a / b) - 1.0) * 100.0 for _, a, b in keyed_eb_rf_pairs if abs(b) > 1e-12)
+        pct_vals = [((a / b) - 1.0) * 100.0 for _, a, b in keyed_eb_rf_pairs if abs(b) > 1e-12]
+        pct_d = statistics.mean(pct_vals) if pct_vals else float("nan")
         primary_tests.append({
             "hyp_id": hid, "description": desc, "n_runs": n, "n_nz": nz,
             "n_channels": n_ch, "n_jobs": n_jobs, "metric": metric,
