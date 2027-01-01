@@ -85,13 +85,21 @@ def build_epoch_axis(rows):
 
 def summarize_3seed_scenario(aruns, sc):
     out = {}
+    by_seed = {}
     for pol in ("at090", "at098", "eblc"):
-        sub = [r for r in aruns if r["scenario_id"] == sc and r["policy"] == pol]
+        sub = sorted([r for r in aruns if r["scenario_id"] == sc and r["policy"] == pol], key=lambda r: int(r["seed"]))
         out[pol] = {
             "qos": statistics.mean(float(r["job_qos_pct"]) for r in sub),
             "p2_ipc": statistics.mean(float(r["phase2_ipc"]) for r in sub),
             "wrst": max(float(r["wrst_over_T"]) for r in sub),
         }
+        by_seed[pol] = {int(r["seed"]): float(r["post_sw_cpu_cycles"]) for r in sub}
+    post_deltas = [
+        (by_seed["eblc"][s] / by_seed["at090"][s] - 1.0) * 100.0
+        for s in sorted(by_seed["eblc"])
+        if s in by_seed["at090"] and by_seed["at090"][s] > 0
+    ]
+    out["post_sw_pct_vs_at090"] = statistics.mean(post_deltas) if post_deltas else 0.0
     return out
 
 
@@ -164,7 +172,7 @@ def main():
         else:
             badge = (
                 f"3-Seed QoS: E-BLC {s3['eblc']['qos']:.1f}% (AT90 {s3['at090']['qos']:.1f}%)\n"
-                f"P2 IPC: {s3['eblc']['p2_ipc']:.2f} vs {s3['at090']['p2_ipc']:.2f}"
+                f"Post-Switch Time: {s3['post_sw_pct_vs_at090']:+.1f}% vs AT90"
             )
             loc_y = 0.04
         if "l2t" in sc:
