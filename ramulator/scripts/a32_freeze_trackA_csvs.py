@@ -106,6 +106,7 @@ def main():
         "mode_prea", "useless_acts", "addr_overflow", "max_host_util", "cas_conserved",
         "avg_8rank_active_pct", "e_tot_nj", "e_per_burst_nj", "edp_host_idx",
         "total_refi_updates", "total_div_ck",
+        "post_sw_cpu_cycles", "unfin_cores_at_sw",
     ]
     ep_cols = [
         "suite", "scenario_id", "seed", "policy", "ch_id", "job_id", "epoch_idx",
@@ -213,6 +214,7 @@ def main():
                     all_jobs = []
                     ch_pass_list = []
                     ch_comp_cnts = []
+                    ch0_sched_starts = {}
                     for ch in range(4):
                         jp = os.path.join(rdir, f"pim_jobs_ch{ch}.csv")
                         with open(jp, encoding="utf-8") as jf:
@@ -223,6 +225,8 @@ def main():
                             jid = int(jr["job"])
                             comp = int(jr["completed"])
                             s_rel = int(jr["sched_start"])
+                            if ch == 0:
+                                ch0_sched_starts[jid] = s_rel
                             ttgt = int(jr["target_T"])
                             sdur = int(jr["sched_dur"])
                             jsz = int(jr["job_size"])
@@ -303,6 +307,16 @@ def main():
                     p_r = sum(st.get(f"ramulator.pim_requests_served_{c}", 0) for c in range(4))
                     cas_diff = abs((rd_t + wr_t) - (h_r + p_r))
 
+                    if grp == "group1":
+                        switch_cpu_cycles = round(ch0_sched_starts[switch_ep] * 0.75)
+                        post_sw_cpu_cycles = int(st["ramulator.cpu_cycles"]) - switch_cpu_cycles
+                        unfin_cores_at_sw = sum(
+                            1 for c in range(16) if st[f"ramulator.record_cycs_core_{c}"] > switch_cpu_cycles
+                        )
+                    else:
+                        post_sw_cpu_cycles = 0
+                        unfin_cores_at_sw = 0
+
                     wr.writerow({
                         "suite": suite,
                         "group": grp,
@@ -330,6 +344,8 @@ def main():
                         "edp_host_idx": erow["edp_host_idx"],
                         "total_refi_updates": tot_refi_updates,
                         "total_div_ck": tot_refi_updates * div_ck_ep,
+                        "post_sw_cpu_cycles": post_sw_cpu_cycles,
+                        "unfin_cores_at_sw": unfin_cores_at_sw,
                     })
                     run_cnt += 1
 

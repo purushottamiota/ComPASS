@@ -38,3 +38,4 @@ local_backups/
 __pycache__/
 *.pyc
 ramulator/results/hetero_pim/res-*.zip
+ramulator/results/hetero_pim/attribution_s0/

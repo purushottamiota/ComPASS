@@ -1,23 +1,23 @@
-hyp_id,description,unit,n_runs,n_nz,n_channels,n_jobs,metric,eblc_mean,ref_mean,mean_diff,sd_diff,cohen_dz,raw_p,holm_p,sig_005,notes
-H3,G1 L<->T QoS% vs AT-0.90T,run (seed x scenario),24,16,96,3228,job_qos_pct,99.7279,70.6217,29.1062,38.3043,0.759868,3.05176e-05,0.000640869,YES,Run-level L->T + T->L QoS compliance
-H3,G1 L->T Phase-2 QoS% vs AT-0.90T,run (seed x scenario),12,10,48,1960,p2_qos_pct,99.5223,47.8208,51.7015,49.5521,1.04338,0.00195312,0.0195312,YES,Tight shock phase only (12 runs)
-H3,G1 L<->T QoS% vs AT-0.98T,run (seed x scenario),24,17,96,3228,job_qos_pct,99.7279,70.5604,29.1675,38.2645,0.76226,1.52588e-05,0.000335693,YES,Run-level L->T + T->L QoS compliance
-H3,G1 L->T Phase-2 QoS% vs AT-0.98T,run (seed x scenario),12,10,48,1960,p2_qos_pct,99.5223,47.6777,51.8446,49.4103,1.04927,0.00195312,0.0195312,YES,Tight shock phase only (12 runs)
-H3,G1 T->L Phase-2 IPC vs AT-0.90T,run (seed x scenario),12,12,48,788,phase2_ipc,2.20514,1.85708,0.348058,0.210395,1.65431,0.00146484,0.019043,YES,Loose recovery phase IPC (n_runs=12)
-H3,G1 T->L agg_ipc vs AT-0.90T,run (seed x scenario),12,12,48,1028,agg_ipc,20.0839,20.5215,-0.437575,2.00631,-0.2181,0.677246,1,NO,Full-run capped IPC on T->L (n_runs=12)
-H3,G1 T->L uncap_ipc vs AT-0.90T,run (seed x scenario),12,12,48,1028,uncap_ipc,26.5274,25.7943,0.733092,0.490767,1.49377,0.00341797,0.0273438,YES,Full-run uncapped IPC on T->L (n_runs=12)
-H3,G1 T->L Phase-2 IPC vs AT-0.98T,run (seed x scenario),12,12,48,788,phase2_ipc,2.20514,1.97662,0.228525,0.155981,1.46508,0.000488281,0.00976562,YES,Loose recovery phase IPC (n_runs=12)
-H3,G1 T->L agg_ipc vs AT-0.98T,run (seed x scenario),12,12,48,1028,agg_ipc,20.0839,20.8298,-0.745858,1.79737,-0.414973,0.969727,1,NO,Full-run capped IPC on T->L (n_runs=12)
-H3,G1 T->L uncap_ipc vs AT-0.98T,run (seed x scenario),12,12,48,1028,uncap_ipc,26.5274,25.8906,0.636775,0.535729,1.18861,0.00488281,0.0292969,YES,Full-run uncapped IPC on T->L (n_runs=12)
-H3,G2 Mid-Job Splices IPC vs AT-0.90T,run (seed x scenario),9,9,36,776,agg_ipc,2.2536,2.23699,0.0166111,0.0586588,0.283182,0.910156,1,NO,3 splice epochs x 3 seeds (100% QoS on E-BLC)
-H3,G2 Mid-Job Splices IPC vs AT-0.98T,run (seed x scenario),9,9,36,776,agg_ipc,2.2536,2.18242,0.0711778,0.0185012,3.8472,0.00390625,0.0273438,YES,3 splice epochs x 3 seeds (100% QoS on E-BLC)
-H4,G3 Job-Size QoS% vs AT-0.90T,run (seed x scenario),12,6,48,1204,job_qos_pct,98.1217,83.8358,14.2858,14.9864,0.953251,0.03125,0.125,NO,Prop 1.75x + Fixed 2.00x (12 runs)
-H4,G3 Job-Size IPC vs AT-0.90T,run (seed x scenario),12,12,48,1204,agg_ipc,23.6014,22.8551,0.746308,0.464334,1.60727,0.00146484,0.019043,YES,Agg capped IPC across size mixes (12 runs)
-H4,G3 Job-Size QoS% vs AT-0.98T,run (seed x scenario),12,8,48,1204,job_qos_pct,98.1217,83.5483,14.5733,14.718,0.990173,0.0078125,0.0390625,YES,Prop 1.75x + Fixed 2.00x (12 runs)
-H4,G3 Job-Size IPC vs AT-0.98T,run (seed x scenario),12,12,48,1204,agg_ipc,23.6014,22.9939,0.6075,0.392999,1.5458,0.00146484,0.019043,YES,Agg capped IPC across size mixes (12 runs)
-H5,G4 Kernels Agg IPC vs AT-0.90T,run (seed x scenario),12,12,48,972,agg_ipc,27.7452,25.0519,2.69333,0.863878,3.11772,0.000488281,0.00976562,YES,"ADD, MUL, ReLU, GEMV 0.5x @ 6M (12 runs)"
-H5,G4 Kernels E/burst vs AT-0.90T,run (seed x scenario),12,12,48,972,e_per_burst_nj,1.49906,1.54748,-0.0484198,0.00313881,-15.4262,0.000488281,0.00976562,YES,Micron Y4BM 7500 WT w/ PIM_WR core pricing (12 runs)
-H5,G4 Kernels EDP_host vs AT-0.90T,run (seed x scenario),12,12,48,972,edp_host_idx,0.0724313,0.0842757,-0.0118444,0.010523,-1.12557,0.000488281,0.00976562,YES,Host-normalized EDP across kernel hetero (12 runs)
-H5,G4 Kernels Agg IPC vs AT-0.98T,run (seed x scenario),12,12,48,972,agg_ipc,27.7452,25.1757,2.56951,0.844348,3.04319,0.000488281,0.00976562,YES,"ADD, MUL, ReLU, GEMV 0.5x @ 6M (12 runs)"
-H5,G4 Kernels E/burst vs AT-0.98T,run (seed x scenario),12,12,48,972,e_per_burst_nj,1.49906,1.54954,-0.0504749,0.00361529,-13.9615,0.000488281,0.00976562,YES,Micron Y4BM 7500 WT w/ PIM_WR core pricing (12 runs)
-H5,G4 Kernels EDP_host vs AT-0.98T,run (seed x scenario),12,12,48,972,edp_host_idx,0.0724313,0.0841255,-0.0116942,0.0106558,-1.09745,0.000488281,0.00976562,YES,Host-normalized EDP across kernel hetero (12 runs)
+hyp_id,description,unit,n_runs,n_nz,n_channels,n_jobs,metric,eblc_mean,ref_mean,mean_diff,pct_diff,wins,sd_diff,cohen_dz,raw_p,holm_p,sig_005,notes
+H3,G1 L<->T QoS% vs AT-0.90T,run (seed x scenario),24,16,96,3228,job_qos_pct,99.7279,70.6217,29.1062,418.225,16,38.3043,0.759868,3.05176e-05,0.000640869,YES,Run-level L->T + T->L QoS compliance
+H3,G1 L->T Phase-2 QoS% vs AT-0.90T,run (seed x scenario),12,10,48,1960,p2_qos_pct,99.5223,47.8208,51.7015,4.77348,10,49.5521,1.04338,0.00195312,0.0195312,YES,Tight shock phase only (12 runs)
+H3,G1 L<->T QoS% vs AT-0.98T,run (seed x scenario),24,17,96,3228,job_qos_pct,99.7279,70.5604,29.1675,419.913,17,38.2645,0.76226,1.52588e-05,0.000335693,YES,Run-level L->T + T->L QoS compliance
+H3,G1 L->T Phase-2 QoS% vs AT-0.98T,run (seed x scenario),12,10,48,1960,p2_qos_pct,99.5223,47.6777,51.8446,5.10332,10,49.4103,1.04927,0.00195312,0.0195312,YES,Tight shock phase only (12 runs)
+H3,G1 T->L post_sw_cpu_cycles vs AT-0.90T,run (seed x scenario),12,12,48,788,post_sw_cpu_cycles,2.28033e+07,2.59122e+07,-3.10888e+06,-11.9373,12,599617,-5.18478,0.000488281,0.00976562,YES,Unbiased post-switch completion cycles (n_runs=12)
+H3,G1 T->L agg_ipc vs AT-0.90T,run (seed x scenario),12,12,48,1028,agg_ipc,20.0839,20.5215,-0.437575,0.00829277,9,2.00631,-0.2181,0.677246,1,NO,Full-run capped IPC on T->L (n_runs=12)
+H3,G1 T->L uncap_ipc vs AT-0.90T,run (seed x scenario),12,12,48,1028,uncap_ipc,26.5274,25.7943,0.733092,4.75842,10,0.490767,1.49377,0.00341797,0.0273438,YES,Full-run uncapped IPC on T->L (n_runs=12)
+H3,G1 T->L post_sw_cpu_cycles vs AT-0.98T,run (seed x scenario),12,12,48,788,post_sw_cpu_cycles,2.28033e+07,2.655e+07,-3.7467e+06,-14.0436,12,707922,-5.29253,0.000488281,0.00976562,YES,Unbiased post-switch completion cycles (n_runs=12)
+H3,G1 T->L agg_ipc vs AT-0.98T,run (seed x scenario),12,12,48,1028,agg_ipc,20.0839,20.8298,-0.745858,-0.835929,7,1.79737,-0.414973,0.969727,1,NO,Full-run capped IPC on T->L (n_runs=12)
+H3,G1 T->L uncap_ipc vs AT-0.98T,run (seed x scenario),12,12,48,1028,uncap_ipc,26.5274,25.8906,0.636775,4.57915,10,0.535729,1.18861,0.00488281,0.0292969,YES,Full-run uncapped IPC on T->L (n_runs=12)
+H3,G2 Mid-Job Splices IPC vs AT-0.90T,run (seed x scenario),9,9,36,776,agg_ipc,2.2536,2.23699,0.0166111,0.515057,3,0.0586588,0.283182,0.910156,1,NO,3 splice epochs x 3 seeds (100% QoS on E-BLC)
+H3,G2 Mid-Job Splices IPC vs AT-0.98T,run (seed x scenario),9,9,36,776,agg_ipc,2.2536,2.18242,0.0711778,3.34747,9,0.0185012,3.8472,0.00390625,0.0273438,YES,3 splice epochs x 3 seeds (100% QoS on E-BLC)
+H4,G3 Job-Size QoS% vs AT-0.90T,run (seed x scenario),12,6,48,1204,job_qos_pct,98.1217,83.8358,14.2858,21.1522,6,14.9864,0.953251,0.03125,0.125,NO,Prop 1.75x + Fixed 2.00x (12 runs)
+H4,G3 Job-Size IPC vs AT-0.90T,run (seed x scenario),12,12,48,1204,agg_ipc,23.6014,22.8551,0.746308,4.59757,11,0.464334,1.60727,0.00146484,0.0175781,YES,Agg capped IPC across size mixes (12 runs)
+H4,G3 Job-Size QoS% vs AT-0.98T,run (seed x scenario),12,8,48,1204,job_qos_pct,98.1217,83.5483,14.5733,21.4499,8,14.718,0.990173,0.0078125,0.0390625,YES,Prop 1.75x + Fixed 2.00x (12 runs)
+H4,G3 Job-Size IPC vs AT-0.98T,run (seed x scenario),12,12,48,1204,agg_ipc,23.6014,22.9939,0.6075,3.98001,11,0.392999,1.5458,0.00146484,0.0175781,YES,Agg capped IPC across size mixes (12 runs)
+H5,G4 Kernels Agg IPC vs AT-0.90T,run (seed x scenario),12,12,48,972,agg_ipc,27.7452,25.0519,2.69333,11.476,12,0.863878,3.11772,0.000488281,0.00976562,YES,"ADD, MUL, ReLU, GEMV 0.5x @ 6M (12 runs)"
+H5,G4 Kernels E/burst vs AT-0.90T,run (seed x scenario),12,12,48,972,e_per_burst_nj,1.49906,1.54748,-0.0484198,-3.14025,12,0.00313881,-15.4262,0.000488281,0.00976562,YES,Micron Y4BM 7500 WT w/ PIM_WR core pricing (12 runs)
+H5,G4 Kernels EDP_host vs AT-0.90T,run (seed x scenario),12,12,48,972,edp_host_idx,0.0724313,0.0842757,-0.0118444,-13.0799,12,0.010523,-1.12557,0.000488281,0.00976562,YES,Host-normalized EDP across kernel hetero (12 runs)
+H5,G4 Kernels Agg IPC vs AT-0.98T,run (seed x scenario),12,12,48,972,agg_ipc,27.7452,25.1757,2.56951,10.9755,12,0.844348,3.04319,0.000488281,0.00976562,YES,"ADD, MUL, ReLU, GEMV 0.5x @ 6M (12 runs)"
+H5,G4 Kernels E/burst vs AT-0.98T,run (seed x scenario),12,12,48,972,e_per_burst_nj,1.49906,1.54954,-0.0504749,-3.26109,12,0.00361529,-13.9615,0.000488281,0.00976562,YES,Micron Y4BM 7500 WT w/ PIM_WR core pricing (12 runs)
+H5,G4 Kernels EDP_host vs AT-0.98T,run (seed x scenario),12,12,48,972,edp_host_idx,0.0724313,0.0841255,-0.0116942,-12.7868,12,0.0106558,-1.09745,0.000488281,0.00976562,YES,Host-normalized EDP across kernel hetero (12 runs)

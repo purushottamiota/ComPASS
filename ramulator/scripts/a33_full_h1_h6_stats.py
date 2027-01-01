@@ -158,11 +158,11 @@ def read_csv_checked(path, required_cols):
 
 def load_tracka(tracka_dir):
     runs = {}
-    for r in read_csv_checked(os.path.join(tracka_dir, "trackA_run_summary.csv"), ["suite", "group", "scenario_id", "seed", "policy", "agg_ipc", "uncap_ipc", "phase2_ipc", "job_qos_pct", "e_per_burst_nj", "edp_host_idx"]):
+    for r in read_csv_checked(os.path.join(tracka_dir, "trackA_run_summary.csv"), ["suite", "group", "scenario_id", "seed", "policy", "agg_ipc", "uncap_ipc", "phase2_ipc", "post_sw_cpu_cycles", "unfin_cores_at_sw", "job_qos_pct", "e_per_burst_nj", "edp_host_idx"]):
         runs[(int(r["seed"]), r["group"], r["scenario_id"], r["policy"])] = r
     jobs = {}
     jobs_by_run = defaultdict(list)
-    for r in read_csv_checked(os.path.join(tracka_dir, "trackA_per_job_metrics.csv"), ["suite", "scenario_id", "seed", "ch_id", "job_id", "policy", "phase_tag", "qos_pass"]):
+    for r in read_csv_checked(os.path.join(tracka_dir, "trackA_per_job_metrics.csv"), ["suite", "scenario_id", "seed", "ch_id", "job_id", "policy", "phase_tag", "qos_pass", "max_P_used"]):
         key = (r["suite"], r["scenario_id"], int(r["seed"]), int(r["ch_id"]), int(r["job_id"]))
         jobs[(key, r["policy"])] = r
         jobs_by_run[(int(r["seed"]), r["scenario_id"], r["policy"])].append(r)
@@ -250,17 +250,33 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
     b_runs, b_cores, b_eng = load_trackb(trackb_dir)
 
     primary_tests = []
+    scenario_tests = []
     mcnemar_tests = []
 
-    def add_w(hid, desc, metric, eb_rf_pairs, n_ch=0, n_jobs=0):
-        eb = [a for a, _ in eb_rf_pairs]
-        rf = [b for _, b in eb_rf_pairs]
+    def add_w(hid, desc, metric, keyed_eb_rf_pairs, n_ch=0, n_jobs=0):
+        """keyed_eb_rf_pairs: list of (unit_key, eb_val, ref_val)."""
+        eb = [a for _, a, _ in keyed_eb_rf_pairs]
+        rf = [b for _, _, b in keyed_eb_rf_pairs]
         n, nz, md, sd, dz, pv = exact_wilcoxon(eb, rf)
+        pct_d = statistics.mean(((a / b) - 1.0) * 100.0 for _, a, b in keyed_eb_rf_pairs if abs(b) > 1e-12)
         primary_tests.append({
             "hyp_id": hid, "description": desc, "n_runs": n, "n_nz": nz,
             "n_channels": n_ch, "n_jobs": n_jobs, "metric": metric,
             "eblc_mean": statistics.mean(eb), "ref_mean": statistics.mean(rf),
-            "mean_diff": md, "cohen_dz": dz, "raw_p": pv,
+            "mean_diff": md, "pct_diff": pct_d, "cohen_dz": dz, "raw_p": pv,
+        })
+        by_sc = defaultdict(list)
+        for uk, a, b in keyed_eb_rf_pairs:
+            by_sc[uk].append((a, b))
+        sc_eb = [statistics.mean(x for x, _ in by_sc[uk]) for uk in sorted(by_sc)]
+        sc_rf = [statistics.mean(y for _, y in by_sc[uk]) for uk in sorted(by_sc)]
+        sn, snz, smd, _, sdz, spv = exact_wilcoxon(sc_eb, sc_rf)
+        scenario_tests.append({
+            "hyp_id": hid, "description": desc, "metric": metric,
+            "n_scen": sn, "n_nz": snz, "eblc_mean": statistics.mean(sc_eb),
+            "ref_mean": statistics.mean(sc_rf), "mean_diff": smd, "pct_diff": pct_d,
+            "cohen_dz": sdz, "raw_p": spv,
+            "min_p_floor": 2.0 * (0.5 ** sn) if sn > 0 else 1.0,
         })
 
     # === H1 & H2: Host Heterogeneity (Track B) ===
@@ -273,22 +289,22 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         assert len(h2_keys) > 0, "Track B H2 (8h_hi_8l_lo) key filter matched 0 runs"
         assert len(h6_keys) > 0, "Track B H6 (xprod/dyn) key filter matched 0 runs"
     for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
-        p_ws = [(float(b_runs[k + ("eblc",)]["ws_total"]), float(b_runs[k + (ref_pol,)]["ws_total"]))
+        p_ws = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["ws_total"]), float(b_runs[k + (ref_pol,)]["ws_total"]))
                 for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
-        p_ipc = [(float(b_runs[k + ("eblc",)]["agg_ipc"]), float(b_runs[k + (ref_pol,)]["agg_ipc"]))
+        p_ipc = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["agg_ipc"]), float(b_runs[k + (ref_pol,)]["agg_ipc"]))
                  for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
-        p_qos = [(float(b_runs[k + ("eblc",)]["job_qos_pct"]), float(b_runs[k + (ref_pol,)]["job_qos_pct"]))
+        p_qos = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["job_qos_pct"]), float(b_runs[k + (ref_pol,)]["job_qos_pct"]))
                  for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
         if p_ws:
             add_w("H1", f"Host-Hetero Weighted Speedup vs {lbl}", "ws_total", p_ws, n_ch=len(p_ws)*4)
             add_w("H1", f"Host-Hetero Agg IPC vs {lbl}", "agg_ipc", p_ipc, n_ch=len(p_ipc)*4)
             add_w("H1", f"Host-Hetero QoS% vs {lbl}", "job_qos_pct", p_qos, n_ch=len(p_qos)*4)
 
-        p_wsl = [(float(b_runs[k + ("eblc",)]["ws_L"]), float(b_runs[k + (ref_pol,)]["ws_L"]))
+        p_wsl = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["ws_L"]), float(b_runs[k + (ref_pol,)]["ws_L"]))
                  for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
-        p_wst = [(float(b_runs[k + ("eblc",)]["wst_core_sd_pct"]), float(b_runs[k + (ref_pol,)]["wst_core_sd_pct"]))
+        p_wst = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["wst_core_sd_pct"]), float(b_runs[k + (ref_pol,)]["wst_core_sd_pct"]))
                  for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
-        p_jain = [(float(b_runs[k + ("eblc",)]["jains_idx"]), float(b_runs[k + (ref_pol,)]["jains_idx"]))
+        p_jain = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["jains_idx"]), float(b_runs[k + (ref_pol,)]["jains_idx"]))
                   for k in h1_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
         if p_wsl:
             add_w("H2", f"Host-Hetero Low-Core WS_L vs {lbl}", "ws_L", p_wsl, n_ch=len(p_wsl)*4)
@@ -301,7 +317,7 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
                 h_e = [float(c["rbhr_pct"]) for c in b_cores[k + ("eblc",)] if c["core_class"].strip().upper().startswith("H")]
                 h_r = [float(c["rbhr_pct"]) for c in b_cores[k + (ref_pol,)] if c["core_class"].strip().upper().startswith("H")]
                 if h_e and h_r:
-                    p_rb.append((statistics.mean(h_e), statistics.mean(h_r)))
+                    p_rb.append(((k[1], k[2]), statistics.mean(h_e), statistics.mean(h_r)))
         if not dry_run:
             assert len(p_rb) > 0, f"Track B H2 H-core RBHR filter matched 0 runs for {ref_pol}"
         if p_rb:
@@ -318,52 +334,51 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
     for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
         nj1 = sum(len(a_jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g1_scs)
         add_w("H3", f"G1 L<->T QoS% vs {lbl}", "job_qos_pct",
-              [(float(a_runs[(s, "group1", sc, "eblc")]["job_qos_pct"]), float(a_runs[(s, "group1", sc, ref_pol)]["job_qos_pct"])) for s in (0, 1, 2) for sc in g1_scs],
+              [(sc, float(a_runs[(s, "group1", sc, "eblc")]["job_qos_pct"]), float(a_runs[(s, "group1", sc, ref_pol)]["job_qos_pct"])) for s in (0, 1, 2) for sc in g1_scs],
               n_ch=96, n_jobs=nj1)
-        p2_eb, p2_rf, nj_p2 = [], [], 0
+        p2_pairs, nj_p2 = [], 0
         for s in (0, 1, 2):
             for sc in g1_l2t:
                 je = [j for j in a_jobs_by_run[(s, sc, "eblc")] if j["phase_tag"] == "P2"]
                 jr = [j for j in a_jobs_by_run[(s, sc, ref_pol)] if j["phase_tag"] == "P2"]
                 nj_p2 += len(je)
-                p2_eb.append(100.0 * sum(int(x["qos_pass"]) for x in je) / len(je))
-                p2_rf.append(100.0 * sum(int(x["qos_pass"]) for x in jr) / len(jr))
-        add_w("H3", f"G1 L->T Phase-2 QoS% vs {lbl}", "p2_qos_pct", list(zip(p2_eb, p2_rf)), n_ch=48, n_jobs=nj_p2)
+                p2_pairs.append((sc, 100.0 * sum(int(x["qos_pass"]) for x in je) / len(je), 100.0 * sum(int(x["qos_pass"]) for x in jr) / len(jr)))
+        add_w("H3", f"G1 L->T Phase-2 QoS% vs {lbl}", "p2_qos_pct", p2_pairs, n_ch=48, n_jobs=nj_p2)
 
         nj_p2_t2l = sum(sum(1 for j in a_jobs_by_run[(s, sc, "eblc")] if j["phase_tag"] == "P2") for s in (0, 1, 2) for sc in g1_t2l)
         nj_t2l_all = sum(len(a_jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g1_t2l)
-        add_w("H3", f"G1 T->L Phase-2 IPC vs {lbl}", "phase2_ipc",
-              [(float(a_runs[(s, "group1", sc, "eblc")]["phase2_ipc"]), float(a_runs[(s, "group1", sc, ref_pol)]["phase2_ipc"])) for s in (0, 1, 2) for sc in g1_t2l],
+        add_w("H3", f"G1 T->L post_sw_cpu_cycles vs {lbl}", "post_sw_cpu_cycles",
+              [(sc, float(a_runs[(s, "group1", sc, "eblc")]["post_sw_cpu_cycles"]), float(a_runs[(s, "group1", sc, ref_pol)]["post_sw_cpu_cycles"])) for s in (0, 1, 2) for sc in g1_t2l],
               n_ch=48, n_jobs=nj_p2_t2l)
         add_w("H3", f"G1 T->L agg_ipc vs {lbl}", "agg_ipc",
-              [(float(a_runs[(s, "group1", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group1", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g1_t2l],
+              [(sc, float(a_runs[(s, "group1", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group1", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g1_t2l],
               n_ch=48, n_jobs=nj_t2l_all)
         add_w("H3", f"G1 T->L uncap_ipc vs {lbl}", "uncap_ipc",
-              [(float(a_runs[(s, "group1", sc, "eblc")]["uncap_ipc"]), float(a_runs[(s, "group1", sc, ref_pol)]["uncap_ipc"])) for s in (0, 1, 2) for sc in g1_t2l],
+              [(sc, float(a_runs[(s, "group1", sc, "eblc")]["uncap_ipc"]), float(a_runs[(s, "group1", sc, ref_pol)]["uncap_ipc"])) for s in (0, 1, 2) for sc in g1_t2l],
               n_ch=48, n_jobs=nj_t2l_all)
 
         nj_g2 = sum(len(a_jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g2_scs)
         add_w("H3", f"G2 Mid-Job Splices IPC vs {lbl}", "agg_ipc",
-              [(float(a_runs[(s, "group2", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group2", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g2_scs],
+              [(sc, float(a_runs[(s, "group2", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group2", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g2_scs],
               n_ch=36, n_jobs=nj_g2)
 
         nj3 = sum(len(a_jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g3_scs)
         add_w("H4", f"G3 Job-Size QoS% vs {lbl}", "job_qos_pct",
-              [(float(a_runs[(s, "group3", sc, "eblc")]["job_qos_pct"]), float(a_runs[(s, "group3", sc, ref_pol)]["job_qos_pct"])) for s in (0, 1, 2) for sc in g3_scs],
+              [(sc, float(a_runs[(s, "group3", sc, "eblc")]["job_qos_pct"]), float(a_runs[(s, "group3", sc, ref_pol)]["job_qos_pct"])) for s in (0, 1, 2) for sc in g3_scs],
               n_ch=48, n_jobs=nj3)
         add_w("H4", f"G3 Job-Size IPC vs {lbl}", "agg_ipc",
-              [(float(a_runs[(s, "group3", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group3", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g3_scs],
+              [(sc, float(a_runs[(s, "group3", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group3", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g3_scs],
               n_ch=48, n_jobs=nj3)
 
         nj4 = sum(len(a_jobs_by_run[(s, sc, "eblc")]) for s in (0, 1, 2) for sc in g4_scs)
         add_w("H5", f"G4 Kernels Agg IPC vs {lbl}", "agg_ipc",
-              [(float(a_runs[(s, "group4", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group4", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g4_scs],
+              [(sc, float(a_runs[(s, "group4", sc, "eblc")]["agg_ipc"]), float(a_runs[(s, "group4", sc, ref_pol)]["agg_ipc"])) for s in (0, 1, 2) for sc in g4_scs],
               n_ch=48, n_jobs=nj4)
         add_w("H5", f"G4 Kernels E/burst vs {lbl}", "e_per_burst_nj",
-              [(float(a_runs[(s, "group4", sc, "eblc")]["e_per_burst_nj"]), float(a_runs[(s, "group4", sc, ref_pol)]["e_per_burst_nj"])) for s in (0, 1, 2) for sc in g4_scs],
+              [(sc, float(a_runs[(s, "group4", sc, "eblc")]["e_per_burst_nj"]), float(a_runs[(s, "group4", sc, ref_pol)]["e_per_burst_nj"])) for s in (0, 1, 2) for sc in g4_scs],
               n_ch=48, n_jobs=nj4)
         add_w("H5", f"G4 Kernels EDP_host vs {lbl}", "edp_host_idx",
-              [(float(a_runs[(s, "group4", sc, "eblc")]["edp_host_idx"]), float(a_runs[(s, "group4", sc, ref_pol)]["edp_host_idx"])) for s in (0, 1, 2) for sc in g4_scs],
+              [(sc, float(a_runs[(s, "group4", sc, "eblc")]["edp_host_idx"]), float(a_runs[(s, "group4", sc, ref_pol)]["edp_host_idx"])) for s in (0, 1, 2) for sc in g4_scs],
               n_ch=48, n_jobs=nj4)
 
         # McNemar slices
@@ -399,15 +414,25 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         tot_j3, n10_3, n01_3, mp3, mp3_str = exact_mcnemar(ep3, rp3)
         mcnemar_tests.append(("H4 (All G3 sizes)", ref_pol, 12, 48, tot_j3, n10_3, n01_3, mp3_str))
 
+    # Secondary diagnostic ONLY: phase2_ipc restricted to s06_g1_t2l_* (matched 13-16/16 unfinished cores)
+    s06_t2l = [sc for sc in g1_t2l if sc.startswith("s06_")]
+    sec_p2_rows = []
+    for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
+        eb_s06 = [float(a_runs[(s, "group1", sc, "eblc")]["phase2_ipc"]) for s in (0, 1, 2) for sc in s06_t2l]
+        rf_s06 = [float(a_runs[(s, "group1", sc, ref_pol)]["phase2_ipc"]) for s in (0, 1, 2) for sc in s06_t2l]
+        n, nz, md, sd, dz, pv = exact_wilcoxon(eb_s06, rf_s06)
+        pct = statistics.mean((e / r - 1.0) * 100.0 for e, r in zip(eb_s06, rf_s06))
+        sec_p2_rows.append((lbl, n, nz, statistics.mean(eb_s06), statistics.mean(rf_s06), md, pct, dz, pv))
+
     # === H6: Cross-Product Joint Stress (Track B xprod_dyn_pim / dyn_pim runs) ===
     for ref_pol, lbl in [("at090", "AT-0.90T"), ("at098", "AT-0.98T")]:
-        p_ws6 = [(float(b_runs[k + ("eblc",)]["ws_total"]), float(b_runs[k + (ref_pol,)]["ws_total"]))
+        p_ws6 = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["ws_total"]), float(b_runs[k + (ref_pol,)]["ws_total"]))
                  for k in h6_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
-        p_q6 = [(float(b_runs[k + ("eblc",)]["job_qos_pct"]), float(b_runs[k + (ref_pol,)]["job_qos_pct"]))
+        p_q6 = [((k[1], k[2]), float(b_runs[k + ("eblc",)]["job_qos_pct"]), float(b_runs[k + (ref_pol,)]["job_qos_pct"]))
                 for k in h6_keys if k + ("eblc",) in b_runs and k + (ref_pol,) in b_runs]
-        p_ep6 = [(float(b_eng[k + ("eblc",)]["e_per_burst_nj"]), float(b_eng[k + (ref_pol,)]["e_per_burst_nj"]))
+        p_ep6 = [((k[1], k[2]), float(b_eng[k + ("eblc",)]["e_per_burst_nj"]), float(b_eng[k + (ref_pol,)]["e_per_burst_nj"]))
                  for k in h6_keys if k + ("eblc",) in b_eng and k + (ref_pol,) in b_eng]
-        p_edp6 = [(float(b_eng[k + ("eblc",)]["edp_host_idx"]), float(b_eng[k + (ref_pol,)]["edp_host_idx"]))
+        p_edp6 = [((k[1], k[2]), float(b_eng[k + ("eblc",)]["edp_host_idx"]), float(b_eng[k + (ref_pol,)]["edp_host_idx"]))
                   for k in h6_keys if k + ("eblc",) in b_eng and k + (ref_pol,) in b_eng]
         if p_ws6:
             add_w("H6", f"Cross-Product Weighted Speedup vs {lbl}", "ws_total", p_ws6, n_ch=len(p_ws6)*4)
@@ -425,7 +450,7 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
     csv_out = os.path.join(out_dir, "h1_h6_full_stats.csv")
     with open(csv_out, "w", newline="", encoding="utf-8") as f:
         fn = ["hyp_id", "description", "n_runs", "n_nz", "n_channels", "n_jobs", "metric",
-              "eblc_mean", "ref_mean", "mean_diff", "cohen_dz", "raw_p", "holm_p", "sig_005"]
+              "eblc_mean", "ref_mean", "mean_diff", "pct_diff", "cohen_dz", "raw_p", "holm_p", "sig_005"]
         w = csv.DictWriter(f, fieldnames=fn)
         w.writeheader()
         for r in primary_tests:
@@ -446,9 +471,10 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
     ]
     for r in primary_tests:
         desc_tex = r["description"].replace("_", "\\_").replace("<->", "$\\leftrightarrow$").replace("->", "$\\to$").replace("%", "\\%")
+        fmt_v = ".1f" if r["metric"] == "post_sw_cpu_cycles" else ".3f"
         tex_lines.append(
             f"{r['hyp_id']} & {desc_tex} & $({r['n_runs']}, {r['n_nz']})$ & "
-            f"{r['eblc_mean']:.3f} & {r['ref_mean']:.3f} & {r['mean_diff']:+.3f} & "
+            f"{r['eblc_mean']:{fmt_v}} & {r['ref_mean']:{fmt_v}} & {r['mean_diff']:+{fmt_v}} ({r['pct_diff']:+.1f}\\%) & "
             f"{fmt_dz_tex(r['cohen_dz'])} & {fmt_p_tex(r['holm_p'])} & {r['sig_005']} \\\\"
         )
     tex_lines += [
@@ -457,10 +483,10 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         "\\vspace{4pt}",
         "\\parbox{0.96\\linewidth}{\\footnotesize",
         f"\\textit{{Notes:}} (a) Holm--Bonferroni step-down adjusted globally across all $m={m_tests}$ run-level exact Wilcoxon tests ($\\alpha=0.05$). ",
-        "(b) $\\text{H6}$ ($n_{\\text{runs}}=3$ seeds) has an exact two-sided Wilcoxon floor of $\\min p = 0.25$ and should be read descriptively alongside effect sizes. ",
-        "(c) \\texttt{phase2\\_ipc} averages only jobs $j=\\text{switch}\\ldots 15$ (\\texttt{WIN\\_JOBS}=16 in \\texttt{Main.cpp}). ",
-        "(d) Section 3's frozen \\texttt{main} Constant $1.50\\times$ control ran at $2\\text{M}$ insts/core vs.\\ $6\\text{M}$ on dynamic $L\\leftrightarrow T$. ",
-        "(e) On \\texttt{s26\\_g1\\_t2l\\_125\\_215}, E-BLC lowers E/burst ($-2.30\\%$ vs.\\ AT-0.90T) while $+10.54\\%$ $\\text{EDP}_{\\text{host}}$ reflects the capped-IPC artifact when AT-BLC misses Phase-1 deadlines.",
+        "(b) $\\text{H6}$ ($n_{\\text{runs}}=3$ seeds) has an exact two-sided Wilcoxon floor of $\\min p = 0.25$; seed-averaged 4-scenario Track A slices have exact floor $\\min p = 0.125$, so Track A inference relies on directional consistency across all 3 seeds ($12/12$ runs), effect sizes, and raw discordant job counts ($1,184\\text{ vs.\\ }0$, $149\\text{ vs.\\ }0$) rather than pooled McNemar $p$-values. ",
+        "(c) \\texttt{post\\_sw\\_cpu\\_cycles} avoids \\texttt{phase2\\_ipc} denominator bias on \\texttt{s26} (where \\texttt{s26\\_g1\\_l2t} has $2/16$ unfinished cores and \\texttt{s26\\_g1\\_t2l\\_125\\_215} has $8\\text{ vs.\\ }6$ unfinished cores in Seed 0); \\texttt{phase2\\_ipc} ($j=\\text{switch}\\ldots 15$, \\texttt{WIN\\_JOBS}=16) is kept only as a secondary diagnostic on \\texttt{s06\\_g1\\_t2l}. ",
+        "(d) Frozen \\texttt{main} Constant $1.50\\times$ controls ran at $2\\text{M}$ insts/core vs.\\ $6\\text{M}$ on dynamic $L\\leftrightarrow T$. ",
+        "(e) On \\texttt{s26\\_g1\\_t2l\\_125\\_215}, enforcing Phase-1 QoS ($77.3\\%\\to 99.5\\%$) trades $-11.56\\%$ capped IPC ($+10.54\\%$ $\\text{EDP}_{\\text{host}}$) for $-2.30\\%$ E/burst and $-12.29\\%$ faster Phase-2 completion.",
         "}",
         "\\end{table*}",
         "",
@@ -491,27 +517,75 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
     with open(tex_out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(tex_lines) + "\n")
 
+    g2_eb = [float(a_runs[(s, "group2", sc, "eblc")]["agg_ipc"]) for s in (0, 1, 2) for sc in g2_scs]
+    g2_90 = [float(a_runs[(s, "group2", sc, "at090")]["agg_ipc"]) for s in (0, 1, 2) for sc in g2_scs]
+    g2_wins90 = sum(1 for e, a in zip(g2_eb, g2_90) if e > a)
+    g2_pct90 = statistics.mean((e / a - 1.0) * 100.0 for e, a in zip(g2_eb, g2_90))
+    _, _, _, _, _, g2_p90 = exact_wilcoxon(g2_eb, g2_90)
+
+    t2l_s26_ipc = (statistics.mean(float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "eblc")]["agg_ipc"]) for s in (0, 1, 2)) /
+                   statistics.mean(float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "at090")]["agg_ipc"]) for s in (0, 1, 2)) - 1.0) * 100.0
+    t2l_s26_edp = statistics.mean((float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "eblc")]["edp_host_idx"]) / float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "at090")]["edp_host_idx"]) - 1.0) * 100.0 for s in (0, 1, 2))
+    t2l_s26_eb = statistics.mean((float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "eblc")]["e_per_burst_nj"]) / float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "at090")]["e_per_burst_nj"]) - 1.0) * 100.0 for s in (0, 1, 2))
+    t2l_s26_post = statistics.mean((float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "eblc")]["post_sw_cpu_cycles"]) / float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "at090")]["post_sw_cpu_cycles"]) - 1.0) * 100.0 for s in (0, 1, 2))
+    t2l_s26_q90 = statistics.mean(float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "at090")]["job_qos_pct"]) for s in (0, 1, 2))
+    t2l_s26_qeb = statistics.mean(float(a_runs[(s, "group1", "s26_g1_t2l_125_215", "eblc")]["job_qos_pct"]) for s in (0, 1, 2))
+
+    add_ipc_d = statistics.mean((float(a_runs[(s, "group4", "s26_g4_add_altB", "eblc")]["agg_ipc"]) / float(a_runs[(s, "group4", "s26_g4_add_altB", "at090")]["agg_ipc"]) - 1.0) * 100.0 for s in (0, 1, 2))
+    relu_ipc_d = statistics.mean((float(a_runs[(s, "group4", "s26_g4_relu_altA", "eblc")]["agg_ipc"]) / float(a_runs[(s, "group4", "s26_g4_relu_altA", "at090")]["agg_ipc"]) - 1.0) * 100.0 for s in (0, 1, 2))
+    add_jobs_eb = [j for s in (0, 1, 2) for j in a_jobs_by_run[(s, "s26_g4_add_altB", "eblc")]]
+    relu_jobs_eb = [j for s in (0, 1, 2) for j in a_jobs_by_run[(s, "s26_g4_relu_altA", "eblc")]]
+    add_p64_pct = 100.0 * sum(1 for j in add_jobs_eb if int(j["max_P_used"]) == 64) / len(add_jobs_eb)
+    relu_p64_pct = 100.0 * sum(1 for j in relu_jobs_eb if int(j["max_P_used"]) == 64) / len(relu_jobs_eb)
+
     rep_out = os.path.join(out_dir, "h1_h6_full_report.md")
     md = [
         "# Full Joint Heterogeneity Statistical Report (`H1–H6`, Holm–Bonferroni `alpha = 0.05`)",
         "",
-        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC | Ref | Mean Δ | `d_z` | Raw `p` | Holm `p` | Sig? |",
+        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC | Ref | Mean Δ (% Δ) | `d_z` | Raw `p` | Holm `p` | Sig? |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in primary_tests:
+        fmt_v = ".1f" if r["metric"] == "post_sw_cpu_cycles" else ".4f"
         md.append(
             f"| **{r['hyp_id']}** | {r['description']} | `({r['n_runs']}, {r['n_channels']}, {r['n_jobs']})` | {r['n_nz']} | "
-            f"{r['eblc_mean']:.4f} | {r['ref_mean']:.4f} | {r['mean_diff']:+.4f} | {r['cohen_dz']:+.2f} | "
+            f"{r['eblc_mean']:{fmt_v}} | {r['ref_mean']:{fmt_v}} | {r['mean_diff']:+{fmt_v}} ({r['pct_diff']:+.2f}%) | {r['cohen_dz']:+.2f} | "
             f"{r['raw_p']:.4g} | **{r['holm_p']:.4g}** | **{r['sig_005']}** |"
         )
     md += [
         "",
-        "### Methodological Notes",
+        "## Secondary Diagnostic (`phase2_ipc` on Matched `s06_g1_t2l_*` Only)",
+        "| Slice | Comparator | `n_runs` (`n_nz`) | E-BLC | Ref | Mean Δ (% Δ) | `d_z` | Raw `p` | Note |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for lbl, n, nz, meb, mrf, mdif, mpct, dz, pv in sec_p2_rows:
+        md.append(f"| `s06_g1_t2l_*` | `{lbl}` | `{n}` (`{nz}`) | {meb:.4f} | {mrf:.4f} | {mdif:+.4f} ({mpct:+.2f}%) | {dz:+.2f} | {pv:.4g} | 13–16/16 unfinished cores matched cleanly |")
+    md += [
+        "- `phase2_ipc` is withheld on `s26` because `s26_g1_l2t_*` leaves only `2/16` cores unfinished at switch (Seeds 0/2; `5/16` Seed 1) and `s26_g1_t2l_125_215` has a `8 vs 6` (Seed 0) unfinished-core mismatch.",
+        "",
+        "## Seed-Averaged Scenario-Level Wilcoxon Sensitivity",
+        "*Explicit floor:* Grouping 4-scenario Track A subsets by scenario yields `n_scen = 4` with an exact Wilcoxon floor of `min p = 0.125`; Track A inference therefore relies on directional consistency across all 3 seeds (`12/12` runs), effect sizes, and **raw discordant job counts (`1,184 vs 0`, `149 vs 0`)** rather than pooled McNemar p-values.",
+        "",
+        "| Hyp | Test Description | `n_scen` (`n_nz`) | E-BLC | Ref | Mean Δ (% Δ) | `d_z` | Raw `p` | Exact `min p` Floor |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for sr in scenario_tests:
+        fmt_v = ".1f" if sr["metric"] == "post_sw_cpu_cycles" else ".4f"
+        md.append(
+            f"| **{sr['hyp_id']}** | {sr['description']} | `{sr['n_scen']}` (`{sr['n_nz']}`) | "
+            f"{sr['eblc_mean']:{fmt_v}} | {sr['ref_mean']:{fmt_v}} | {sr['mean_diff']:+{fmt_v}} ({sr['pct_diff']:+.2f}%) | "
+            f"{sr['cohen_dz']:+.2f} | {sr['raw_p']:.4g} | {sr['min_p_floor']:.4g} |"
+        )
+    md += [
+        "",
+        "### Methodological & Attribution Notes",
         f"- **(a) Global Holm–Bonferroni family:** Step-down adjusted across all `m = {m_tests}` run-level exact Wilcoxon tests (`alpha = 0.05`).",
-        "- **(b) `H6` `n_runs = 3` exact-test floor:** Two-sided exact Wilcoxon with `n = 3` has minimum achievable `p = 0.25` and cannot reach `alpha = 0.05`; report `H6` outcomes descriptively alongside effect sizes.",
+        "- **(b) Exact-test sample floors:** `H6` (`n_runs = 3`) has `min p = 0.25`; 4-scenario Track A seed-averaged slices (`n_scen = 4`) have `min p = 0.125` — read alongside 3-seed `12/12` consistency, `d_z`, and raw discordant job counts (`1,184 vs 0`, `149 vs 0`).",
         "- **(c) `phase2_ipc` window:** Averages only jobs `j = switch..15` (`WIN_JOBS = 16` in `Main.cpp`).",
         "- **(d) Frozen control instruction limit:** Section 3's frozen `main` Constant `1.50x` control ran at `2M` insts/core vs. `6M` insts/core on dynamic `L->T` / `T->L`.",
-        "- **(e) `s26_g1_t2l_125_215` energy vs. EDP artifact:** E-BLC reduces `E/burst` (`-2.30%` vs `AT-0.90T`), whereas `+10.54%` `EDP_host` stems from the capped-IPC artifact where `AT-BLC` misses Phase-1 deadlines.",
+        f"- **(e) Group 2 splices vs `AT-0.90T`:** Across 9 runs, E-BLC maintains `100%` QoS at IPC parity with `AT-0.90T` (`{g2_pct90:+.2f}%`, `{g2_wins90}/9` wins, `p = {g2_p90:.2f}`), while beating `AT-0.98T`.",
+        f"- **(f) `s26_g1_t2l_125_215` trade-off:** Buying `77.3% -> 99.5%` QoS (`{t2l_s26_q90:.1f}% -> {t2l_s26_qeb:.1f}%`) incurs `{t2l_s26_ipc:+.2f}%` 3-seed capped IPC (`{t2l_s26_edp:+.2f}%` `EDP_host`) while improving modeled `E/burst` (`{t2l_s26_eb:+.2f}%`) and post-switch completion (`{t2l_s26_post:+.2f}%`).",
+        f"- **(g) Group 4 kernel hetero:** Proves throughput and modeled DRAM energy efficiency at matched `100%` QoS (not superior QoS robustness): `s26_g4_add_altB` and `s26_g4_relu_altA` gain `{add_ipc_d:+.1f}%` (`{add_ipc_d:+.2f}%`) and `{relu_ipc_d:+.1f}%` (`{relu_ipc_d:+.2f}%`) IPC with `{add_p64_pct:.1f}%` / `{relu_p64_pct:.1f}%` of jobs staying at `P = 64` (zero elastic-`P` triggers).",
         "",
         "## Pooled Job-Level Exact McNemar Outcomes *(Explicitly Non-Independent Job Counts)*",
         "| Slice | Baseline | `(n_runs, n_ch, n_jobs)` | `n10` | `n01` | Exact `p` |",
