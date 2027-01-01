@@ -1,0 +1,847 @@
+{
+  "S26_4H_12L": {
+    "mix_id": "S26_4H_12L",
+    "suite": "spec2026",
+    "n_H": 4,
+    "n_L": 12,
+    "rule": "Top 4 from 6-trace S26 H_Q1 + 2x balanced replication of all 6 traces in S26 L_Q4.",
+    "cores": [
+      {
+        "core_id": 0,
+        "trace_name": "736.ocio_r",
+        "trace_rel": "cputraces/spec2026_traces/736.ocio_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.882534,
+        "llc_mpki": 275.5789,
+        "bw_gbps": 37.3565,
+        "rbhr_pct": 96.52
+      },
+      {
+        "core_id": 1,
+        "trace_name": "782.lbm_r",
+        "trace_rel": "cputraces/spec2026_traces/782.lbm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.906775,
+        "llc_mpki": 251.8875,
+        "bw_gbps": 35.0831,
+        "rbhr_pct": 96.44
+      },
+      {
+        "core_id": 2,
+        "trace_name": "722.palm_r",
+        "trace_rel": "cputraces/spec2026_traces/722.palm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.552882,
+        "llc_mpki": 105.4609,
+        "bw_gbps": 25.1548,
+        "rbhr_pct": 95.86
+      },
+      {
+        "core_id": 3,
+        "trace_name": "767.nest_r",
+        "trace_rel": "cputraces/spec2026_traces/767.nest_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.009252,
+        "llc_mpki": 7.591,
+        "bw_gbps": 3.5087,
+        "rbhr_pct": 95.92
+      },
+      {
+        "core_id": 4,
+        "trace_name": "721.gcc_r",
+        "trace_rel": "cputraces/spec2026_traces/721.gcc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.960224,
+        "llc_mpki": 0.124,
+        "bw_gbps": 0.0754,
+        "rbhr_pct": 85.08
+      },
+      {
+        "core_id": 5,
+        "trace_name": "729.abc_r",
+        "trace_rel": "cputraces/spec2026_traces/729.abc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.936489,
+        "llc_mpki": 0.084,
+        "bw_gbps": 0.0508,
+        "rbhr_pct": 55.36
+      },
+      {
+        "core_id": 6,
+        "trace_name": "749.fotonik3d_r",
+        "trace_rel": "cputraces/spec2026_traces/749.fotonik3d_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.977828,
+        "llc_mpki": 0.015,
+        "bw_gbps": 0.0092,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 7,
+        "trace_name": "765.roms_r",
+        "trace_rel": "cputraces/spec2026_traces/765.roms_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.995717,
+        "llc_mpki": 0.004,
+        "bw_gbps": 0.0025,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 8,
+        "trace_name": "750.sealcrypto_r",
+        "trace_rel": "cputraces/spec2026_traces/750.sealcrypto_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.998161,
+        "llc_mpki": 0.0015,
+        "bw_gbps": 0.0009,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 9,
+        "trace_name": "706.stockfish_r",
+        "trace_rel": "cputraces/spec2026_traces/706.stockfish_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 4.0,
+        "llc_mpki": 0.0,
+        "bw_gbps": 0.0,
+        "rbhr_pct": 0.0
+      },
+      {
+        "core_id": 10,
+        "trace_name": "721.gcc_r",
+        "trace_rel": "cputraces/spec2026_traces/721.gcc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.960224,
+        "llc_mpki": 0.124,
+        "bw_gbps": 0.0754,
+        "rbhr_pct": 85.08
+      },
+      {
+        "core_id": 11,
+        "trace_name": "729.abc_r",
+        "trace_rel": "cputraces/spec2026_traces/729.abc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.936489,
+        "llc_mpki": 0.084,
+        "bw_gbps": 0.0508,
+        "rbhr_pct": 55.36
+      },
+      {
+        "core_id": 12,
+        "trace_name": "749.fotonik3d_r",
+        "trace_rel": "cputraces/spec2026_traces/749.fotonik3d_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.977828,
+        "llc_mpki": 0.015,
+        "bw_gbps": 0.0092,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 13,
+        "trace_name": "765.roms_r",
+        "trace_rel": "cputraces/spec2026_traces/765.roms_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.995717,
+        "llc_mpki": 0.004,
+        "bw_gbps": 0.0025,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 14,
+        "trace_name": "750.sealcrypto_r",
+        "trace_rel": "cputraces/spec2026_traces/750.sealcrypto_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.998161,
+        "llc_mpki": 0.0015,
+        "bw_gbps": 0.0009,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 15,
+        "trace_name": "706.stockfish_r",
+        "trace_rel": "cputraces/spec2026_traces/706.stockfish_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 4.0,
+        "llc_mpki": 0.0,
+        "bw_gbps": 0.0,
+        "rbhr_pct": 0.0
+      }
+    ]
+  },
+  "S26_8H_8L": {
+    "mix_id": "S26_8H_8L",
+    "suite": "spec2026",
+    "n_H": 8,
+    "n_L": 8,
+    "rule": "All 6 S26 H_Q1 + 2 lowest-RBHR upper-half H traces (714.cpython_r, 723.llvm_r) for diverse H RBHR + 8 distinct lower-half L traces (6 L_Q4 + 707.ntest_r, 708.sqlite_r).",
+    "cores": [
+      {
+        "core_id": 0,
+        "trace_name": "736.ocio_r",
+        "trace_rel": "cputraces/spec2026_traces/736.ocio_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.882534,
+        "llc_mpki": 275.5789,
+        "bw_gbps": 37.3565,
+        "rbhr_pct": 96.52
+      },
+      {
+        "core_id": 1,
+        "trace_name": "782.lbm_r",
+        "trace_rel": "cputraces/spec2026_traces/782.lbm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.906775,
+        "llc_mpki": 251.8875,
+        "bw_gbps": 35.0831,
+        "rbhr_pct": 96.44
+      },
+      {
+        "core_id": 2,
+        "trace_name": "722.palm_r",
+        "trace_rel": "cputraces/spec2026_traces/722.palm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.552882,
+        "llc_mpki": 105.4609,
+        "bw_gbps": 25.1548,
+        "rbhr_pct": 95.86
+      },
+      {
+        "core_id": 3,
+        "trace_name": "767.nest_r",
+        "trace_rel": "cputraces/spec2026_traces/767.nest_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.009252,
+        "llc_mpki": 7.591,
+        "bw_gbps": 3.5087,
+        "rbhr_pct": 95.92
+      },
+      {
+        "core_id": 4,
+        "trace_name": "735.gem5_r",
+        "trace_rel": "cputraces/spec2026_traces/735.gem5_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 2.949444,
+        "llc_mpki": 4.9225,
+        "bw_gbps": 2.2301,
+        "rbhr_pct": 93.85
+      },
+      {
+        "core_id": 5,
+        "trace_name": "734.vpr_r",
+        "trace_rel": "cputraces/spec2026_traces/734.vpr_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.052144,
+        "llc_mpki": 2.7695,
+        "bw_gbps": 1.2984,
+        "rbhr_pct": 90.01
+      },
+      {
+        "core_id": 6,
+        "trace_name": "714.cpython_r",
+        "trace_rel": "cputraces/spec2026_traces/714.cpython_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.039407,
+        "llc_mpki": 1.6215,
+        "bw_gbps": 0.757,
+        "rbhr_pct": 74.81
+      },
+      {
+        "core_id": 7,
+        "trace_name": "723.llvm_r",
+        "trace_rel": "cputraces/spec2026_traces/723.llvm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.479641,
+        "llc_mpki": 0.9825,
+        "bw_gbps": 0.5251,
+        "rbhr_pct": 78.45
+      },
+      {
+        "core_id": 8,
+        "trace_name": "707.ntest_r",
+        "trace_rel": "cputraces/spec2026_traces/707.ntest_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.757788,
+        "llc_mpki": 0.185,
+        "bw_gbps": 0.1066,
+        "rbhr_pct": 67.66
+      },
+      {
+        "core_id": 9,
+        "trace_name": "708.sqlite_r",
+        "trace_rel": "cputraces/spec2026_traces/708.sqlite_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.985056,
+        "llc_mpki": 0.2055,
+        "bw_gbps": 0.1258,
+        "rbhr_pct": 94.16
+      },
+      {
+        "core_id": 10,
+        "trace_name": "721.gcc_r",
+        "trace_rel": "cputraces/spec2026_traces/721.gcc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.960224,
+        "llc_mpki": 0.124,
+        "bw_gbps": 0.0754,
+        "rbhr_pct": 85.08
+      },
+      {
+        "core_id": 11,
+        "trace_name": "729.abc_r",
+        "trace_rel": "cputraces/spec2026_traces/729.abc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.936489,
+        "llc_mpki": 0.084,
+        "bw_gbps": 0.0508,
+        "rbhr_pct": 55.36
+      },
+      {
+        "core_id": 12,
+        "trace_name": "749.fotonik3d_r",
+        "trace_rel": "cputraces/spec2026_traces/749.fotonik3d_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.977828,
+        "llc_mpki": 0.015,
+        "bw_gbps": 0.0092,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 13,
+        "trace_name": "765.roms_r",
+        "trace_rel": "cputraces/spec2026_traces/765.roms_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.995717,
+        "llc_mpki": 0.004,
+        "bw_gbps": 0.0025,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 14,
+        "trace_name": "750.sealcrypto_r",
+        "trace_rel": "cputraces/spec2026_traces/750.sealcrypto_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.998161,
+        "llc_mpki": 0.0015,
+        "bw_gbps": 0.0009,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 15,
+        "trace_name": "706.stockfish_r",
+        "trace_rel": "cputraces/spec2026_traces/706.stockfish_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 4.0,
+        "llc_mpki": 0.0,
+        "bw_gbps": 0.0,
+        "rbhr_pct": 0.0
+      }
+    ]
+  },
+  "S26_12H_4L": {
+    "mix_id": "S26_12H_4L",
+    "suite": "spec2026",
+    "n_H": 12,
+    "n_L": 4,
+    "rule": "2x balanced replication of all 6 S26 H_Q1 traces + 4 distinct memory-accessing traces from S26 L_Q4 (721.gcc_r, 729.abc_r, 749.fotonik3d_r, 765.roms_r).",
+    "cores": [
+      {
+        "core_id": 0,
+        "trace_name": "736.ocio_r",
+        "trace_rel": "cputraces/spec2026_traces/736.ocio_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.882534,
+        "llc_mpki": 275.5789,
+        "bw_gbps": 37.3565,
+        "rbhr_pct": 96.52
+      },
+      {
+        "core_id": 1,
+        "trace_name": "782.lbm_r",
+        "trace_rel": "cputraces/spec2026_traces/782.lbm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.906775,
+        "llc_mpki": 251.8875,
+        "bw_gbps": 35.0831,
+        "rbhr_pct": 96.44
+      },
+      {
+        "core_id": 2,
+        "trace_name": "722.palm_r",
+        "trace_rel": "cputraces/spec2026_traces/722.palm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.552882,
+        "llc_mpki": 105.4609,
+        "bw_gbps": 25.1548,
+        "rbhr_pct": 95.86
+      },
+      {
+        "core_id": 3,
+        "trace_name": "767.nest_r",
+        "trace_rel": "cputraces/spec2026_traces/767.nest_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.009252,
+        "llc_mpki": 7.591,
+        "bw_gbps": 3.5087,
+        "rbhr_pct": 95.92
+      },
+      {
+        "core_id": 4,
+        "trace_name": "735.gem5_r",
+        "trace_rel": "cputraces/spec2026_traces/735.gem5_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 2.949444,
+        "llc_mpki": 4.9225,
+        "bw_gbps": 2.2301,
+        "rbhr_pct": 93.85
+      },
+      {
+        "core_id": 5,
+        "trace_name": "734.vpr_r",
+        "trace_rel": "cputraces/spec2026_traces/734.vpr_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.052144,
+        "llc_mpki": 2.7695,
+        "bw_gbps": 1.2984,
+        "rbhr_pct": 90.01
+      },
+      {
+        "core_id": 6,
+        "trace_name": "736.ocio_r",
+        "trace_rel": "cputraces/spec2026_traces/736.ocio_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.882534,
+        "llc_mpki": 275.5789,
+        "bw_gbps": 37.3565,
+        "rbhr_pct": 96.52
+      },
+      {
+        "core_id": 7,
+        "trace_name": "782.lbm_r",
+        "trace_rel": "cputraces/spec2026_traces/782.lbm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.906775,
+        "llc_mpki": 251.8875,
+        "bw_gbps": 35.0831,
+        "rbhr_pct": 96.44
+      },
+      {
+        "core_id": 8,
+        "trace_name": "722.palm_r",
+        "trace_rel": "cputraces/spec2026_traces/722.palm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.552882,
+        "llc_mpki": 105.4609,
+        "bw_gbps": 25.1548,
+        "rbhr_pct": 95.86
+      },
+      {
+        "core_id": 9,
+        "trace_name": "767.nest_r",
+        "trace_rel": "cputraces/spec2026_traces/767.nest_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.009252,
+        "llc_mpki": 7.591,
+        "bw_gbps": 3.5087,
+        "rbhr_pct": 95.92
+      },
+      {
+        "core_id": 10,
+        "trace_name": "735.gem5_r",
+        "trace_rel": "cputraces/spec2026_traces/735.gem5_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 2.949444,
+        "llc_mpki": 4.9225,
+        "bw_gbps": 2.2301,
+        "rbhr_pct": 93.85
+      },
+      {
+        "core_id": 11,
+        "trace_name": "734.vpr_r",
+        "trace_rel": "cputraces/spec2026_traces/734.vpr_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.052144,
+        "llc_mpki": 2.7695,
+        "bw_gbps": 1.2984,
+        "rbhr_pct": 90.01
+      },
+      {
+        "core_id": 12,
+        "trace_name": "721.gcc_r",
+        "trace_rel": "cputraces/spec2026_traces/721.gcc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.960224,
+        "llc_mpki": 0.124,
+        "bw_gbps": 0.0754,
+        "rbhr_pct": 85.08
+      },
+      {
+        "core_id": 13,
+        "trace_name": "729.abc_r",
+        "trace_rel": "cputraces/spec2026_traces/729.abc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.936489,
+        "llc_mpki": 0.084,
+        "bw_gbps": 0.0508,
+        "rbhr_pct": 55.36
+      },
+      {
+        "core_id": 14,
+        "trace_name": "749.fotonik3d_r",
+        "trace_rel": "cputraces/spec2026_traces/749.fotonik3d_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.977828,
+        "llc_mpki": 0.015,
+        "bw_gbps": 0.0092,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 15,
+        "trace_name": "765.roms_r",
+        "trace_rel": "cputraces/spec2026_traces/765.roms_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.995717,
+        "llc_mpki": 0.004,
+        "bw_gbps": 0.0025,
+        "rbhr_pct": 50.0
+      }
+    ]
+  },
+  "S26_8H_hi_8L_lo": {
+    "mix_id": "S26_8H_hi_8L_lo",
+    "suite": "spec2026",
+    "n_H": 8,
+    "n_L": 8,
+    "rule": "Top-half MPKI+BW (13 traces) sorted by highest RBHR (top 8 streaming H) + bottom-half MPKI+BW (13 traces) sorted by lowest RBHR (bottom 8 random L).",
+    "cores": [
+      {
+        "core_id": 0,
+        "trace_name": "736.ocio_r",
+        "trace_rel": "cputraces/spec2026_traces/736.ocio_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.882534,
+        "llc_mpki": 275.5789,
+        "bw_gbps": 37.3565,
+        "rbhr_pct": 96.52
+      },
+      {
+        "core_id": 1,
+        "trace_name": "782.lbm_r",
+        "trace_rel": "cputraces/spec2026_traces/782.lbm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.906775,
+        "llc_mpki": 251.8875,
+        "bw_gbps": 35.0831,
+        "rbhr_pct": 96.44
+      },
+      {
+        "core_id": 2,
+        "trace_name": "767.nest_r",
+        "trace_rel": "cputraces/spec2026_traces/767.nest_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.009252,
+        "llc_mpki": 7.591,
+        "bw_gbps": 3.5087,
+        "rbhr_pct": 95.92
+      },
+      {
+        "core_id": 3,
+        "trace_name": "722.palm_r",
+        "trace_rel": "cputraces/spec2026_traces/722.palm_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.552882,
+        "llc_mpki": 105.4609,
+        "bw_gbps": 25.1548,
+        "rbhr_pct": 95.86
+      },
+      {
+        "core_id": 4,
+        "trace_name": "735.gem5_r",
+        "trace_rel": "cputraces/spec2026_traces/735.gem5_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 2.949444,
+        "llc_mpki": 4.9225,
+        "bw_gbps": 2.2301,
+        "rbhr_pct": 93.85
+      },
+      {
+        "core_id": 5,
+        "trace_name": "766.femflow_r",
+        "trace_rel": "cputraces/spec2026_traces/766.femflow_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.43733,
+        "llc_mpki": 1.398,
+        "bw_gbps": 0.7381,
+        "rbhr_pct": 92.58
+      },
+      {
+        "core_id": 6,
+        "trace_name": "734.vpr_r",
+        "trace_rel": "cputraces/spec2026_traces/734.vpr_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.052144,
+        "llc_mpki": 2.7695,
+        "bw_gbps": 1.2984,
+        "rbhr_pct": 90.01
+      },
+      {
+        "core_id": 7,
+        "trace_name": "710.omnetpp_r",
+        "trace_rel": "cputraces/spec2026_traces/710.omnetpp_r.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 3.198777,
+        "llc_mpki": 1.797,
+        "bw_gbps": 0.8827,
+        "rbhr_pct": 88.69
+      },
+      {
+        "core_id": 8,
+        "trace_name": "706.stockfish_r",
+        "trace_rel": "cputraces/spec2026_traces/706.stockfish_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 4.0,
+        "llc_mpki": 0.0,
+        "bw_gbps": 0.0,
+        "rbhr_pct": 0.0
+      },
+      {
+        "core_id": 9,
+        "trace_name": "750.sealcrypto_r",
+        "trace_rel": "cputraces/spec2026_traces/750.sealcrypto_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.998161,
+        "llc_mpki": 0.0015,
+        "bw_gbps": 0.0009,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 10,
+        "trace_name": "765.roms_r",
+        "trace_rel": "cputraces/spec2026_traces/765.roms_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.995717,
+        "llc_mpki": 0.004,
+        "bw_gbps": 0.0025,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 11,
+        "trace_name": "749.fotonik3d_r",
+        "trace_rel": "cputraces/spec2026_traces/749.fotonik3d_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.977828,
+        "llc_mpki": 0.015,
+        "bw_gbps": 0.0092,
+        "rbhr_pct": 50.0
+      },
+      {
+        "core_id": 12,
+        "trace_name": "729.abc_r",
+        "trace_rel": "cputraces/spec2026_traces/729.abc_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.936489,
+        "llc_mpki": 0.084,
+        "bw_gbps": 0.0508,
+        "rbhr_pct": 55.36
+      },
+      {
+        "core_id": 13,
+        "trace_name": "707.ntest_r",
+        "trace_rel": "cputraces/spec2026_traces/707.ntest_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.757788,
+        "llc_mpki": 0.185,
+        "bw_gbps": 0.1066,
+        "rbhr_pct": 67.66
+      },
+      {
+        "core_id": 14,
+        "trace_name": "709.cactus_r",
+        "trace_rel": "cputraces/spec2026_traces/709.cactus_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.766911,
+        "llc_mpki": 0.24,
+        "bw_gbps": 0.1389,
+        "rbhr_pct": 76.77
+      },
+      {
+        "core_id": 15,
+        "trace_name": "772.marian_r",
+        "trace_rel": "cputraces/spec2026_traces/772.marian_r.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.767358,
+        "llc_mpki": 0.344,
+        "bw_gbps": 0.1991,
+        "rbhr_pct": 80.31
+      }
+    ]
+  },
+  "S06_8H_8L": {
+    "mix_id": "S06_8H_8L",
+    "suite": "spec2006",
+    "n_H": 8,
+    "n_L": 8,
+    "rule": "2x balanced replication of 4-trace SPEC2006 H_Q1 (core0_mcf, core2_milc, core1_lbm, core9_zeusmp) + 2x replication of 4-trace L_Q4 (core8_bzip2, core10_gromacs, core14_h264ref, core13_sjeng).",
+    "cores": [
+      {
+        "core_id": 0,
+        "trace_name": "core0_mcf",
+        "trace_rel": "cputraces/16core_traces/core0_mcf.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.952558,
+        "llc_mpki": 54.6005,
+        "bw_gbps": 7.9883,
+        "rbhr_pct": 49.64
+      },
+      {
+        "core_id": 1,
+        "trace_name": "core2_milc",
+        "trace_rel": "cputraces/16core_traces/core2_milc.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.274543,
+        "llc_mpki": 47.6004,
+        "bw_gbps": 9.3185,
+        "rbhr_pct": 86.78
+      },
+      {
+        "core_id": 2,
+        "trace_name": "core1_lbm",
+        "trace_rel": "cputraces/16core_traces/core1_lbm.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.402422,
+        "llc_mpki": 45.2084,
+        "bw_gbps": 9.7378,
+        "rbhr_pct": 77.45
+      },
+      {
+        "core_id": 3,
+        "trace_name": "core9_zeusmp",
+        "trace_rel": "cputraces/16core_traces/core9_zeusmp.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.932567,
+        "llc_mpki": 50.5715,
+        "bw_gbps": 7.2438,
+        "rbhr_pct": 74.83
+      },
+      {
+        "core_id": 4,
+        "trace_name": "core0_mcf",
+        "trace_rel": "cputraces/16core_traces/core0_mcf.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.952558,
+        "llc_mpki": 54.6005,
+        "bw_gbps": 7.9883,
+        "rbhr_pct": 49.64
+      },
+      {
+        "core_id": 5,
+        "trace_name": "core2_milc",
+        "trace_rel": "cputraces/16core_traces/core2_milc.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.274543,
+        "llc_mpki": 47.6004,
+        "bw_gbps": 9.3185,
+        "rbhr_pct": 86.78
+      },
+      {
+        "core_id": 6,
+        "trace_name": "core1_lbm",
+        "trace_rel": "cputraces/16core_traces/core1_lbm.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 1.402422,
+        "llc_mpki": 45.2084,
+        "bw_gbps": 9.7378,
+        "rbhr_pct": 77.45
+      },
+      {
+        "core_id": 7,
+        "trace_name": "core9_zeusmp",
+        "trace_rel": "cputraces/16core_traces/core9_zeusmp.trace",
+        "core_class": "H",
+        "ipc_1core_alone": 0.932567,
+        "llc_mpki": 50.5715,
+        "bw_gbps": 7.2438,
+        "rbhr_pct": 74.83
+      },
+      {
+        "core_id": 8,
+        "trace_name": "core8_bzip2",
+        "trace_rel": "cputraces/16core_traces/core8_bzip2.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.127316,
+        "llc_mpki": 2.1235,
+        "bw_gbps": 1.02,
+        "rbhr_pct": 67.54
+      },
+      {
+        "core_id": 9,
+        "trace_name": "core10_gromacs",
+        "trace_rel": "cputraces/16core_traces/core10_gromacs.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 2.660459,
+        "llc_mpki": 1.702,
+        "bw_gbps": 0.6956,
+        "rbhr_pct": 52.86
+      },
+      {
+        "core_id": 10,
+        "trace_name": "core14_h264ref",
+        "trace_rel": "cputraces/16core_traces/core14_h264ref.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.182033,
+        "llc_mpki": 0.787,
+        "bw_gbps": 0.3849,
+        "rbhr_pct": 52.29
+      },
+      {
+        "core_id": 11,
+        "trace_name": "core13_sjeng",
+        "trace_rel": "cputraces/16core_traces/core13_sjeng.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.611608,
+        "llc_mpki": 0.4705,
+        "bw_gbps": 0.261,
+        "rbhr_pct": 52.07
+      },
+      {
+        "core_id": 12,
+        "trace_name": "core8_bzip2",
+        "trace_rel": "cputraces/16core_traces/core8_bzip2.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.127316,
+        "llc_mpki": 2.1235,
+        "bw_gbps": 1.02,
+        "rbhr_pct": 67.54
+      },
+      {
+        "core_id": 13,
+        "trace_name": "core10_gromacs",
+        "trace_rel": "cputraces/16core_traces/core10_gromacs.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 2.660459,
+        "llc_mpki": 1.702,
+        "bw_gbps": 0.6956,
+        "rbhr_pct": 52.86
+      },
+      {
+        "core_id": 14,
+        "trace_name": "core14_h264ref",
+        "trace_rel": "cputraces/16core_traces/core14_h264ref.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.182033,
+        "llc_mpki": 0.787,
+        "bw_gbps": 0.3849,
+        "rbhr_pct": 52.29
+      },
+      {
+        "core_id": 15,
+        "trace_name": "core13_sjeng",
+        "trace_rel": "cputraces/16core_traces/core13_sjeng.trace",
+        "core_class": "L",
+        "ipc_1core_alone": 3.611608,
+        "llc_mpki": 0.4705,
+        "bw_gbps": 0.261,
+        "rbhr_pct": 52.07
+      }
+    ]
+  }
+}

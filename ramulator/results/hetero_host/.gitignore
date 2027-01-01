@@ -1,0 +1,6 @@
+# Keep raw per-run logs and bulky channel CSVs local for Day 3 energy/stats aggregation;
+# commit frozen CSV bundles, manifests, diagnostics, and plots to git.
+standalone_1c/
+smoke_b*/
+seed*/group*/
+*.log
