@@ -469,12 +469,31 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         "Hyp & Comparison & $(n_{\\text{runs}}, n_{\\text{nz}})$ & E-BLC & Ref & $\\Delta$ & $d_z$ & Holm $p$ & Sig? \\\\",
         "\\midrule",
     ]
+    PCT_POINT_METRICS = {"job_qos_pct", "p2_qos_pct", "wst_core_sd_pct", "rbhr_pct"}
+
+    def fmt_row_md(r):
+        m = r["metric"]
+        if m == "post_sw_cpu_cycles":
+            return f"{r['eblc_mean']:.1f}", f"{r['ref_mean']:.1f}", f"{r['mean_diff']:+.1f} ({r['pct_diff']:+.2f}%)"
+        if m in PCT_POINT_METRICS:
+            return f"{r['eblc_mean']:.2f}", f"{r['ref_mean']:.2f}", f"{r['mean_diff']:+.2f} pp"
+        return f"{r['eblc_mean']:.4f}", f"{r['ref_mean']:.4f}", f"{r['mean_diff']:+.4f} ({r['pct_diff']:+.2f}%)"
+
+    def fmt_row_tex(r):
+        m = r["metric"]
+        if m == "post_sw_cpu_cycles":
+            return (f"{r['eblc_mean']/1e6:.2f}M", f"{r['ref_mean']/1e6:.2f}M",
+                    f"{r['mean_diff']/1e6:+.2f}M ({r['pct_diff']:+.1f}\\%)")
+        if m in PCT_POINT_METRICS:
+            return f"{r['eblc_mean']:.2f}\\%", f"{r['ref_mean']:.2f}\\%", f"{r['mean_diff']:+.2f}~pp"
+        return f"{r['eblc_mean']:.3f}", f"{r['ref_mean']:.3f}", f"{r['mean_diff']:+.3f} ({r['pct_diff']:+.1f}\\%)"
+
     for r in primary_tests:
         desc_tex = r["description"].replace("_", "\\_").replace("<->", "$\\leftrightarrow$").replace("->", "$\\to$").replace("%", "\\%")
-        fmt_v = ".1f" if r["metric"] == "post_sw_cpu_cycles" else ".3f"
+        eb_s, rf_s, d_s = fmt_row_tex(r)
         tex_lines.append(
             f"{r['hyp_id']} & {desc_tex} & $({r['n_runs']}, {r['n_nz']})$ & "
-            f"{r['eblc_mean']:{fmt_v}} & {r['ref_mean']:{fmt_v}} & {r['mean_diff']:+{fmt_v}} ({r['pct_diff']:+.1f}\\%) & "
+            f"{eb_s} & {rf_s} & {d_s} & "
             f"{fmt_dz_tex(r['cohen_dz'])} & {fmt_p_tex(r['holm_p'])} & {r['sig_005']} \\\\"
         )
     tex_lines += [
@@ -542,14 +561,14 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
     md = [
         "# Full Joint Heterogeneity Statistical Report (`H1–H6`, Holm–Bonferroni `alpha = 0.05`)",
         "",
-        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC | Ref | Mean Δ (% Δ) | `d_z` | Raw `p` | Holm `p` | Sig? |",
+        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC | Ref | Mean Δ (% Δ / pp) | `d_z` | Raw `p` | Holm `p` | Sig? |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in primary_tests:
-        fmt_v = ".1f" if r["metric"] == "post_sw_cpu_cycles" else ".4f"
+        eb_s, rf_s, d_s = fmt_row_md(r)
         md.append(
             f"| **{r['hyp_id']}** | {r['description']} | `({r['n_runs']}, {r['n_channels']}, {r['n_jobs']})` | {r['n_nz']} | "
-            f"{r['eblc_mean']:{fmt_v}} | {r['ref_mean']:{fmt_v}} | {r['mean_diff']:+{fmt_v}} ({r['pct_diff']:+.2f}%) | {r['cohen_dz']:+.2f} | "
+            f"{eb_s} | {rf_s} | {d_s} | {r['cohen_dz']:+.2f} | "
             f"{r['raw_p']:.4g} | **{r['holm_p']:.4g}** | **{r['sig_005']}** |"
         )
     md += [
@@ -566,14 +585,14 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         "## Seed-Averaged Scenario-Level Wilcoxon Sensitivity",
         "*Explicit floor:* Grouping 4-scenario Track A subsets by scenario yields `n_scen = 4` with an exact Wilcoxon floor of `min p = 0.125`; Track A inference therefore relies on directional consistency across all 3 seeds (`12/12` runs), effect sizes, and **raw discordant job counts (`1,184 vs 0`, `149 vs 0`)** rather than pooled McNemar p-values.",
         "",
-        "| Hyp | Test Description | `n_scen` (`n_nz`) | E-BLC | Ref | Mean Δ (% Δ) | `d_z` | Raw `p` | Exact `min p` Floor |",
+        "| Hyp | Test Description | `n_scen` (`n_nz`) | E-BLC | Ref | Mean Δ (% Δ / pp) | `d_z` | Raw `p` | Exact `min p` Floor |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for sr in scenario_tests:
-        fmt_v = ".1f" if sr["metric"] == "post_sw_cpu_cycles" else ".4f"
+        eb_s, rf_s, d_s = fmt_row_md(sr)
         md.append(
             f"| **{sr['hyp_id']}** | {sr['description']} | `{sr['n_scen']}` (`{sr['n_nz']}`) | "
-            f"{sr['eblc_mean']:{fmt_v}} | {sr['ref_mean']:{fmt_v}} | {sr['mean_diff']:+{fmt_v}} ({sr['pct_diff']:+.2f}%) | "
+            f"{eb_s} | {rf_s} | {d_s} | "
             f"{sr['cohen_dz']:+.2f} | {sr['raw_p']:.4g} | {sr['min_p_floor']:.4g} |"
         )
     md += [
@@ -585,7 +604,7 @@ def run_pipeline(tracka_dir, trackb_dir, out_dir, dry_run=False):
         "- **(d) Frozen control instruction limit:** Section 3's frozen `main` Constant `1.50x` control ran at `2M` insts/core vs. `6M` insts/core on dynamic `L->T` / `T->L`.",
         f"- **(e) Group 2 splices vs `AT-0.90T`:** Across 9 runs, E-BLC maintains `100%` QoS at IPC parity with `AT-0.90T` (`{g2_pct90:+.2f}%`, `{g2_wins90}/9` wins, `p = {g2_p90:.2f}`), while beating `AT-0.98T`.",
         f"- **(f) `s26_g1_t2l_125_215` trade-off:** Buying `77.3% -> 99.5%` QoS (`{t2l_s26_q90:.1f}% -> {t2l_s26_qeb:.1f}%`) incurs `{t2l_s26_ipc:+.2f}%` 3-seed capped IPC (`{t2l_s26_edp:+.2f}%` `EDP_host`) while improving modeled `E/burst` (`{t2l_s26_eb:+.2f}%`) and post-switch completion (`{t2l_s26_post:+.2f}%`).",
-        f"- **(g) Group 4 kernel hetero:** Proves throughput and modeled DRAM energy efficiency at matched `100%` QoS (not superior QoS robustness): `s26_g4_add_altB` and `s26_g4_relu_altA` gain `{add_ipc_d:+.1f}%` (`{add_ipc_d:+.2f}%`) and `{relu_ipc_d:+.1f}%` (`{relu_ipc_d:+.2f}%`) IPC with `{add_p64_pct:.1f}%` / `{relu_p64_pct:.1f}%` of jobs staying at `P = 64` (zero elastic-`P` triggers).",
+        f"- **(g) Group 4 kernel hetero:** Proves throughput and modeled DRAM energy efficiency at matched `100%` QoS (not superior QoS robustness): `s26_g4_add_altB` and `s26_g4_relu_altA` gain `{add_ipc_d:+.2f}%` and `{relu_ipc_d:+.2f}%` IPC with `{add_p64_pct:.1f}%` / `{relu_p64_pct:.1f}%` of jobs staying at `P = 64` (zero elastic-`P` triggers).",
         "",
         "## Pooled Job-Level Exact McNemar Outcomes *(Explicitly Non-Independent Job Counts)*",
         "| Slice | Baseline | `(n_runs, n_ch, n_jobs)` | `n10` | `n01` | Exact `p` |",

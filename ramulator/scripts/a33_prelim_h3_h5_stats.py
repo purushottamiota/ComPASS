@@ -363,20 +363,30 @@ def main():
     add_p64_pct = 100.0 * sum(1 for j in add_jobs_eb if int(j["max_P_used"]) == 64) / len(add_jobs_eb)
     relu_p64_pct = 100.0 * sum(1 for j in relu_jobs_eb if int(j["max_P_used"]) == 64) / len(relu_jobs_eb)
 
+    PCT_POINT_METRICS = {"job_qos_pct", "p2_qos_pct", "wst_core_sd_pct", "rbhr_pct"}
+
+    def fmt_row_md(r):
+        m = r["metric"]
+        if m == "post_sw_cpu_cycles":
+            return f"{r['eblc_mean']:.1f}", f"{r['ref_mean']:.1f}", f"{r['mean_diff']:+.1f} ({r['pct_diff']:+.2f}%)"
+        if m in PCT_POINT_METRICS:
+            return f"{r['eblc_mean']:.2f}", f"{r['ref_mean']:.2f}", f"{r['mean_diff']:+.2f} pp"
+        return f"{r['eblc_mean']:.4f}", f"{r['ref_mean']:.4f}", f"{r['mean_diff']:+.4f} ({r['pct_diff']:+.2f}%)"
+
     md = [
         "# Preliminary Track A Statistical Tests (`H3–H5`, Holm–Bonferroni `alpha = 0.05`)",
         "",
         "**Experimental-Unit Discipline:** All primary paired exact Wilcoxon signed-rank tests operate at the **`run (seed x scenario)`** unit (no channel/job pseudo-replication). Because 4-scenario Track A subsets have a seed-averaged scenario-level exact Wilcoxon floor of `min p = 0.125`, Track A inference relies on directional consistency across all 3 seeds (`12/12` runs), effect sizes (`d_z`), and **raw discordant job counts (`1,184 vs 0`, `149 vs 0`)** rather than pooled McNemar p-values. (`H1, H2, H6` held until Track B's 3-seed CSVs arrive.)",
         "",
         "## 1. Primary Run-Level Paired Exact Wilcoxon Tests (`Holm–Bonferroni alpha = 0.05`)",
-        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC Mean | Ref Mean | Mean Δ (% Δ) | Cohen `d_z` | Raw `p` | Holm `p` | Sig? |",
+        "| Hyp | Test Description | `(n_runs, n_ch, n_jobs)` | `n_nz` | E-BLC Mean | Ref Mean | Mean Δ (% Δ / pp) | Cohen `d_z` | Raw `p` | Holm `p` | Sig? |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in primary_tests:
-        fmt_v = ".1f" if r["metric"] == "post_sw_cpu_cycles" else ".4f"
+        eb_s, rf_s, d_s = fmt_row_md(r)
         md.append(
             f"| **{r['hyp_id']}** | {r['description']} | `({r['n_runs']}, {r['n_channels']}, {r['n_jobs']})` | {r['n_nz']} | "
-            f"{r['eblc_mean']:{fmt_v}} | {r['ref_mean']:{fmt_v}} | {r['mean_diff']:+{fmt_v}} ({r['pct_diff']:+.2f}%) | {r['cohen_dz']:+.2f} | "
+            f"{eb_s} | {rf_s} | {d_s} | {r['cohen_dz']:+.2f} | "
             f"{r['raw_p']:.4g} | **{r['holm_p']:.4g}** | **{r['sig_005']}** |"
         )
 
@@ -398,14 +408,14 @@ def main():
         "## 2. Seed-Averaged Scenario-Level Wilcoxon Sensitivity",
         "*Explicit floor:* Grouping each Track A test by scenario (averaging across 3 seeds) yields `n_scen = 4` (`min p = 0.125`), `n_scen = 8` (`min p = 0.00781`), or `n_scen = 3` (`min p = 0.25`). For `4`-scenario slices, exact two-sided Wilcoxon cannot cross `alpha = 0.05` (`min p = 0.125`), so inference relies on directional consistency across all 3 seeds (`12/12` runs), effect sizes, and **raw discordant job counts (`1,184 vs 0`, `149 vs 0`)** rather than pooled McNemar p-values.",
         "",
-        "| Hyp | Comparison | `n_scen` (`n_nz`) | E-BLC Mean | Ref Mean | Mean Δ (% Δ) | `d_z` | Raw `p` | Exact `min p` Floor |",
+        "| Hyp | Comparison | `n_scen` (`n_nz`) | E-BLC Mean | Ref Mean | Mean Δ (% Δ / pp) | `d_z` | Raw `p` | Exact `min p` Floor |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for sr in scenario_tests:
-        fmt_v = ".1f" if sr["metric"] == "post_sw_cpu_cycles" else ".4f"
+        eb_s, rf_s, d_s = fmt_row_md(sr)
         md.append(
             f"| **{sr['hyp_id']}** | {sr['description']} | `{sr['n_scen']}` (`{sr['n_nz']}`) | "
-            f"{sr['eblc_mean']:{fmt_v}} | {sr['ref_mean']:{fmt_v}} | {sr['mean_diff']:+{fmt_v}} ({sr['pct_diff']:+.2f}%) | "
+            f"{eb_s} | {rf_s} | {d_s} | "
             f"{sr['cohen_dz']:+.2f} | {sr['raw_p']:.4g} | {sr['min_p_floor']:.4g} |"
         )
 
@@ -424,7 +434,7 @@ def main():
         *ctrl_lines,
         f"- **Group 2 mid-job splices vs. `AT-0.90T`:** Across the 9 splice runs (`m in {{5, 20, 40}} x 3 seeds`), E-BLC maintains `100.0%` QoS and stays at IPC parity with `AT-0.90T` (`{g2_pct90:+.2f}%`, `{g2_wins90}/9` wins, exact Wilcoxon `p = {g2_p90:.2f}`), whereas it outperforms `AT-0.98T` consistently (Table 1).",
         f"- **`s26_g1_t2l_125_215` SLA-vs-EDP trade-off:** Enforcing Phase-1 `1.25x` QoS (`{t2l_s26_q90:.1f}% -> {t2l_s26_qeb:.1f}%` vs `AT-0.90T`) reduces 3-seed capped IPC by `{t2l_s26_ipc:+.2f}%` and raises `EDP_host` by `{t2l_s26_edp:+.2f}%`, while cutting modeled `E/burst` by `{t2l_s26_eb:+.2f}%` and accelerating Phase-2 post-switch completion (`post_sw_cpu_cycles`) by `{t2l_s26_post:+.2f}%`.",
-        f"- **Group 4 heterogeneous kernels (`100%` matched-QoS throughput & energy gain):** Group 4 demonstrates **throughput and modeled DRAM energy efficiency at matched `100%` QoS** (not superior QoS robustness): `s26_g4_add_altB` and `s26_g4_relu_altA` deliver `{add_ipc_d:+.1f}%` (`{add_ipc_d:+.2f}%`) and `{relu_ipc_d:+.1f}%` (`{relu_ipc_d:+.2f}%`) higher agg IPC over `AT-0.90T` while **`{add_p64_pct:.1f}%` ({len(add_jobs_eb)}/{len(add_jobs_eb)})** and **`{relu_p64_pct:.1f}%` ({len(relu_jobs_eb)}/{len(relu_jobs_eb)})** of jobs remain at static `P = 64` (zero elastic-`P` triggers).",
+        f"- **Group 4 heterogeneous kernels (`100%` matched-QoS throughput & energy gain):** Group 4 demonstrates **throughput and modeled DRAM energy efficiency at matched `100%` QoS** (not superior QoS robustness): `s26_g4_add_altB` and `s26_g4_relu_altA` deliver `{add_ipc_d:+.2f}%` and `{relu_ipc_d:+.2f}%` higher agg IPC over `AT-0.90T` while **`{add_p64_pct:.1f}%` ({len(add_jobs_eb)}/{len(add_jobs_eb)})** and **`{relu_p64_pct:.1f}%` ({len(relu_jobs_eb)}/{len(relu_jobs_eb)})** of jobs remain at static `P = 64` (zero elastic-`P` triggers).",
         "",
         "### Methodological Footnotes",
         "1. `phase2_ipc` averages only jobs `j = switch..15` (`WIN_JOBS = 16` in `Main.cpp`) and is used only as a secondary diagnostic on matched-core `s06_g1_t2l_*` runs.",
